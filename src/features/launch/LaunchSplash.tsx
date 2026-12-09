@@ -112,7 +112,7 @@ export function LaunchSplash({ ready, onComplete }: { ready: boolean; onComplete
   );
 
   const overlayStyle = useAnimatedStyle(() => ({ opacity: opacity.get() }));
-  const overlayProps = useAnimatedProps(() => ({ pointerEvents: opacity.get() === 0 ? "none" as const : "auto" as const }));
+  const overlayProps = useAnimatedProps(() => ({ pointerEvents: opacity.get() <= 0.05 ? "none" as const : "auto" as const }));
   return (
     <Animated.View testID="launch-splash" onLayout={markLaidOut} animatedProps={overlayProps}
       accessible accessibilityRole="progressbar" accessibilityLabel="Mavrixfy is starting"

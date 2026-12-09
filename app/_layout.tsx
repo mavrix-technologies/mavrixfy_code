@@ -388,6 +388,15 @@ export default function RootLayout() {
   const finishLaunch = useCallback(() => setLaunchComplete(true), []);
 
   useEffect(() => {
+    if (launchComplete) return;
+    const timer = setTimeout(() => {
+      void hideNativeSplash("launchFailsafe");
+      setLaunchComplete(true);
+    }, 5000);
+    return () => clearTimeout(timer);
+  }, [launchComplete]);
+
+  useEffect(() => {
     if (Platform.OS === "android") {
       try {
         // eslint-disable-next-line @typescript-eslint/no-require-imports -- Load optional Android SystemUI inside its platform guard.

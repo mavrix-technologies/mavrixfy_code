@@ -538,10 +538,13 @@ const QueueBottomSheet = ({ onSheetChange, ref }: Props) => {
       interactionReady: false }));
   }, [state.revision]);
 
-  const renderBackdrop = useCallback((props: BottomSheetBackdropProps) => (
-    <BottomSheetBackdrop {...props} disappearsOnIndex={-1} appearsOnIndex={0}
-      opacity={0.52} pressBehavior="close" />
-  ), []);
+  const renderBackdrop = useCallback((props: BottomSheetBackdropProps) => {
+    if (!state.visible) return null;
+    return (
+      <BottomSheetBackdrop {...props} disappearsOnIndex={-1} appearsOnIndex={0}
+        opacity={0.52} pressBehavior="close" />
+    );
+  }, [state.visible]);
   const renderHandle = useCallback(() => (
     <View style={s.handleContainer}><View style={s.handle} /></View>
   ), [s.handle, s.handleContainer]);
@@ -556,7 +559,7 @@ const QueueBottomSheet = ({ onSheetChange, ref }: Props) => {
       enableContentPanningGesture={false}
       enableDynamicSizing={false}
       handleComponent={renderHandle}
-      backdropComponent={renderBackdrop}
+      backdropComponent={state.visible ? renderBackdrop : undefined}
       backgroundStyle={s.sheetBg}
       style={s.sheetLayer}
       animationConfigs={QUEUE_SPRING}

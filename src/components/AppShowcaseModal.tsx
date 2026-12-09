@@ -14,7 +14,6 @@ import { useRouter } from "expo-router";
 import { memo, useCallback, useEffect, useState } from "react";
 import {
   Linking,
-  Modal,
   Pressable,
   StyleSheet,
   Text,
@@ -102,22 +101,16 @@ export const AppShowcaseModal = memo(function AppShowcaseModal() {
   const ctaTextColor = config.ctaTextColor || "#000000";
 
   return (
-    <Modal
-      transparent
-      visible={visible}
-      animationType="fade"
-      statusBarTranslucent
-      onRequestClose={handleClose}
+    <View
+      accessibilityViewIsModal
+      style={[
+        styles.overlay,
+        {
+          paddingTop: insets.top + 24,
+          paddingBottom: insets.bottom + 24,
+        },
+      ]}
     >
-      <View
-        style={[
-          styles.overlay,
-          {
-            paddingTop: insets.top + 24,
-            paddingBottom: insets.bottom + 24,
-          },
-        ]}
-      >
         {/* Dimmed backdrop */}
         <Pressable
           style={StyleSheet.absoluteFill}
@@ -178,14 +171,14 @@ export const AppShowcaseModal = memo(function AppShowcaseModal() {
             <Text style={styles.dismissBtnText}>{config.dismissText || "DISMISS"}</Text>
           </Pressable>
         </View>
-      </View>
-    </Modal>
+    </View>
   );
 });
 
 const styles = StyleSheet.create({
   overlay: {
-    flex: 1,
+    ...StyleSheet.absoluteFillObject,
+    zIndex: 500,
     backgroundColor: "rgba(0, 0, 0, 0.72)",
     justifyContent: "center",
     alignItems: "center",
