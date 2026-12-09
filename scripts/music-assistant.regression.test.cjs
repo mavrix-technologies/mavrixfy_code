@@ -519,6 +519,41 @@ test('the client preserves a streamed provider error even when frames span chunk
   assert.deepEqual(stages, ['thinking', 'searching-google']);
 });
 
+test('Ask AI renders native headings, numbered results and verified citation links', async () => {
+  const module = { exports: {} };
+  const opened = [];
+  const jsx = (type, props) => ({ type, props });
+  const imports = {
+    'react/jsx-runtime': { jsx, jsxs: jsx },
+    'react-native': {
+      Text: 'Text', View: 'View', Platform: { OS: 'ios' }, StyleSheet: { create: styles => styles },
+      Linking: { openURL: async url => { opened.push(url); } },
+    },
+    '@/contexts/AppearanceContext': {
+      createThemedStyles: factory => () => factory({ text: '#121212', subtext: '#555555', primary: '#1b56a4', surface: '#ffffff' }),
+    },
+  };
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/features/assistant/components/AssistantResponseText.tsx', 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+  }).outputText, {
+    module, exports: module.exports, require: name => { assert.ok(name in imports); return imports[name]; },
+  });
+  const gather = node => Array.isArray(node) ? node.flatMap(gather)
+    : node && typeof node === 'object' ? [node, ...gather(node.props.children)] : [];
+  const nodes = gather(module.exports.AssistantResponseText({
+    text: '# India chart\n\n1. **Ashke** — Karan Aujla [1]\n2. A reply with an unverified citation [9]',
+    citations: [{ title: 'India chart', url: 'https://example.test/chart' }],
+  }));
+  assert.ok(nodes.some(node => node.props.accessibilityRole === 'header'));
+  assert.ok(nodes.some(node => node.props.children === '1.'));
+  assert.ok(nodes.some(node => node.props.children === 'Ashke' && node.props.style.fontFamily === 'Inter_700Bold'));
+  const links = nodes.filter(node => node.props.accessibilityRole === 'link');
+  assert.equal(links.length, 1);
+  assert.equal(links[0].props.accessibilityLabel, 'Source 1: India chart');
+  links[0].props.onPress();
+  assert.deepEqual(opened, ['https://example.test/chart']);
+});
+
 test('the live backend prefers cited Google Search results and falls back to a fresh chart only when appropriate', async () => {
   const { lookupLiveMusic } = await import('./vercel-ai/lib/liveMusic.mjs');
   const prompt = 'Best trending song India today';
