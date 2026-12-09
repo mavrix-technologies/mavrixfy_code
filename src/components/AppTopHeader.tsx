@@ -8,7 +8,8 @@ type NativeScrollEvent,
 type NativeSyntheticEvent,
 } from "react-native";
 
-import Colors from "@/constants/colors";
+import { LiquidGlassView } from "@/components/LiquidGlassView";
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { colorWithAlpha } from "@/lib/colorExtractor";
 import { triggerImpact } from "@/lib/haptics";
@@ -43,7 +44,7 @@ type AppTopHeaderIconButtonProps = {
   accessibilityLabel: string;
   iconColor?: string;
   iconSize?: number;
-  variant?: "default" | "primary";
+  variant?: "default" | "primary" | "glass";
   haptic?: boolean;
 };
 
@@ -86,6 +87,8 @@ export default function AppTopHeader({
   rightWidth = 40,
   titleAlign = "center",
 }: AppTopHeaderProps) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const [elevationOpacity] = useState(() => new Animated.Value(elevated ? 1 : 0));
 
   useEffect(() => {
@@ -112,7 +115,7 @@ export default function AppTopHeader({
       ] as const;
     }
     return [Colors.surface, Colors.background] as const;
-  }, [ambientColor]);
+  }, [Colors, ambientColor]);
 
   return (
     <View
@@ -121,7 +124,7 @@ export default function AppTopHeader({
         styles.header,
         {
           paddingTop: topInset,
-          borderBottomColor: "rgba(223, 226, 235, 0.15)",
+          borderBottomColor: Colors.cardBorderStrong,
           borderBottomWidth: elevated ? StyleSheet.hairlineWidth : 0,
         },
       ]}
@@ -175,6 +178,8 @@ export function AppTopHeaderIconButton({
   variant = "default",
   haptic = true,
 }: AppTopHeaderIconButtonProps) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const handlePress = useCallback(() => {
     if (haptic) {
       void triggerImpact(Haptics.ImpactFeedbackStyle.Light);
@@ -188,19 +193,20 @@ export function AppTopHeaderIconButton({
       accessibilityLabel={accessibilityLabel}
       style={({ pressed }) => [
         styles.button,
-        variant === "primary" && styles.buttonPrimary,
+        (variant === "primary" || variant === "glass") && styles.buttonPrimary,
         pressed && styles.buttonPressed,
       ]}
       onPress={handlePress}
       hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
     >
+      {(variant === "primary" || variant === "glass") ? <LiquidGlassView pointerEvents="none" borderRadius={20} glassStyle="regular" intensity={55} style={StyleSheet.absoluteFill} /> : null}
       {customIcon ? (
         customIcon
       ) : (
         <Ionicons
           name={iconName}
           size={iconSize}
-          color={iconColor ?? (variant === "primary" ? "#06241a" : "#F8FBF9")}
+          color={iconColor ?? Colors.text}
         />
       )}
     </Pressable>
@@ -208,6 +214,8 @@ export function AppTopHeaderIconButton({
 }
 
 export function AppTopHeaderProfileButton() {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const { push: routerPush } = useRouter();
   const { user, isAuthenticated } = useAuth();
   const [showNewDot, setShowNewDot] = useState(false);
@@ -233,7 +241,7 @@ export function AppTopHeaderProfileButton() {
         <Image source={{ uri: user.picture }} style={styles.avatarImage} contentFit="cover" />
       ) : (
         <View style={styles.avatarFallback}>
-          <Ionicons name="person-circle-outline" size={28} color="#F8FBF9" />
+          <Ionicons name="person-circle-outline" size={28} color={Colors.darkMode ? "#F8FBF9" : Colors.text} />
         </View>
       )}
       {showNewDot && <View style={styles.newDot} />}
@@ -260,7 +268,7 @@ export function AppTopHeaderDownloadButton() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   header: {
     position: "absolute",
     top: 0,
@@ -271,7 +279,7 @@ const styles = StyleSheet.create({
   },
   headerElevated: {
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: "rgba(223,226,235,0.15)",
+    borderBottomColor: Colors.darkMode ? "rgba(223,226,235,0.15)" : Colors.cardBorderStrong,
   },
   headerElevatedBg: {
     backgroundColor: Colors.background,
@@ -309,7 +317,7 @@ const styles = StyleSheet.create({
   },
   titleText: {
     maxWidth: "100%",
-    color: "#F8FBF9",
+    color: Colors.darkMode ? "#F8FBF9" : Colors.text,
     fontSize: 17,
     lineHeight: 21,
     fontFamily: "Inter_700Bold",
@@ -331,9 +339,9 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   buttonPrimary: {
-    backgroundColor: "rgba(255, 255, 255, 0.10)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.10)" : Colors.surfaceLight,
     borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.12)",
+    borderColor: Colors.darkMode ? "rgba(255, 255, 255, 0.12)" : Colors.cardBorder,
   },
   buttonPressed: {
     opacity: 0.78,
@@ -361,6 +369,6 @@ const styles = StyleSheet.create({
     borderRadius: 5,
     backgroundColor: "#E8115B",
     borderWidth: 1.5,
-    borderColor: "#000",
+    borderColor: Colors.darkMode ? "#000" : Colors.cardBorder,
   },
-});
+}));

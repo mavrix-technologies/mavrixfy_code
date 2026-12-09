@@ -1,4 +1,4 @@
-import Colors from "@/constants/colors";
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { memo } from "react";
 import {
@@ -23,6 +23,8 @@ export const AllArtistsHeader = memo(function AllArtistsHeader({
   onBack,
   onToggleSelect,
 }: AllArtistsHeaderProps) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   return (
     <View style={styles.header}>
       <Pressable
@@ -33,7 +35,7 @@ export const AllArtistsHeader = memo(function AllArtistsHeader({
         <Ionicons
           name={selectMode ? "close" : "arrow-back"}
           size={22}
-          color="#FFFFFF"
+          color={Colors.text}
         />
       </Pressable>
 
@@ -63,7 +65,7 @@ export const AllArtistsHeader = memo(function AllArtistsHeader({
   );
 });
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   header: {
     flexDirection: "row",
     alignItems: "center",
@@ -75,7 +77,7 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: "rgba(255, 255, 255, 0.06)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.06)" : Colors.surfaceLight,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -84,13 +86,13 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   title: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 18,
     fontFamily: "Inter_700Bold",
     letterSpacing: -0.2,
   },
   subtitle: {
-    color: "rgba(255, 255, 255, 0.4)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.4)" : Colors.subtext,
     fontSize: 11,
     fontFamily: "Inter_500Medium",
     marginTop: 1,
@@ -99,17 +101,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 999,
-    backgroundColor: "rgba(255, 255, 255, 0.08)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.08)" : Colors.surfaceLight,
   },
   selectToggleBtnActive: {
-    backgroundColor: Colors.primary,
+    backgroundColor: Colors.primaryFill,
   },
   selectToggleText: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 12,
     fontFamily: "Inter_600SemiBold",
   },
   selectToggleTextActive: {
     color: "#000000",
   },
-});
+}));

@@ -1,4 +1,4 @@
-import Colors from "@/constants/colors";
+import { createThemedStyles, useAppAppearance, useAppColors } from "@/contexts/AppearanceContext";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { forwardRef, memo, useImperativeHandle, useRef } from "react";
 import {
@@ -21,6 +21,7 @@ export type SearchHeaderFieldProps = {
   onFocus?: () => void;
   onBlur?: () => void;
   placeholder?: string;
+  accessibilityLabel?: string;
   autoFocus?: boolean;
   theme?: "light" | "dark";
   style?: StyleProp<ViewStyle>;
@@ -36,12 +37,16 @@ export const SearchHeaderField = memo(
       onFocus,
       onBlur,
       placeholder = "Search songs, albums, artists, playlists",
+      accessibilityLabel = "Search songs, artists, albums, or playlists",
       autoFocus = false,
       theme = "dark",
       style,
     },
     ref
   ) {
+    const Colors = useAppColors();
+    const { scheme } = useAppAppearance();
+  const styles = useStyles();
     const isDark = theme === "dark";
     const innerInputRef = useRef<TextInputInstance>(null);
 
@@ -60,20 +65,20 @@ export const SearchHeaderField = memo(
         accessible={false}
       >
         <LiquidGlassView
-          borderRadius={isDark ? 19 : 10}
+          borderRadius={19}
           style={[styles.field, isDark ? styles.fieldDark : styles.fieldLight, style]}
         >
           <Ionicons
             name="search"
             size={17}
-            color={isDark ? "rgba(255, 255, 255, 0.65)" : "#8E949B"}
+            color={Colors.subtext}
             style={styles.searchIcon}
           />
           <TextInput
             ref={innerInputRef}
             style={[styles.input, isDark ? styles.inputDark : styles.inputLight]}
             placeholder={placeholder}
-            placeholderTextColor={isDark ? "rgba(255, 255, 255, 0.45)" : "#8E949B"}
+            placeholderTextColor={Colors.subtext}
             value={value}
             onChangeText={onChangeText}
             onSubmitEditing={onSubmit}
@@ -85,9 +90,9 @@ export const SearchHeaderField = memo(
             autoCorrect={false}
             autoCapitalize="none"
             clearButtonMode={Platform.OS === "ios" ? "while-editing" : "never"}
-            keyboardAppearance="dark"
+            keyboardAppearance={scheme}
             selectionColor={Colors.primary}
-            accessibilityLabel="Search songs, artists, albums, or playlists"
+            accessibilityLabel={accessibilityLabel}
             accessibilityHint="Enter a search query"
           />
           {Platform.OS !== "ios" && value.length > 0 ? (
@@ -101,7 +106,7 @@ export const SearchHeaderField = memo(
               <Ionicons
                 name="close-circle"
                 size={18}
-                color={isDark ? "rgba(255, 255, 255, 0.55)" : "#8E949B"}
+                color={Colors.subtext}
               />
             </Pressable>
           ) : null}
@@ -113,7 +118,7 @@ export const SearchHeaderField = memo(
 
 export default SearchHeaderField;
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   pressableContainer: {
     width: "100%",
   },
@@ -124,9 +129,8 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   fieldLight: {
-    height: 40,
-    borderRadius: 10,
-    backgroundColor: "#FFFFFF",
+    height: 38,
+    borderRadius: 19,
     paddingHorizontal: 12,
     gap: 8,
   },
@@ -146,12 +150,12 @@ const styles = StyleSheet.create({
     paddingVertical: 0,
   },
   inputLight: {
-    color: "#0F172A",
+    color: Colors.darkMode ? "#0F172A" : Colors.text,
     fontSize: 15,
     fontFamily: "Inter_500Medium",
   },
   inputDark: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 15,
     fontFamily: "Inter_400Regular",
   },
@@ -165,4 +169,4 @@ const styles = StyleSheet.create({
   clearButtonPressed: {
     opacity: 0.72,
   },
-});
+}));

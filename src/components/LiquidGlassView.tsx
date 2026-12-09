@@ -1,3 +1,4 @@
+import { createThemedStyles, useAppAppearance } from "@/contexts/AppearanceContext";
 import { BlurView,type BlurTint } from "expo-blur";
 import { GlassView,isLiquidGlassAvailable,type GlassStyle } from "expo-glass-effect";
 import React,{ memo } from "react";
@@ -15,19 +16,23 @@ export interface LiquidGlassViewProps extends ViewProps {
   tint?: BlurTint;
   glassStyle?: GlassStyle;
   borderRadius?: number;
+  bordered?: boolean;
   style?: StyleProp<ViewStyle>;
   children?: React.ReactNode;
 }
 
 export const LiquidGlassView = memo(function LiquidGlassView({
   intensity = 55,
-  tint = "systemMaterialDark",
+  tint,
   glassStyle = "regular",
   borderRadius = 14,
+  bordered = true,
   style,
   children,
   ...props
 }: LiquidGlassViewProps) {
+  const styles = useStyles();
+  const { scheme } = useAppAppearance();
   const hasLiquidGlass = Platform.OS === "ios" && isLiquidGlassAvailable();
 
   return (
@@ -35,7 +40,7 @@ export const LiquidGlassView = memo(function LiquidGlassView({
       style={[
         styles.container,
         { borderRadius },
-        styles.glassBorder,
+        bordered && styles.glassBorder,
         style,
       ]}
       {...props}
@@ -44,14 +49,14 @@ export const LiquidGlassView = memo(function LiquidGlassView({
         <GlassView
           pointerEvents="none"
           glassEffectStyle={glassStyle}
-          colorScheme="dark"
+          colorScheme={scheme}
           style={[StyleSheet.absoluteFill, { borderRadius }]}
         />
       ) : (
         <BlurView
           pointerEvents="none"
           intensity={intensity}
-          tint={tint}
+          tint={tint ?? (scheme === "dark" ? "systemMaterialDark" : "systemMaterialLight")}
           blurMethod={Platform.OS === "android" ? "dimezisBlurViewSdk31Plus" : undefined}
           style={[StyleSheet.absoluteFill, { borderRadius }]}
         />
@@ -71,16 +76,16 @@ export const LiquidGlassView = memo(function LiquidGlassView({
 
 export default LiquidGlassView;
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   container: {
     overflow: "hidden",
     position: "relative",
   },
   glassBorder: {
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "rgba(255, 255, 255, 0.16)",
+    borderColor: Colors.darkMode ? "rgba(255, 255, 255, 0.16)" : "rgba(15, 23, 42, 0.10)",
   },
   glassTintOverlay: {
-    backgroundColor: "rgba(255, 255, 255, 0.05)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.05)" : "rgba(255, 255, 255, 0.24)",
   },
-});
+}));

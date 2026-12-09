@@ -1,5 +1,5 @@
 import { displayArtworkUrl } from "@/lib/artworkDisplay";
-import Colors from "@/constants/colors";
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import type { ArtistCard } from "@/data/providers/ArtistProvider";
 import { getBestImageUrl } from "@/lib/musicData";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -29,6 +29,8 @@ export const ArtistProfileCard = memo(function ArtistProfileCard({
   onPress,
   onLongPress,
 }: ArtistProfileCardProps) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const handlePress = useCallback(() => {
     onPress(artist);
   }, [artist, onPress]);
@@ -112,7 +114,7 @@ export const ArtistProfileCard = memo(function ArtistProfileCard({
   );
 });
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   card: {
     alignItems: "center",
     gap: 6,
@@ -124,7 +126,7 @@ const styles = StyleSheet.create({
   avatarWrap: {
     borderRadius: 999,
     overflow: "hidden",
-    backgroundColor: "#16181F",
+    backgroundColor: Colors.darkMode ? "#16181F" : Colors.surface,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
@@ -139,7 +141,7 @@ const styles = StyleSheet.create({
   avatarFallback: {
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#1C1E26",
+    backgroundColor: Colors.darkMode ? "#1C1E26" : Colors.surfaceLight,
     borderRadius: 999,
   },
   selectedOverlay: {
@@ -153,7 +155,7 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: Colors.primary,
+    backgroundColor: Colors.primaryFill,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -187,7 +189,7 @@ const styles = StyleSheet.create({
     padding: 1,
   },
   cardName: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 13,
     fontFamily: "Inter_600SemiBold",
     textAlign: "center",
@@ -195,11 +197,11 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   cardSub: {
-    color: "rgba(255, 255, 255, 0.45)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.45)" : Colors.subtext,
     fontSize: 11,
     fontFamily: "Inter_400Regular",
     textAlign: "center",
     textTransform: "capitalize",
     marginTop: -2,
   },
-});
+}));

@@ -1,3 +1,4 @@
+const withAppearanceMocks = require("./appearance-test-mocks.cjs");
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -7,10 +8,10 @@ function load(file, dependencies, globals = {}) {
   const module = { exports: {} };
   vm.runInNewContext(ts.transpileModule(fs.readFileSync(file, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
-  }).outputText, { module, exports: module.exports, ...globals, require: name => {
+  }).outputText, { module, exports: module.exports, ...globals, require: withAppearanceMocks(name => {
     if (!(name in dependencies)) throw Error(name);
     return dependencies[name];
-  } });
+  }) });
   return module.exports;
 }
 function navigationFixture() {
@@ -53,6 +54,7 @@ function frame({ entered, closing = false, moving = true, destinationArtworkRead
   let dirty = false;
   const jsx = (type, props) => ({ type, props });
   const component = load('src/features/player/components/PlayerContainerTransition.tsx', {
+    '@/constants/colors': require('../src/constants/colors.ts'),
     react: {
       useState: initial => {
         const slot = stateIndex++;

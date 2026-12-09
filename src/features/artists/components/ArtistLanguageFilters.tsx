@@ -1,3 +1,4 @@
+import { createThemedStyles } from "@/contexts/AppearanceContext";
 import { triggerImpact } from "@/lib/haptics";
 import * as Haptics from "expo-haptics";
 import { memo,useCallback } from "react";
@@ -26,6 +27,7 @@ const FilterChip = memo(function FilterChip({
   isSelected,
   onSelect,
 }: FilterChipProps) {
+  const styles = useStyles();
   const handlePress = useCallback(() => {
     onSelect(item);
   }, [item, onSelect]);
@@ -56,6 +58,7 @@ export const ArtistLanguageFilters = memo(function ArtistLanguageFilters({
   selectedLanguage,
   onSelectLanguage,
 }: ArtistLanguageFiltersProps) {
+  const styles = useStyles();
   const handleSelect = useCallback((lang: string) => {
     void triggerImpact(Haptics.ImpactFeedbackStyle.Light);
     onSelectLanguage(lang);
@@ -85,7 +88,7 @@ export const ArtistLanguageFilters = memo(function ArtistLanguageFilters({
   );
 });
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   container: {
     marginBottom: 12,
   },
@@ -97,24 +100,24 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 7,
     borderRadius: 999,
-    backgroundColor: "rgba(255, 255, 255, 0.06)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.06)" : Colors.surfaceLight,
     borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.08)",
+    borderColor: Colors.cardBorder,
   },
   chipSelected: {
-    backgroundColor: "#FFFFFF",
-    borderColor: "#FFFFFF",
+    backgroundColor: Colors.darkMode ? "#FFFFFF" : Colors.primarySoft,
+    borderColor: Colors.darkMode ? "#FFFFFF" : Colors.primary,
   },
   chipPressed: {
     opacity: 0.7,
   },
   chipText: {
-    color: "rgba(255, 255, 255, 0.7)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.7)" : Colors.subtext,
     fontSize: 13,
     fontFamily: "Inter_500Medium",
   },
   chipTextSelected: {
-    color: "#000000",
+    color: Colors.darkMode ? "#000000" : Colors.primary,
     fontFamily: "Inter_700Bold",
   },
-});
+}));

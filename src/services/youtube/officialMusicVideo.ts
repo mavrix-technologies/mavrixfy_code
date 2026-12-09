@@ -16,8 +16,10 @@ export interface OfficialMusicVideoCandidate {
 function normalize(value: string): string {
   return value
     .toLowerCase()
-    .replace(/[\[(]\s*(?:from\b|feat\.?\b|ft\.?\b|featuring\b|official\b|music\s+video\b|hd\b|4k\b)[^\])]*[\])]/g, " ")
-    .replace(/\b(official\s+)?(music\s+)?video\b|\bofficial\s+audio\b|\blyrics?\b|\b4k\b|\bhd\b/g, " ")
+    .replace(/\s*[-–—][^|]*\|.*$/g, " ")
+    .replace(/\|.*$/g, " ")
+    .replace(/[\[(]\s*(?:from\b|feat\.?\b|ft\.?\b|featuring\b|official\b|music\s+video\b|full\s+(?:video|song)\b|video\s+song\b|hd\b|4k\b)[^\])]*[\])]/g, " ")
+    .replace(/\b(?:official\s+)?(?:music\s+)?video\b|\bfull\s+(?:video|song)\b|\bvideo\s+song\b|\bofficial\s+audio\b|\blyrics?\b|\b4k\b|\bhd\b/g, " ")
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim()
     .replace(/\s+/g, " ");

@@ -1,4 +1,4 @@
-import Colors from "@/constants/colors";
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Image } from "expo-image";
 import { memo } from "react";
@@ -17,12 +17,14 @@ export const PlaylistListItem = memo(function PlaylistListItem({
   onPress,
   onLongPress,
 }: PlaylistListItemProps) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const trackCount = item.songs?.length || 0;
 
   return (
     <Pressable
       style={({ pressed }) => [styles.playlistCard, pressed && styles.pressed]}
-      android_ripple={{ color: "rgba(255, 255, 255, 0.06)" }}
+      android_ripple={{ color: Colors.subtext }}
       onPress={() => onPress(item)}
       onLongPress={() => onLongPress(item)}
     >
@@ -57,17 +59,17 @@ export const PlaylistListItem = memo(function PlaylistListItem({
   );
 });
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   playlistCard: {
     marginHorizontal: 20,
     marginBottom: 10,
     borderRadius: 14,
-    backgroundColor: "rgba(255, 255, 255, 0.04)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.04)" : Colors.surfaceLight,
     overflow: "hidden",
   },
   pressed: {
     opacity: 0.7,
-    backgroundColor: "rgba(255, 255, 255, 0.08)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.08)" : Colors.surfaceLight,
   },
   playlistContent: {
     flexDirection: "row",
@@ -83,7 +85,7 @@ const styles = StyleSheet.create({
   playlistCoverPlaceholder: {
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "rgba(255, 255, 255, 0.06)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.06)" : Colors.surfaceLight,
   },
   playlistInfo: {
     flex: 1,
@@ -108,4 +110,4 @@ const styles = StyleSheet.create({
     lineHeight: 16,
     fontFamily: "Inter_400Regular",
   },
-});
+}));

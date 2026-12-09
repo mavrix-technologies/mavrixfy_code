@@ -1,3 +1,4 @@
+const withAppearanceMocks = require("./appearance-test-mocks.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
@@ -89,13 +90,15 @@ function load(filename, dependencies, extra = "", globals = {}) {
       jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
   }).outputText;
   vm.runInNewContext(code + extra, { module, exports: module.exports, __DEV__: false,
-    ...globals, require: function resolveTestDependency(name) { if (name.startsWith("@expo/vector-icons/")) return { __esModule: true, default: resolveTestDependency("@expo/vector-icons")[name.split("/").pop()] };
+    ...globals, require: withAppearanceMocks(function resolveTestDependency(name) {
+    if (name === "@/constants/colors") return require("../src/constants/colors.ts");
+    if (name === "@/lib/colorMath") return require("../src/lib/colorMath.ts"); if (name.startsWith("@expo/vector-icons/")) return { __esModule: true, default: resolveTestDependency("@expo/vector-icons")[name.split("/").pop()] };
 
       if (name === "@tanstack/react-query") return dependencies[name] || {};
       if (!(name in dependencies)) throw new Error(`Unexpected dependency ${name}`);
       return dependencies[name];
 
-} });
+}) });
   return module.exports;
 }
 
@@ -394,6 +397,7 @@ test("shared player visibility snapshots coalesce identical transitions and unsu
 
 test("song rows animate real selection changes without scheduling no-op animations while mounting", () => {
   let active = false, previous, shared, effects = [], calls = 0;
+  const colors = require("../src/constants/colors.ts");
   const react = { memo: fn => fn, useCallback: fn => fn, useEffect: fn => effects.push(fn),
     useRef: initial => previous ||= { current: initial } };
   const { default: SongRow } = load("src/components/SongRow.tsx", {
@@ -401,9 +405,13 @@ test("song rows animate real selection changes without scheduling no-op animatio
     "react-native": { Platform: { OS: "android" }, StyleSheet: { create: value => value }, Text: "Text" },
     "react-native-reanimated": { createAnimatedComponent: type => type,
       useSharedValue: initial => shared ||= { value: initial }, useAnimatedStyle: fn => fn(),
-      interpolateColor: value => value ? "green" : "white", withTiming: value => { calls++; return value; },
+      interpolateColor: (value, _input, output) => {
+        assert.equal(output[0], colors.default.text);
+        assert.equal(output[1], colors.default.primary);
+        return output[value ? 1 : 0];
+      }, withTiming: value => { calls++; return value; },
       Easing: { inOut: fn => fn, quad() {} } },
-    "@/constants/colors": { primary: "green" }, "@/components/DownloadButton": {},
+    "@/constants/colors": colors, "@/components/DownloadButton": {},
     "@/components/EqualizerBars": {}, "@/components/MusicArtwork": {},
     "@/contexts/PlayerContext": { usePlayerRowActions: () => ({ playSong() {} }) },
     "@/services/audio/PlaybackEngine": { usePlaybackRowState: () => ({ isActive: active, isPlaying: false }) },

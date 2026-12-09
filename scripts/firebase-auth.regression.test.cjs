@@ -153,7 +153,10 @@ function authFixture(options = {}) {
     '@/lib/analytics': { logLogin() {}, logSignUp() {} },
     '@/lib/arrayUtils': { compactMap: () => [] }, '@/lib/authFeatures': { GUEST_LOGIN_ENABLED: false },
     '@/lib/cache': { clearUserCache() {} },
-    '@/lib/downloads/downloadQueue': { suspendDownloadQueue: async () => {}, resumeDownloadQueue() {} },
+    '@/lib/downloads/downloadQueue': {
+      suspendDownloadQueue: () => options.suspendGate ?? Promise.resolve(),
+      resumeDownloadQueue() {},
+    },
     '@/lib/downloads/filesystem': {}, '@/lib/firebase': profile.firebase,
     '@/lib/logger': { logger: { warn: (...args) => warnings.push(args), error() {} } },
     '@/lib/rateLimiter': { checkRateLimit: async () => ({ allowed: true }), clearRateLimit: async () => {}, formatRetryAfter: String },
@@ -168,15 +171,34 @@ function authFixture(options = {}) {
       updateProfile: () => options.authProfileGate ?? Promise.resolve(),
     },
   };
+  const timers = new Map();
+  let nextTimerId = 1;
   const { AuthProvider } = load('src/contexts/AuthContext.tsx', imports, {
-    setTimeout: () => 1, clearTimeout() {},
+    setTimeout: (fn, ms) => {
+      const id = nextTimerId++;
+      timers.set(id, { fn, ms });
+      return id;
+    },
+    clearTimeout: (id) => { timers.delete(id); },
   });
-  function render() {
+  function renderTree() {
     cursor = 0; const tree = AuthProvider({ children: 'App' });
-    effects.splice(0).forEach(fn => fn()); return tree.props.value;
+    effects.splice(0).forEach(fn => fn()); return tree;
+  }
+  function render() {
+    return renderTree().props.value;
   }
   render();
-  return { ...profile, warnings, render, init: () => authCallback(null), stop: () => slots.forEach(slot => slot?.cleanup?.()) };
+  return {
+    ...profile,
+    warnings,
+    timers,
+    render,
+    renderTree,
+    init: () => authCallback(null),
+    triggerAuth: (fbUser) => authCallback(fbUser),
+    stop: () => slots.forEach(slot => slot?.cleanup?.()),
+  };
 }
 
 for (const [method, args, extra] of [
@@ -205,4 +227,32 @@ test('failed Firebase credentials still reject login and never subscribe to priv
   const f = authFixture({ authError: Error('invalid-credential') }); await f.init();
   await assert.rejects(f.render().login('a@example.test', 'wrong'), /invalid-credential/);
   assert.equal(f.render().isAuthenticated, false); assert.equal(f.listeners.length, 0); f.stop();
+});
+
+test('sign-in transition keeps app tree mounted and never deadlocks if download suspension stalls', async () => {
+  let resolveSuspend;
+  const suspendGate = new Promise((resolve) => { resolveSuspend = resolve; });
+  const f = authFixture({ suspendGate });
+  await f.init();
+  assert.equal(f.renderTree().props.children.props.children, 'App');
+
+  const authPromise = f.triggerAuth(f.user);
+  await flush();
+
+  // Mid-transition after initial auth resolved: loading must stay false so children stay mounted.
+  const midTree = f.renderTree();
+  assert.equal(midTree.props.value.loading, false);
+  assert.equal(midTree.props.children.props.children, 'App');
+
+  // Even if suspendDownloadQueue never resolves, the bounded timeout unblocks auth completion.
+  const timeoutEntry = Array.from(f.timers.values()).find((entry) => entry.ms === 1500);
+  assert.ok(timeoutEntry, 'bounded suspend timeout should be armed');
+  timeoutEntry.fn();
+  await authPromise;
+
+  const after = f.render();
+  assert.equal(after.loading, false);
+  assert.equal(after.isAuthenticated, true);
+  resolveSuspend();
+  f.stop();
 });

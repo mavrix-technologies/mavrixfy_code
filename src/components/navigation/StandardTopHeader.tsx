@@ -1,3 +1,4 @@
+import { createThemedStyles } from "@/contexts/AppearanceContext";
 import { safeGoBack } from "@/utils/navigation";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import React, { memo } from "react";
@@ -37,6 +38,7 @@ export const StandardTopHeader = memo(function StandardTopHeader({
   topInset = 0,
   style,
 }: StandardTopHeaderProps) {
+  const styles = useStyles();
   return (
     <View style={[styles.headerContainer, { paddingTop: topInset }, style]}>
       <View style={styles.headerBar}>
@@ -76,7 +78,7 @@ export const StandardTopHeader = memo(function StandardTopHeader({
   );
 });
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   headerContainer: {
     width: "100%",
     backgroundColor: "transparent",
@@ -101,14 +103,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
   },
   title: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 17,
     fontFamily: "Inter_700Bold",
     letterSpacing: -0.2,
     textAlign: "center",
   },
   subtitle: {
-    color: "rgba(255, 255, 255, 0.45)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.45)" : Colors.subtext,
     fontSize: 12,
     fontFamily: "Inter_500Medium",
     marginTop: 1,
@@ -123,4 +125,4 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
   },
-});
+}));

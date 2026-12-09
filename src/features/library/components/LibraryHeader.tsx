@@ -1,5 +1,7 @@
 import { NavLikedIcon } from "@/components/OfficialNavIcons";
-import Colors from "@/constants/colors";
+import LiquidGlassChip from "@/components/LiquidGlassChip";
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
+import { LiquidGlassView } from "@/components/LiquidGlassView";
 import { type FollowedArtist } from "@/lib/followedArtists";
 import type { SavedCollection } from "@/lib/savedCollections";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -40,15 +42,32 @@ export const LibraryHeader = memo(function LibraryHeader({
   onBrowseArtists,
   onOpenSavedCollection,
 }: LibraryHeaderProps) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const showArtistsSection = filter === null || filter === "artists";
   const showSavedSection = filter !== "artists";
 
   return (
     <View style={[styles.headerBlock, { paddingTop: topPadding }]}>
-      {/* Minimalist View Mode Toggle */}
+      {/* Filter Chips & View Mode Toggle */}
       <View style={styles.controlsRow}>
-        <View style={styles.viewToggle}>
+        <View style={styles.filterChips}>
+          <LiquidGlassChip
+            label="Playlists"
+            active={filter === "playlists"}
+            onPress={() => onSelectFilter(filter === "playlists" ? null : "playlists")}
+          />
+          <LiquidGlassChip
+            label="Artists"
+            active={filter === "artists"}
+            onPress={() => onSelectFilter(filter === "artists" ? null : "artists")}
+          />
+        </View>
+        <LiquidGlassView borderRadius={12} glassStyle="clear" intensity={35} style={styles.viewToggle}>
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="List view"
+            accessibilityState={{ selected: viewMode === "list" }}
             style={[styles.toggleBtn, viewMode === "list" && styles.toggleBtnActive]}
             onPress={() => onChangeViewMode("list")}
           >
@@ -59,6 +78,9 @@ export const LibraryHeader = memo(function LibraryHeader({
             />
           </Pressable>
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Grid view"
+            accessibilityState={{ selected: viewMode === "grid" }}
             style={[styles.toggleBtn, viewMode === "grid" && styles.toggleBtnActive]}
             onPress={() => onChangeViewMode("grid")}
           >
@@ -68,15 +90,22 @@ export const LibraryHeader = memo(function LibraryHeader({
               color={viewMode === "grid" ? Colors.primary : Colors.subtext}
             />
           </Pressable>
-        </View>
+        </LiquidGlassView>
       </View>
 
       {/* Elegant Liked Songs Card */}
       <Pressable
         style={({ pressed }) => [styles.likedCard, pressed && styles.likedCardPressed]}
-        android_ripple={{ color: "rgba(255, 255, 255, 0.08)" }}
+        android_ripple={{ color: Colors.subtext }}
         onPress={onOpenLikedSongs}
       >
+        <LiquidGlassView
+          pointerEvents="none"
+          borderRadius={16}
+          glassStyle="regular"
+          intensity={50}
+          style={StyleSheet.absoluteFill}
+        />
         <View style={styles.likedContent}>
           <NavLikedIcon size={28} color={Colors.primary} isFocused />
           <View style={styles.likedTextSection}>
@@ -85,7 +114,7 @@ export const LibraryHeader = memo(function LibraryHeader({
           </View>
         </View>
         <View style={styles.likedPlayBtn}>
-          <Ionicons name="play" size={18} color="#06241A" style={{ marginLeft: 2 }} />
+          <Ionicons name="play" size={18} color={Colors.onPrimaryFill} style={{ marginLeft: 2 }} />
         </View>
       </Pressable>
 
@@ -111,7 +140,7 @@ export const LibraryHeader = memo(function LibraryHeader({
   );
 });
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   headerBlock: {
     paddingHorizontal: 20,
     paddingBottom: 18,
@@ -120,31 +149,37 @@ const styles = StyleSheet.create({
     marginTop: 8,
     marginBottom: 16,
     flexDirection: "row",
-    justifyContent: "flex-end",
+    justifyContent: "space-between",
     alignItems: "center",
+    gap: 10,
+  },
+  filterChips: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
   },
   viewToggle: {
     flexDirection: "row",
-    backgroundColor: "rgba(255, 255, 255, 0.05)",
-    borderRadius: 10,
+    backgroundColor: "transparent",
+    borderRadius: 12,
     padding: 3,
     gap: 2,
+    overflow: "hidden",
   },
   toggleBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 8,
+    width: 34,
+    height: 34,
+    borderRadius: 9,
     alignItems: "center",
     justifyContent: "center",
   },
   toggleBtnActive: {
-    backgroundColor: "rgba(255, 255, 255, 0.12)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.14)" : "rgba(255, 255, 255, 0.85)",
   },
   likedCard: {
     borderRadius: 16,
-    backgroundColor: "#191D24",
-    borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.08)",
+    overflow: "hidden",
+    backgroundColor: "transparent",
     paddingHorizontal: 18,
     paddingVertical: 16,
     flexDirection: "row",
@@ -152,7 +187,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   likedCardPressed: {
-    backgroundColor: "#20252E",
+    opacity: 0.82,
     transform: [{ scale: 0.99 }],
   },
   likedContent: {
@@ -165,14 +200,14 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   likedTitle: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 17,
     lineHeight: 22,
     letterSpacing: -0.3,
     fontFamily: "Inter_700Bold",
   },
   likedSubtitle: {
-    color: "#8E99A8",
+    color: Colors.darkMode ? "#8E99A8" : Colors.subtext,
     fontSize: 12.5,
     lineHeight: 16,
     marginTop: 2,
@@ -182,7 +217,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: Colors.primary,
+    backgroundColor: Colors.primaryFill,
     alignItems: "center",
     justifyContent: "center",
     marginLeft: 12,
@@ -198,4 +233,4 @@ const styles = StyleSheet.create({
     fontFamily: "Inter_700Bold",
     marginBottom: 14,
   },
-});
+}));

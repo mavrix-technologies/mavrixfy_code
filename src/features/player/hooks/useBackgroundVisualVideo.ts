@@ -3,7 +3,6 @@ import { useAppIsActive } from "@/lib/appActivity";
 import type { Song } from "@/lib/musicData";
 import { playerUIStateStore } from "@/lib/playerUIState";
 import { getSettings, subscribeSettings, type AppSettings } from "@/lib/storage";
-import { logger } from "@/lib/logger";
 import { useEffect,useState } from "react";
 
 export interface UseBackgroundVisualVideoParams {
@@ -61,17 +60,8 @@ export function useBackgroundVisualVideo({
   }, [navigation]);
 
   const backgroundVideoId = getBackgroundSongVideoId(screenSong);
-  useEffect(() => {
-    if (!__DEV__) return;
-    if (ambientBackdropEnabled && screenSong && !backgroundVideoId) {
-      logger.warn("[VideoBackground] Current track has no valid YouTube video ID", {
-        songId: screenSong.id,
-        source: screenSong.source,
-      });
-    }
-  }, [ambientBackdropEnabled, backgroundVideoId, screenSong]);
   const shouldRenderBackgroundVideo = Boolean(
-    ambientBackdropEnabled && backgroundVideoId && isScreenFocused
+    ambientBackdropEnabled && screenSong?.id && isScreenFocused
   );
 
   return {

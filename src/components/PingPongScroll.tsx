@@ -1,5 +1,7 @@
 import * as Animated from "@/lib/nativeAnimated";
+import { useAppColors } from "@/contexts/AppearanceContext";
 import { useAppIsActive } from "@/lib/appActivity";
+import { colorWithAlpha } from "@/lib/colorMath";
 import { LinearGradient } from "expo-linear-gradient";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -34,11 +36,13 @@ export const PingPongScroll: React.FC<PingPongScrollProps> = ({
   velocity = 15,
   paused = false,
   showFade = false,
-  fadeColor = "rgba(8, 10, 16, 0.98)",
+  fadeColor: fadeColorProp,
   fadeWidth = 22,
   startDelay = 1500,
   endDelay = 1200,
 }) => {
+  const Colors = useAppColors();
+  const fadeColor = fadeColorProp ?? (Colors.darkMode ? "rgba(8, 10, 16, 0.98)" : Colors.background);
   const foreground = useAppIsActive();
   const displayText = text;
   const [containerWidth, setContainerWidth] = useState(0);
@@ -55,15 +59,7 @@ export const PingPongScroll: React.FC<PingPongScrollProps> = ({
   const needsScroll = foreground && !paused && overflow > 6 && containerWidth > 0 && textWidth > 0;
   const distance = overflow;
 
-  const transparentFade = useMemo(() => {
-    if (fadeColor.startsWith("rgba(")) {
-      return fadeColor.replace(/,\s*[\d.]+\)$/, ", 0)");
-    }
-    if (fadeColor.startsWith("rgb(")) {
-      return fadeColor.replace("rgb(", "rgba(").replace(")", ", 0)");
-    }
-    return "rgba(0, 0, 0, 0)";
-  }, [fadeColor]);
+  const transparentFade = useMemo(() => colorWithAlpha(fadeColor, 0, "transparent"), [fadeColor]);
 
   // Smooth edge fade opacities:
   // At start (animatedValue = 0): leftFade is 0 (first letters crystal clear), rightFade is 1 (overflowing end softly fades)

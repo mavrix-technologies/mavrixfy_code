@@ -9,7 +9,7 @@ import { useCallback,useEffect,useRef,useState } from "react";
 import { useAudioNativeQueueLane } from "./audioNativeQueueLane";
 import { useStartupPlaybackReconcile } from "./audioStartupReconcile";
 import { updatePlaybackEngineSnapshot } from "./PlaybackEngine";
-import { resolvePlaybackUrlWithDetails, songToTrack, withResolvedPlaybackUrl } from "./PlayerPlaybackResolver";
+import { resolvePlaybackUrlWithDetails, songToTrack, warmPlaybackResolver, withResolvedPlaybackUrl } from "./PlayerPlaybackResolver";
 import { fetchAutoplayRecommendations } from "./smartAutoplayService";
 import type { NativePlaybackPlayer, State as AudioState, RepeatMode as AudioRepeatMode } from "./NativePlaybackPlayer";
 import * as ExpoAvPlayer from "./ExpoAvAdapter";
@@ -132,6 +132,9 @@ export function usePlayerCoreState({
     if (TrackPlayer) {
       void ensurePlayerReady();
     }
+    if (typeof warmPlaybackResolver === "function") {
+      void warmPlaybackResolver();
+    }
   }, [TrackPlayer, ensurePlayerReady]);
 
   const setStreamCache = useCallback((songId: string, url: string) => {
@@ -216,8 +219,14 @@ export function usePlayerCoreState({
   const prefetchAdjacentTrackStreams = useCallback(
     (songQueue: Song[], activeIndex: number) => {
       const activeItem = songQueue[activeIndex];
-      const nextItem = songQueue[activeIndex + 1];
-      if (!activeItem?.id || !nextItem?.id) return;
+      if (!activeItem?.id || songQueue.length < 2) return;
+      const nextIndex = activeIndex + 1 < songQueue.length
+        ? activeIndex + 1
+        : repeatModeRef.current === "all"
+          ? 0
+          : -1;
+      const nextItem = nextIndex >= 0 ? songQueue[nextIndex] : undefined;
+      if (!nextItem?.id || nextItem.id === activeItem.id) return;
       // NativePlaybackPlayer.warmQueue() already warms adjacent YouTube tracks on native platforms.
       if (TrackPlayer && isYouTubeSong(nextItem)) return;
       const pairKey = `${activeItem.id}:${nextItem.id}`;
@@ -231,6 +240,19 @@ export function usePlayerCoreState({
           if (resolvedUrl && isCurrentAccount(accountAtPrefetch) && queueRef.current === queueAtPrefetch && currentSongRef.current?.id === songQueue[activeIndex]?.id) {
             if (TrackPlayer) await TrackPlayer.prepareTrack(songToTrack(nextItem, resolvedUrl));
             if (!TrackPlayer) void ExpoAvPlayer.prepareNextTrack(resolvedUrl, withResolvedPlaybackUrl(nextItem, resolvedUrl));
+          }
+          // Also warm the following non-YouTube track in the background for rapid Next skips.
+          const afterIndex = nextIndex + 1 < songQueue.length
+            ? nextIndex + 1
+            : repeatModeRef.current === "all"
+              ? 0
+              : -1;
+          const afterItem = afterIndex >= 0 ? songQueue[afterIndex] : undefined;
+          if (afterItem?.id && afterItem.id !== activeItem.id && afterItem.id !== nextItem.id && !(TrackPlayer && isYouTubeSong(afterItem))) {
+            const afterUrl = await resolvePlaybackUrlCached(afterItem).catch(() => null);
+            if (afterUrl && TrackPlayer && isCurrentAccount(accountAtPrefetch) && queueRef.current === queueAtPrefetch && currentSongRef.current?.id === songQueue[activeIndex]?.id) {
+              await TrackPlayer.prepareTrack(songToTrack(afterItem, afterUrl)).catch(() => {});
+            }
           }
         })
         .catch(() => {

@@ -1,4 +1,4 @@
-import Colors from "@/constants/colors";
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import { useAuth } from "@/contexts/AuthContext";
 import {
 DEFAULT_HOME_HERO_CONFIG,
@@ -41,6 +41,8 @@ function EditorModeTabs({
   editorMode: HomeVideoEditorMode;
   onChange: (mode: HomeVideoEditorMode) => void;
 }) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   return (
     <View style={styles.modeTabs}>
       <Pressable
@@ -84,6 +86,8 @@ function HomeVideoFieldsSection({
   config: HomeHeroConfig;
   onUpdate: (partial: Partial<HomeHeroConfig>) => void;
 }) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   return (
     <View style={styles.section}>
       <View style={styles.switchRow}>
@@ -145,6 +149,8 @@ function NativeAdFieldsSection({
   adUnitId: string;
   onUpdate: (partial: Partial<HomeHeroConfig>) => void;
 }) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   return (
     <View style={styles.section}>
       <View style={styles.switchRow}>
@@ -197,6 +203,8 @@ function AdminHomeVideoActions({
   onReset: () => void;
   onSave: () => void;
 }) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   return (
     <View style={styles.actions}>
       <Pressable style={styles.secondaryBtn} onPress={onReset} disabled={saving || loading}>
@@ -217,6 +225,8 @@ function AdminHomeVideoActions({
 }
 
 export function AdminHomeVideoScreen() {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const topInset = Platform.OS === "web" ? 67 : insets.top;
@@ -420,7 +430,7 @@ export function AdminHomeVideoScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.background,
@@ -488,7 +498,7 @@ const styles = StyleSheet.create({
     gap: 7,
   },
   modeTabActive: {
-    backgroundColor: Colors.primary,
+    backgroundColor: Colors.primaryFill,
   },
   modeTabText: {
     color: Colors.subtext,
@@ -535,7 +545,7 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     backgroundColor: Colors.surfaceLight,
     borderWidth: 1,
-    borderColor: "rgba(248,251,249,0.08)",
+    borderColor: Colors.darkMode ? "rgba(248,251,249,0.08)" : Colors.cardBorder,
     paddingHorizontal: 12,
     paddingVertical: 10,
     color: Colors.text,
@@ -553,7 +563,7 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     backgroundColor: Colors.surfaceLight,
     borderWidth: 1,
-    borderColor: "rgba(248,251,249,0.08)",
+    borderColor: Colors.darkMode ? "rgba(248,251,249,0.08)" : Colors.cardBorder,
     paddingHorizontal: 12,
     flexDirection: "row",
     alignItems: "center",
@@ -569,7 +579,7 @@ const styles = StyleSheet.create({
     flex: 1,
     height: 48,
     borderRadius: 8,
-    backgroundColor: Colors.primary,
+    backgroundColor: Colors.primaryFill,
     alignItems: "center",
     justifyContent: "center",
     flexDirection: "row",
@@ -616,6 +626,6 @@ const styles = StyleSheet.create({
     fontFamily: "Inter_500Medium",
     textAlign: "center",
   },
-});
+}));
 
 export default AdminHomeVideoScreen;

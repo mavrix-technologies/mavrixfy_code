@@ -10,7 +10,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { MusicArtwork } from "@/components/MusicArtwork";
-import Colors from "@/constants/colors";
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import { triggerImpact } from "@/lib/haptics";
 import { getBestImageUrl } from "@/lib/musicData";
 import type { AlbumResult, ArtistResult, PlaylistResult } from "@/lib/searchRepository";
@@ -47,6 +47,8 @@ export const SearchResultMenuModal = memo(function SearchResultMenuModal({
   onOpenPlaylist,
   onSearchQuery,
 }: SearchResultMenuModalProps) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const bottomPad = Math.max(insets.bottom + 12, 24);
 
@@ -214,7 +216,7 @@ export const SearchResultMenuModal = memo(function SearchResultMenuModal({
               <Pressable
                 key={action.id}
                 onPress={() => runAction(action.onPress)}
-                android_ripple={{ color: "rgba(255,255,255,0.1)" }}
+                android_ripple={{ color: Colors.subtext }}
                 accessibilityRole="button"
                 accessibilityLabel={action.label}
                 accessibilityHint={action.hint}
@@ -236,7 +238,7 @@ export const SearchResultMenuModal = memo(function SearchResultMenuModal({
   );
 });
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   root: {
     flex: 1,
     justifyContent: "flex-end",
@@ -246,19 +248,19 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(0, 0, 0, 0.65)",
   },
   sheet: {
-    backgroundColor: "#141922",
+    backgroundColor: Colors.darkMode ? "#141922" : Colors.surface,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     paddingTop: 10,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: "rgba(255, 255, 255, 0.12)",
+    borderTopColor: Colors.darkMode ? "rgba(255, 255, 255, 0.12)" : Colors.cardBorder,
   },
   grabber: {
     alignSelf: "center",
     width: 38,
     height: 4,
     borderRadius: 2,
-    backgroundColor: "rgba(255, 255, 255, 0.25)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.25)" : Colors.cardBorderStrong,
     marginBottom: 12,
   },
   headerRow: {
@@ -306,7 +308,7 @@ const styles = StyleSheet.create({
   },
   divider: {
     height: StyleSheet.hairlineWidth,
-    backgroundColor: "rgba(255, 255, 255, 0.10)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.10)" : Colors.surfaceLight,
     marginBottom: 6,
   },
   actionList: {
@@ -320,7 +322,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
   },
   rowPressed: {
-    backgroundColor: "rgba(255, 255, 255, 0.08)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.08)" : Colors.surfaceLight,
   },
   actionIcon: {
     marginRight: 16,
@@ -331,4 +333,4 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontFamily: "Inter_500Medium",
   },
-});
+}));

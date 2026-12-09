@@ -1,4 +1,4 @@
-import Colors from "@/constants/colors";
+import { useAppColors } from "@/contexts/AppearanceContext";
 import { runAfterIdle } from "@/utils/idleTask";
 import { safeGoBack } from "@/utils/navigation";
 import { useFocusEffect } from "expo-router";
@@ -6,6 +6,7 @@ import { useCallback } from "react";
 import { View } from "react-native";
 
 export default function ArtistAnchorScreen() {
+  const Colors = useAppColors();
   useFocusEffect(
     useCallback(() => {
       // Wait for all navigation animations to finish before going back.

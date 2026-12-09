@@ -1,4 +1,4 @@
-import Colors from "@/constants/colors";
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import { triggerImpact } from "@/lib/haptics";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import * as Haptics from "expo-haptics";
@@ -24,14 +24,18 @@ export const ActionCircleButton: React.FC<ActionCircleButtonProps> = ({
   onPress,
   size = 44,
   iconSize,
-  iconColor = "#FFFFFF",
+  iconColor: iconColorProp,
   isActive = false,
-  activeColor = Colors.primary,
+  activeColor: activeColorProp,
   showActiveDot = false,
   disabled = false,
   accessibilityLabel,
   style,
 }) => {
+  const Colors = useAppColors();
+  const styles = useStyles();
+  const iconColor = iconColorProp ?? Colors.text;
+  const activeColor = activeColorProp ?? Colors.primary;
   const resolvedIconSize = iconSize || Math.round(size * 0.45);
   const resolvedIconColor = isActive ? activeColor : iconColor;
 
@@ -69,15 +73,15 @@ export const ActionCircleButton: React.FC<ActionCircleButtonProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   button: {
-    backgroundColor: "rgba(255, 255, 255, 0.08)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.08)" : Colors.surfaceLight,
     alignItems: "center",
     justifyContent: "center",
   },
   buttonPressed: {
     transform: [{ scale: 0.94 }],
-    backgroundColor: "rgba(255, 255, 255, 0.14)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.14)" : Colors.cardBorder,
   },
   buttonDisabled: {
     opacity: 0.35,
@@ -89,6 +93,6 @@ const styles = StyleSheet.create({
     height: 4,
     borderRadius: 2,
   },
-});
+}));
 
 export default ActionCircleButton;

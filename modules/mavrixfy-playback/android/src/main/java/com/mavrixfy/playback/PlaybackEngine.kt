@@ -20,6 +20,14 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.FileDataSource
+import androidx.media3.datasource.cache.CacheDataSink
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.CacheWriter
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -35,6 +43,10 @@ import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.WrappingMediaSource
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
+import java.io.File
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -51,10 +63,117 @@ class PlaybackEngine private constructor(private val context: Context) {
       1000f, 1600f, 2500f, 4000f, 6300f, 10000f, 16000f
     )
     private const val TARGET_PCM_BUFFER_DURATION_US = 1_000_000
+    private const val MAX_AUDIO_CACHE_BYTES = 150L * 1024L * 1024L
+    private const val PRELOAD_NEXT_BYTES = 1_536L * 1024L
+    private const val PRELOAD_FOLLOWING_BYTES = 768L * 1024L
+    @Volatile private var sharedAudioCache: SimpleCache? = null
+
+    @Synchronized
+    private fun getAudioCache(context: Context): SimpleCache {
+      return sharedAudioCache ?: run {
+        val dir = File(context.applicationContext.cacheDir, "mavrixfy_media3_audio_cache")
+        SimpleCache(dir, LeastRecentlyUsedCacheEvictor(MAX_AUDIO_CACHE_BYTES), StandaloneDatabaseProvider(context.applicationContext))
+          .also { sharedAudioCache = it }
+      }
+    }
   }
+  private val audioCache: SimpleCache by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { getAudioCache(context) }
+  private val preloadExecutor = Executors.newSingleThreadExecutor()
+  private val defaultLoadErrorPolicy: LoadErrorHandlingPolicy = DefaultLoadErrorHandlingPolicy(6)
+  private val sharedEmptyHeadersFactory: MediaSource.Factory by lazy(LazyThreadSafetyMode.NONE) {
+    DefaultMediaSourceFactory(buildCacheDataSourceFactory(emptyMap()))
+      .setLoadErrorHandlingPolicy(defaultLoadErrorPolicy)
+  }
+  private val preloadGeneration = AtomicLong(0L)
+  @Volatile private var preloadCancelFlag: AtomicBoolean? = null
+  @Volatile private var activeCacheWriter: CacheWriter? = null
+
   private fun requestHeaders(item: MediaItem): Map<String, String> {
     val track = item.localConfiguration?.tag as? Map<*, *>
     return (track?.get("headers") as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value.toString() } ?: emptyMap()
+  }
+  private fun cacheKeyFor(url: String, headers: Map<String, String>): String {
+    if (headers.isEmpty()) return url
+    val sorted = headers.entries.sortedBy { it.key }.joinToString("&") { "${it.key}=${it.value}" }
+    return "$url|$sorted"
+  }
+  private fun buildCacheDataSourceFactory(headers: Map<String, String>): CacheDataSource.Factory {
+    val http = DefaultHttpDataSource.Factory()
+      .setDefaultRequestProperties(headers)
+      .setAllowCrossProtocolRedirects(true)
+      .setConnectTimeoutMs(8000)
+      .setReadTimeoutMs(12000)
+    return CacheDataSource.Factory()
+      .setCache(audioCache)
+      .setUpstreamDataSourceFactory(http)
+      .setCacheReadDataSourceFactory(FileDataSource.Factory())
+      .setCacheWriteDataSinkFactory(CacheDataSink.Factory().setCache(audioCache))
+      .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+  }
+  private fun isRemotePreloadable(url: String?): Boolean {
+    if (url.isNullOrBlank()) return false
+    val lower = url.lowercase()
+    if (!lower.startsWith("http://") && !lower.startsWith("https://")) return false
+    if (lower.contains(".m3u8") || lower.contains(".mpd")) return false
+    return true
+  }
+  private fun cancelUpcomingPreload() {
+    preloadGeneration.incrementAndGet()
+    preloadCancelFlag?.set(true)
+    preloadCancelFlag = null
+    runCatching { activeCacheWriter?.cancel() }
+  }
+  private fun scheduleUpcomingPreload() {
+    val current = player.currentMediaItemIndex
+    if (tracks.isEmpty() || current !in tracks.indices) {
+      cancelUpcomingPreload()
+      return
+    }
+    val targets = mutableListOf<Pair<Map<String, Any?>, Long>>()
+    val nextIdx = if (current + 1 < tracks.size) current + 1 else if (player.repeatMode == Player.REPEAT_MODE_ALL) 0 else -1
+    if (nextIdx in tracks.indices && nextIdx != current) {
+      targets.add(tracks[nextIdx] to PRELOAD_NEXT_BYTES)
+      val afterIdx = if (nextIdx + 1 < tracks.size) nextIdx + 1 else if (player.repeatMode == Player.REPEAT_MODE_ALL) 0 else -1
+      if (afterIdx in tracks.indices && afterIdx != current && afterIdx != nextIdx) {
+        targets.add(tracks[afterIdx] to PRELOAD_FOLLOWING_BYTES)
+      }
+    }
+    if (targets.isEmpty()) {
+      cancelUpcomingPreload()
+      return
+    }
+    val gen = preloadGeneration.incrementAndGet()
+    preloadCancelFlag?.set(true)
+    val cancelFlag = AtomicBoolean(false)
+    preloadCancelFlag = cancelFlag
+    preloadExecutor.execute {
+      for ((track, targetBytes) in targets) {
+        if (cancelFlag.get() || preloadGeneration.get() != gen) break
+        val url = track["url"] as? String ?: continue
+        if (!isRemotePreloadable(url)) continue
+        @Suppress("UNCHECKED_CAST")
+        val headers = (track["headers"] as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value.toString() } ?: emptyMap()
+        val key = cacheKeyFor(url, headers)
+        val cachedAlready = runCatching { audioCache.getCachedBytes(key, 0L, targetBytes) }.getOrDefault(0L)
+        if (cachedAlready >= min(targetBytes, 512L * 1024L)) continue
+        runCatching {
+          val ds = buildCacheDataSourceFactory(headers).createDataSource()
+          val spec = DataSpec.Builder()
+            .setUri(Uri.parse(url))
+            .setKey(key)
+            .setPosition(0L)
+            .setLength(targetBytes)
+            .build()
+          val writer = CacheWriter(ds, spec, null, null)
+          activeCacheWriter = writer
+          try {
+            writer.cache()
+          } finally {
+            if (activeCacheWriter === writer) activeCacheWriter = null
+          }
+        }
+      }
+    }
   }
   private fun mediaFactory(): MediaSource.Factory = object : MediaSource.Factory {
     private var drm: DrmSessionManagerProvider? = null
@@ -63,16 +182,24 @@ class PlaybackEngine private constructor(private val context: Context) {
     override fun setDrmSessionManagerProvider(provider: DrmSessionManagerProvider) = apply { drm = provider }
     override fun setLoadErrorHandlingPolicy(policy: LoadErrorHandlingPolicy) = apply { errorPolicy = policy }
     override fun createMediaSource(item: MediaItem): MediaSource {
-      if (item.localConfiguration?.uri?.let { it.scheme == "mavrixfy" && it.host == "unresolved" } == true) return UnresolvedMediaSource(item)
+      val uri = item.localConfiguration?.uri
+      if (uri?.let { it.scheme == "mavrixfy" && it.host == "unresolved" } == true) return UnresolvedMediaSource(item)
       val headers = requestHeaders(item)
-      val http = DefaultHttpDataSource.Factory()
-        .setDefaultRequestProperties(headers)
-        .setAllowCrossProtocolRedirects(true)
-        .setConnectTimeoutMs(12000)
-        .setReadTimeoutMs(15000)
-      val factory = DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http))
+      val isRemote = uri?.scheme?.lowercase() in listOf("http", "https")
+      if (isRemote && headers.isEmpty() && drm == null && errorPolicy == null) {
+        return object : WrappingMediaSource(sharedEmptyHeadersFactory.createMediaSource(item)) {
+          override fun canUpdateMediaItem(mediaItem: MediaItem): Boolean =
+            requestHeaders(mediaItem).isEmpty() && super.canUpdateMediaItem(mediaItem)
+        }
+      }
+      val dataSourceFactory = if (isRemote) {
+        buildCacheDataSourceFactory(headers)
+      } else {
+        DefaultDataSource.Factory(context)
+      }
+      val factory = DefaultMediaSourceFactory(dataSourceFactory)
       drm?.let { factory.setDrmSessionManagerProvider(it) }
-      factory.setLoadErrorHandlingPolicy(errorPolicy ?: DefaultLoadErrorHandlingPolicy(6))
+      factory.setLoadErrorHandlingPolicy(errorPolicy ?: defaultLoadErrorPolicy)
       // HTTP headers belong to the DataSource factory, not MediaItem metadata.
       // Reject metadata-only replacement when they change so ExoPlayer creates
       // a fresh source instead of retaining the old HTTP request properties.
@@ -133,7 +260,7 @@ class PlaybackEngine private constructor(private val context: Context) {
     }
   }
   private val loadControl = DefaultLoadControl.Builder()
-    .setBufferDurationsMs(15_000, 50_000, 1_000, 2_000)
+    .setBufferDurationsMs(15_000, 50_000, 350, 900)
     .setBackBuffer(15_000, true)
     .build()
   val player = ExoPlayer.Builder(context, buildRenderersFactory())
@@ -151,6 +278,8 @@ class PlaybackEngine private constructor(private val context: Context) {
   fun detachBridge() { emit = null; carClientReady = false; releaseIfUnowned() }
   private fun releaseIfUnowned() {
     if (serviceAttached || emit != null) return
+    cancelUpcomingPreload()
+    preloadExecutor.shutdownNow()
     handler.removeCallbacksAndMessages(null)
     releaseAudioEffects()
     player.release()
@@ -218,6 +347,11 @@ class PlaybackEngine private constructor(private val context: Context) {
     if (index !in tracks.indices || tracks[index]["id"]?.toString() != trackId) return false
     if (!canRecoverTrack(trackId)) return false
     recoveryAttempts++
+    val oldUrl = tracks[index]["url"] as? String
+    if (!oldUrl.isNullOrBlank()) {
+      val oldHeaders = (tracks[index]["headers"] as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value.toString() } ?: emptyMap()
+      runCatching { audioCache.removeResource(cacheKeyFor(oldUrl, oldHeaders)) }
+    }
     val updated = tracks[index].toMutableMap()
     updated["url"] = ""
     tracks[index] = updated
@@ -284,6 +418,7 @@ class PlaybackEngine private constructor(private val context: Context) {
     event("playback-source-required", request)
   }
   init {
+    preloadExecutor.execute { runCatching { audioCache } }
     player.addListener(object : Player.Listener {
       override fun onPlaybackStateChanged(state: Int) {
         updateTrackedProgress()
@@ -313,6 +448,7 @@ class PlaybackEngine private constructor(private val context: Context) {
       override fun onIsPlayingChanged(isPlaying: Boolean) {
         updateTrackedProgress()
         if (!isPlaying) carLibrary.rememberPosition(player.currentMediaItem?.mediaId, player.currentPosition)
+        else scheduleUpcomingPreload()
         event("playback-state", mapOf("state" to status()))
       }
       override fun onPlayWhenReadyChanged(ready: Boolean, reason: Int) {
@@ -354,7 +490,10 @@ class PlaybackEngine private constructor(private val context: Context) {
         }
         event("playback-active-track", mapOf("index" to index, "track" to tracks.getOrNull(index), "externalSelection" to remoteSelection))
         remoteSelection = false
-        if (!refreshingCurrentSource) requestCurrentSource()
+        if (!refreshingCurrentSource) {
+          requestCurrentSource()
+          if (player.playWhenReady) scheduleUpcomingPreload()
+        }
       }
       override fun onPlayerError(error: PlaybackException) {
         val index = player.currentMediaItemIndex
@@ -411,10 +550,15 @@ class PlaybackEngine private constructor(private val context: Context) {
     ))
   private fun source(track: Map<String, Any?>): MediaSource {
     val url = track["url"] as? String ?: ""
-    val item = MediaItem.Builder().setUri(url.ifBlank { "mavrixfy://unresolved/${track["id"]}" }).setMediaId(track["id"]?.toString() ?: url).setTag(track)
+    val headers = (track["headers"] as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value.toString() } ?: emptyMap()
+    val builder = MediaItem.Builder()
+      .setUri(url.ifBlank { "mavrixfy://unresolved/${track["id"]}" })
+      .setMediaId(track["id"]?.toString() ?: url)
+      .setTag(track)
       .setMediaMetadata(MediaMetadata.Builder().setTitle(track["title"]?.toString()).setArtist(track["artist"]?.toString()).setAlbumTitle(track["album"]?.toString())
-        .setArtworkUri((track["artwork"] as? String)?.let { Uri.parse(it) }).build()).build()
-    return mediaFactory().createMediaSource(item)
+        .setArtworkUri((track["artwork"] as? String)?.let { Uri.parse(it) }).build())
+    if (isRemotePreloadable(url)) builder.setCustomCacheKey(cacheKeyFor(url, headers))
+    return mediaFactory().createMediaSource(builder.build())
   }
   private fun publishQueue() {
     carLibrary.rememberQueue(tracks)
@@ -571,6 +715,7 @@ class PlaybackEngine private constructor(private val context: Context) {
           player.setMediaSources(next.map(::source), index.coerceIn(0, next.lastIndex), (position * 1000).toLong()); player.prepare(); player.playWhenReady = playing
         }
         publishQueue()
+        if (playing || player.playWhenReady) scheduleUpcomingPreload()
       }
       "update" -> if (index in tracks.indices) {
         if (args["expectedTrackId"] != null && args["expectedTrackId"] != tracks[index]["id"]) return snapshot()
@@ -591,16 +736,22 @@ class PlaybackEngine private constructor(private val context: Context) {
             player.prepare()
             player.playWhenReady = playing
           } else player.replaceMediaItem(index, source(next).mediaItem)
-        } else player.replaceMediaItem(index, source(next).mediaItem)
+        } else if (old != next) {
+          player.replaceMediaItem(index, source(next).mediaItem)
+        }
         publishQueue()
+        if (player.playWhenReady) scheduleUpcomingPreload()
       }
-      "add" -> { val additions = args["tracks"] as? List<Map<String, Any?>> ?: emptyList(); val at = index.coerceIn(0, tracks.size); tracks.addAll(at, additions); carLibrary.rememberSources(additions); player.addMediaSources(at, additions.map(::source)); player.prepare(); publishQueue() }
-      "remove" -> if (index in tracks.indices) { tracks.removeAt(index); player.removeMediaItem(index); publishQueue() }
-      "move" -> { val to = (args["to"] as? Number)?.toInt() ?: index; if (index in tracks.indices && to in tracks.indices) { tracks.add(to, tracks.removeAt(index)); player.moveMediaItem(index, to); publishQueue() } }
+      "add" -> { val additions = args["tracks"] as? List<Map<String, Any?>> ?: emptyList(); val at = index.coerceIn(0, tracks.size); tracks.addAll(at, additions); carLibrary.rememberSources(additions); player.addMediaSources(at, additions.map(::source)); player.prepare(); publishQueue(); if (player.playWhenReady) scheduleUpcomingPreload() }
+      "remove" -> if (index in tracks.indices) { tracks.removeAt(index); player.removeMediaItem(index); publishQueue(); if (player.playWhenReady) scheduleUpcomingPreload() }
+      "move" -> { val to = (args["to"] as? Number)?.toInt() ?: index; if (index in tracks.indices && to in tracks.indices) { tracks.add(to, tracks.removeAt(index)); player.moveMediaItem(index, to); publishQueue(); if (player.playWhenReady) scheduleUpcomingPreload() } }
       "skip" -> if (index in tracks.indices) {
         cancelSourceRequest(); sourceResolutionFailure = null
         activeTrackedId = tracks[index]["id"]?.toString(); activeTrackedIndex = index; activeLastPosMs = 0L; activeLastDurMs = 0L
-        player.seekTo(index, (position * 1000).toLong()); player.prepare(); requestCurrentSource()
+        player.seekTo(index, (position * 1000).toLong())
+        if (player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED) player.prepare()
+        requestCurrentSource()
+        if (player.playWhenReady) scheduleUpcomingPreload()
       }
       "begin" -> {
         if ((args["sourceRequestId"] as? Number)?.toLong() != pendingSourceRequest?.get("requestId")) cancelSourceRequest()
@@ -608,11 +759,11 @@ class PlaybackEngine private constructor(private val context: Context) {
         player.pause()
       }
       "play" -> { sourceResolutionFailure = null; internalChange = false; if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition(); if (player.playbackState == Player.STATE_IDLE) player.prepare(); player.play(); requestCurrentSource() }
-      "pause" -> { cancelCarResolution?.invoke(); cancelSourceRequest(); internalChange = false; player.pause() }
-      "stop" -> { cancelCarResolution?.invoke(); cancelSourceRequest(); internalChange = false; player.pause(); player.seekTo(0) }
+      "pause" -> { cancelCarResolution?.invoke(); cancelSourceRequest(); cancelUpcomingPreload(); internalChange = false; player.pause() }
+      "stop" -> { cancelCarResolution?.invoke(); cancelSourceRequest(); cancelUpcomingPreload(); internalChange = false; player.pause(); player.seekTo(0) }
       "seek" -> { player.seekTo((position * 1000).toLong()); event("playback-progress", mapOf("position" to position, "duration" to duration(), "track" to player.currentMediaItemIndex, "trackId" to player.currentMediaItem?.mediaId)) }
-      "reset" -> { cancelCarResolution?.invoke(); cancelSourceRequest(); sourceResolutionFailure = null; internalChange = false; activeTrackedId = null; activeTrackedIndex = -1; activeLastPosMs = 0L; activeLastDurMs = 0L; recoveryTrackId = null; recoveryAttempts = 0; player.stop(); player.clearMediaItems(); tracks.clear(); dynamicsProcessing?.enabled = false; equalizer?.enabled = false; publishQueue() }
-      "repeat" -> player.repeatMode = when(args["mode"]) { "track" -> Player.REPEAT_MODE_ONE; "queue" -> Player.REPEAT_MODE_ALL; else -> Player.REPEAT_MODE_OFF }
+      "reset" -> { cancelCarResolution?.invoke(); cancelSourceRequest(); cancelUpcomingPreload(); sourceResolutionFailure = null; internalChange = false; activeTrackedId = null; activeTrackedIndex = -1; activeLastPosMs = 0L; activeLastDurMs = 0L; recoveryTrackId = null; recoveryAttempts = 0; player.stop(); player.clearMediaItems(); tracks.clear(); dynamicsProcessing?.enabled = false; equalizer?.enabled = false; publishQueue() }
+      "repeat" -> { player.repeatMode = when(args["mode"]) { "track" -> Player.REPEAT_MODE_ONE; "queue" -> Player.REPEAT_MODE_ALL; else -> Player.REPEAT_MODE_OFF }; if (player.playWhenReady) scheduleUpcomingPreload() }
       "volume" -> player.volume = ((args["volume"] as? Number)?.toFloat() ?: 1f).coerceIn(0f, 1f)
       "equalizer" -> {
         gains = (args["gains"] as? List<Number> ?: emptyList()).map { it.toDouble() }

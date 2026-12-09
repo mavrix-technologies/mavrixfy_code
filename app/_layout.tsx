@@ -2,7 +2,7 @@ import AddSongsBottomSheet from "@/components/AddSongsModal";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import QueueBottomSheet from "@/components/QueueBottomSheet";
 import { ShareModal } from "@/components/ShareModal";
-import Colors from "@/constants/colors";
+import { AppAppearanceProvider, createThemedStyles, useAppAppearanceState, useAppColors } from "@/contexts/AppearanceContext";
 import { LaunchSplash } from "@/features/launch/LaunchSplash";
 import { hideNativeSplash } from "@/features/launch/nativeSplash";
 import { AuthProvider,useAuth } from "@/contexts/AuthContext";
@@ -38,9 +38,9 @@ import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { useFonts } from "expo-font";
-import { DarkTheme,Stack,ThemeProvider,useRouter,useSegments } from "expo-router";
+import { DarkTheme,DefaultTheme,Stack,ThemeProvider,useRouter,useSegments } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useCallback,useEffect,useState } from "react";
+import { useCallback,useEffect,useMemo,useRef,useState } from "react";
 import {
 LogBox,
 Linking,
@@ -52,7 +52,7 @@ View,
 type LayoutChangeEvent,
 } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { MD3DarkTheme,PaperProvider } from "react-native-paper";
+import { MD3DarkTheme,MD3LightTheme,PaperProvider } from "react-native-paper";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 LogBox.ignoreLogs([
@@ -66,22 +66,48 @@ const NAV_UNMOUNT_SEGMENTS = new Set(["login", "onboarding", "import-songs", "pr
 
 const GLOBAL_TOAST_VISIBLE_MS = 1050;
 
-const paperTheme = {
-  ...MD3DarkTheme,
-  colors: {
-    ...MD3DarkTheme.colors,
-    primary: Colors.primary,
-    background: Colors.background,
-    surface: Colors.surface,
-    surfaceVariant: Colors.surfaceLight,
-    onSurface: Colors.text,
-    onSurfaceVariant: Colors.subtext,
-  },
+const getNavigationTheme = (Colors: ReturnType<typeof useAppColors>, isDark: boolean) => {
+  const base = isDark ? DarkTheme : DefaultTheme;
+  return {
+    ...base,
+    colors: {
+      ...base.colors,
+      primary: Colors.primary,
+      background: Colors.background,
+      card: Colors.surface,
+      text: Colors.text,
+      border: Colors.cardBorder,
+      notification: Colors.error,
+    },
+  };
+};
+
+const getPaperTheme = (Colors: ReturnType<typeof useAppColors>, isDark: boolean) => {
+  const base = isDark ? MD3DarkTheme : MD3LightTheme;
+  return {
+    ...base,
+    colors: {
+      ...base.colors,
+      primary: Colors.primary,
+      onPrimary: isDark ? Colors.onPrimaryFill : Colors.onMedia,
+      primaryContainer: Colors.primarySoft,
+      onPrimaryContainer: Colors.text,
+      error: Colors.error,
+      background: Colors.background,
+      surface: Colors.surface,
+      surfaceVariant: Colors.surfaceLight,
+      onSurface: Colors.text,
+      onSurfaceVariant: Colors.subtext,
+      outline: Colors.controlBorder,
+    },
+  };
 };
 
 export { showGlobalToast };
 
 function GlobalToast() {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const [opacity] = useState(() => new Animated.Value(0));
   const [message, setMessage] = useState("Added to queue");
@@ -179,7 +205,7 @@ function useRootLayoutNavigation(launchComplete: boolean) {
     }
   }, [user?.preferredLanguages]);
 
-  // ── App Startup & Version Check Sequence ────────────────────────────────────
+  // â”€â”€ App Startup & Version Check Sequence â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   useEffect(() => {
     if (loading || !launchComplete) return;
 
@@ -212,6 +238,8 @@ function useRootLayoutNavigation(launchComplete: boolean) {
     };
   }, [loading, launchComplete, firebaseUser?.uid, routerReplace]);
 
+  const lastRedirectKeyRef = useRef<string | null>(null);
+
   useEffect(() => {
     if (loading) return;
 
@@ -219,11 +247,22 @@ function useRootLayoutNavigation(launchComplete: boolean) {
     const inProtected = seg0 === "(tabs)";
     const inAuthOnly = seg0 === "login";
 
+    let target: "/(tabs)" | "/login" | null = null;
     if (isAuthenticated && inAuthOnly) {
-      routerReplace("/(tabs)");
+      target = "/(tabs)";
     } else if (!isAuthenticated && !isAllowedGuest && inProtected) {
-      routerReplace("/login");
+      target = "/login";
     }
+
+    if (!target) {
+      lastRedirectKeyRef.current = null;
+      return;
+    }
+
+    const redirectKey = `${seg0 ?? ""}:${target}`;
+    if (lastRedirectKeyRef.current === redirectKey) return;
+    lastRedirectKeyRef.current = redirectKey;
+    routerReplace(target);
   }, [loading, isAuthenticated, isAllowedGuest, segments, routerReplace]);
 
   const activeSegment = segments[0] as string;
@@ -253,24 +292,24 @@ const playerScreenOptions = {
   contentStyle: { backgroundColor: "transparent" },
 };
 
-const queueScreenOptions = {
+const useQueueScreenOptions = createThemedStyles(Colors => ({
   presentation: "formSheet" as const,
   animation: "slide_from_bottom" as const,
   animationDuration: 250,
   sheetAllowedDetents: [1],
   sheetGrabberVisible: true,
   sheetCornerRadius: 24,
-  contentStyle: { backgroundColor: "#1E1E1E" },
-};
+  contentStyle: { backgroundColor: Colors.darkMode ? "#1E1E1E" : Colors.surface },
+}));
 
-const songOptionsScreenOptions = {
+const useSongOptionsScreenOptions = createThemedStyles(Colors => ({
   presentation: isAndroid ? ("transparentModal" as const) : ("formSheet" as const),
   animation: isAndroid ? ("none" as const) : ("slide_from_bottom" as const),
   animationDuration: 220,
   sheetAllowedDetents: [0.88, 1],
   sheetCornerRadius: 24,
-  contentStyle: { backgroundColor: isAndroid ? "transparent" : "#1E1E1E" },
-};
+  contentStyle: { backgroundColor: isAndroid ? "transparent" : Colors.surface },
+}));
 
 const artistMixScreenOptions = {
   presentation: isAndroid ? ("formSheet" as const) : ("card" as const),
@@ -281,6 +320,9 @@ const artistMixScreenOptions = {
 };
 
 function RootLayoutNav({ launchComplete, onReady }: { launchComplete: boolean; onReady: () => void }) {
+  const Colors = useAppColors();
+  const queueScreenOptions = useQueueScreenOptions();
+  const songOptionsScreenOptions = useSongOptionsScreenOptions();
   const { launchReady, playerToolsEnabled } = useRootLayoutNavigation(launchComplete);
   const [navigationLaidOut, setNavigationLaidOut] = useState(false);
   const markNavigationLaidOut = useCallback(({ nativeEvent: { layout } }: LayoutChangeEvent) => {
@@ -318,6 +360,7 @@ function RootLayoutNav({ launchComplete, onReady }: { launchComplete: boolean; o
         <Stack.Screen name="login" />
         <Stack.Screen name="equalizer" />
         <Stack.Screen name="listening-history" />
+        <Stack.Screen name="assistant" />
       </Stack>
 
       {playerToolsEnabled && <YouTubePoTokenHost />}
@@ -331,6 +374,11 @@ function RootLayoutNav({ launchComplete, onReady }: { launchComplete: boolean; o
 }
 
 export default function RootLayout() {
+  const appearance = useAppAppearanceState();
+  const { colors: Colors, scheme, ready: appearanceReady } = appearance;
+  const isDark = scheme === "dark";
+  const navigationTheme = useMemo(() => getNavigationTheme(Colors, isDark), [Colors, isDark]);
+  const paperTheme = useMemo(() => getPaperTheme(Colors, isDark), [Colors, isDark]);
   const [error, setError] = useState<Error | null>(null);
   // Owned above AuthProvider's keyed subtree: signing in must not replay startup.
   const [launchReady, setLaunchReady] = useState(false);
@@ -349,7 +397,7 @@ export default function RootLayout() {
         // SystemUI not available in current environment
       }
     }
-  }, []);
+  }, [Colors.background]);
 
   useEffect(() => {
     if (!launchComplete) return;
@@ -392,42 +440,44 @@ export default function RootLayout() {
   if (error) {
     return (
       <View style={{ flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: Colors.background, padding: 20 }}>
-        <Text style={{ color: "#ff0000", fontSize: 20, marginBottom: 10 }}>Error Loading App</Text>
-        <Text style={{ color: "#fff", fontSize: 14 }}>{error.message}</Text>
+        <Text style={{ color: Colors.error, fontSize: 20, marginBottom: 10 }}>Error Loading App</Text>
+        <Text style={{ color: Colors.text, fontSize: 14 }}>{error.message}</Text>
       </View>
     );
   }
 
   return (
-    <ErrorBoundary onError={handleError}>
-      <QueryClientProvider client={queryClient}>
-        <GestureHandlerRootView style={{ flex: 1 }}>
-          <ThemeProvider value={DarkTheme}>
-            <PaperProvider theme={paperTheme}>
-              <NetworkProvider>
-                <AuthProvider>
-                  {(fontsLoaded || fontError || fontDeadlineReached) ? (
-                    <DownloadProvider>
-                      <PlayerProvider>
-                        <RootLayoutNav launchComplete={launchComplete} onReady={markLaunchReady} />
-                        <GlobalToast />
-                        <ShareModal />
-                      </PlayerProvider>
-                    </DownloadProvider>
-                  ) : null}
-                </AuthProvider>
-              </NetworkProvider>
-            </PaperProvider>
-          </ThemeProvider>
-          <StatusBar style="light" />
-          {!launchComplete && <LaunchSplash ready={launchReady} onComplete={finishLaunch} />}
-        </GestureHandlerRootView>
-      </QueryClientProvider>
-    </ErrorBoundary>
+    <AppAppearanceProvider value={appearance}>
+      <ErrorBoundary onError={handleError}>
+        <QueryClientProvider client={queryClient}>
+          <GestureHandlerRootView style={{ flex: 1 }}>
+            <ThemeProvider value={navigationTheme}>
+              <PaperProvider theme={paperTheme}>
+                <NetworkProvider>
+                  <AuthProvider>
+                    {(fontsLoaded || fontError || fontDeadlineReached) ? (
+                      <DownloadProvider>
+                        <PlayerProvider>
+                          <RootLayoutNav launchComplete={launchComplete} onReady={markLaunchReady} />
+                          <GlobalToast />
+                          <ShareModal />
+                        </PlayerProvider>
+                      </DownloadProvider>
+                    ) : null}
+                  </AuthProvider>
+                </NetworkProvider>
+              </PaperProvider>
+            </ThemeProvider>
+            <StatusBar style={isDark ? "light" : "dark"} />
+            {!launchComplete && <LaunchSplash ready={launchReady && appearanceReady} onComplete={finishLaunch} />}
+          </GestureHandlerRootView>
+        </QueryClientProvider>
+      </ErrorBoundary>
+    </AppAppearanceProvider>
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   toastHost: {
     position: "absolute",
     left: 0,
@@ -443,7 +493,7 @@ const styles = StyleSheet.create({
     paddingVertical: 9,
     paddingHorizontal: 14,
     borderRadius: 20,
-    backgroundColor: "rgba(24, 28, 34, 0.96)",
+    backgroundColor: Colors.darkMode ? "rgba(24, 28, 34, 0.96)" : Colors.surface,
     borderWidth: 1,
     borderColor: Colors.cardBorderStrong,
   },
@@ -453,4 +503,4 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontFamily: "Inter_700Bold",
   },
-});
+}));

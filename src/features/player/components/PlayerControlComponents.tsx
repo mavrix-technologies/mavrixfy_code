@@ -1,3 +1,4 @@
+import { useAppColors } from "@/contexts/AppearanceContext";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { NativeViewGestureHandler, Pressable } from "react-native-gesture-handler";
 import React,{ memo,useCallback,useState } from "react";
@@ -11,7 +12,7 @@ type ViewStyle,
 import { PlayerSlider } from "@/components/PlayerSlider";
 import { formatDuration } from "@/lib/musicData";
 import { clampUnit } from "@/lib/sliderUtils";
-import { styles } from "../styles/playerScreenStyles";
+import { useStyles } from "../styles/playerScreenStyles";
 
 export type SmoothControlButtonProps = {
   children: React.ReactNode;
@@ -23,6 +24,7 @@ export type SmoothControlButtonProps = {
   disabled?: boolean;
   accessibilityLabel?: string;
   accessibilityRole?: React.ComponentProps<typeof Pressable>["accessibilityRole"];
+  accessibilityState?: React.ComponentProps<typeof Pressable>["accessibilityState"];
 };
 
 export function SmoothControlButton({
@@ -35,7 +37,9 @@ export function SmoothControlButton({
   disabled,
   accessibilityLabel,
   accessibilityRole,
+  accessibilityState,
 }: SmoothControlButtonProps) {
+  const styles = useStyles();
   return (
     <Pressable
       android_disableSound
@@ -46,6 +50,7 @@ export function SmoothControlButton({
       onPressOut={onPressOut}
       accessibilityLabel={accessibilityLabel}
       accessibilityRole={accessibilityRole}
+      accessibilityState={accessibilityState}
       style={({ pressed }) => [style, pressed && styles.quickButtonPressed]}
     >
       {children}
@@ -70,6 +75,8 @@ export function PlayerPlayButton({
   style?: StyleProp<ViewStyle>;
   accessibilityLabel?: string;
 }) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   return (
     <SmoothControlButton
       onPress={onPress}
@@ -81,9 +88,9 @@ export function PlayerPlayButton({
           width: buttonSize,
           height: buttonSize,
           borderRadius: buttonSize / 2,
-          backgroundColor: "#FFFFFF",
+          backgroundColor: Colors.primaryFill,
           borderWidth: 1,
-          borderColor: "rgba(255,255,255,0.92)",
+          borderColor: Colors.cardBorderStrong,
         },
         style,
       ]}
@@ -105,6 +112,7 @@ export type PlayerSpotifyProgressProps = {
   totalLengthMs: number;
   bufferedRatio?: number;
   isBuffering?: boolean;
+  onDarkBackground?: boolean;
   totalSongSec: number;
   isShortScreen: boolean;
   seekTo: (ratio: number) => void;
@@ -116,11 +124,13 @@ export const PlayerSpotifyProgress = memo(function PlayerSpotifyProgress({
   totalLengthMs,
   bufferedRatio,
   isBuffering,
+  onDarkBackground = false,
   totalSongSec,
   isShortScreen,
   seekTo,
   onSeekingChange,
 }: PlayerSpotifyProgressProps) {
+  const styles = useStyles();
   const [scrubProgress, setScrubProgress] = useState(0);
   const [isScrubbing, setIsScrubbing] = useState(false);
 
@@ -182,6 +192,7 @@ export const PlayerSpotifyProgress = memo(function PlayerSpotifyProgress({
         maximumValue={1}
         bufferedValue={bufferedRatio}
         isBuffering={isBuffering}
+        onDarkBackground={onDarkBackground}
         onSlidingStart={handleSlidingStart}
         onValueChange={handleValueChange}
         onSlidingComplete={handleSlidingComplete}
@@ -197,8 +208,8 @@ export const PlayerSpotifyProgress = memo(function PlayerSpotifyProgress({
       </View>
       </NativeViewGestureHandler>
       <View style={styles.spotifyTimeRow} pointerEvents="none">
-        <Text style={styles.spotifyTimeText}>{currentDisplayTime}</Text>
-        <Text style={styles.spotifyTimeText}>{displayDuration}</Text>
+        <Text style={[styles.spotifyTimeText, onDarkBackground ? { color: "rgba(255, 255, 255, 0.80)" } : null]}>{currentDisplayTime}</Text>
+        <Text style={[styles.spotifyTimeText, onDarkBackground ? { color: "rgba(255, 255, 255, 0.80)" } : null]}>{displayDuration}</Text>
       </View>
     </View>
   );

@@ -1,5 +1,5 @@
 import SongRowSkeleton from "@/components/SongRowSkeleton";
-import Colors from "@/constants/colors";
+import { createThemedStyles } from "@/contexts/AppearanceContext";
 import React from "react";
 import { StyleSheet,Text,View } from "react-native";
 
@@ -14,6 +14,7 @@ export const PlaylistTrackListEmpty: React.FC<PlaylistTrackListEmptyProps> = ({
   collectionKind,
   loadError,
 }) => {
+  const styles = useStyles();
   if (loading) {
     return <SongRowSkeleton count={6} />;
   }
@@ -27,7 +28,7 @@ export const PlaylistTrackListEmpty: React.FC<PlaylistTrackListEmptyProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   inlineWrap: {
     paddingVertical: 40,
     alignItems: "center",
@@ -41,4 +42,4 @@ const styles = StyleSheet.create({
     textAlign: "center",
     paddingHorizontal: 32,
   },
-});
+}));

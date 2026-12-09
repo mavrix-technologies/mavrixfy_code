@@ -8,7 +8,8 @@ import {
   CapsuleNavGroup,
   CircularBackButton,
 } from "@/components/navigation/CircularNavButton";
-import Colors from "@/constants/colors";
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
+import { resolveLightAmbientPalette } from "@/lib/colorMath";
 import { useAuth } from "@/contexts/AuthContext";
 import { useNetwork } from "@/contexts/NetworkContext";
 import { usePlayerActions } from "@/contexts/PlayerContext";
@@ -47,6 +48,8 @@ export function PlaylistDetailScreen() {
 export default PlaylistDetailScreen;
 
 function usePlaylistDetailView() {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const params = usePlaylistDetailParams();
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
@@ -104,7 +107,9 @@ function usePlaylistDetailView() {
   } = usePlaylistDetailData(params);
 
   const palette = useArtworkPalette(playlistCover);
-  const backgroundColor = palette?.background || Colors.background;
+  const backgroundColor = Colors.darkMode
+    ? palette.background || Colors.background
+    : resolveLightAmbientPalette(palette, Colors.background, Colors.surface).screenTint;
 
   // Sticky header cross-fade animation
   const [stickyOpacity] = useState(() => new Animated.Value(0));
@@ -461,7 +466,7 @@ function usePlaylistDetailView() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
   center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
   backBtnSolo: { width: 36, height: 36, marginLeft: 12, alignItems: "center", justifyContent: "center" },
@@ -493,14 +498,14 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   sectionTitle: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 20,
     fontFamily: "Inter_700Bold",
     letterSpacing: -0.2,
   },
   sectionSubtitle: {
-    color: "rgba(255, 255, 255, 0.5)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.5)" : Colors.subtext,
     fontSize: 13,
     fontFamily: "Inter_500Medium",
   },
-});
+}));

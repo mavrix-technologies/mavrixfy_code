@@ -1,3 +1,4 @@
+import { createThemedStyles } from "@/contexts/AppearanceContext";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { StyleSheet, View, type LayoutChangeEvent } from "react-native";
 import Animated, {
@@ -40,6 +41,7 @@ const LaunchBar = memo(function LaunchBar({ index, clock }: { index: number; clo
 
 /** Reveal runs during loading. Only the final fade waits for the initial screen. */
 export function LaunchSplash({ ready, onComplete }: { ready: boolean; onComplete: () => void }) {
+  const styles = useStyles();
   const [laidOut, setLaidOut] = useState(false);
   const [logoReady, setLogoReady] = useState(false);
   const clock = useSharedValue(0);
@@ -128,10 +130,10 @@ export function LaunchSplash({ ready, onComplete }: { ready: boolean; onComplete
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   overlay: {
-    ...StyleSheet.absoluteFillObject, zIndex: 1001, backgroundColor: "#10141A",
+    ...StyleSheet.absoluteFillObject, zIndex: 1001, backgroundColor: Colors.darkMode ? "#10141A" : Colors.background,
     alignItems: "center", justifyContent: "center",
   },
   logo: { width: imageWidth, height: imageWidth },
-});
+}));

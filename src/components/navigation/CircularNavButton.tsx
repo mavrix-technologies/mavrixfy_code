@@ -1,3 +1,4 @@
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import { triggerImpact } from "@/lib/haptics";
 import { safeGoBack } from "@/utils/navigation";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -33,7 +34,7 @@ export const CircularNavButton = memo(function CircularNavButton({
   icon = "chevron-back",
   size = 38,
   iconSize = 20,
-  iconColor = "#FFFFFF",
+  iconColor: iconColorProp,
   iconStyle,
   onPress,
   accessibilityLabel,
@@ -44,6 +45,9 @@ export const CircularNavButton = memo(function CircularNavButton({
   children,
   triggerHaptics: enableHaptics = true,
 }: CircularNavButtonProps) {
+  const Colors = useAppColors();
+  const styles = useStyles();
+  const iconColor = iconColorProp ?? Colors.text;
   const handlePress = useCallback(() => {
     if (disabled) return;
     if (enableHaptics) {
@@ -139,6 +143,7 @@ export const CapsuleNavGroup = memo(function CapsuleNavGroup({
   children,
   style,
 }: CapsuleNavGroupProps) {
+  const styles = useStyles();
   return <View style={[styles.capsuleGroup, style]}>{children}</View>;
 });
 
@@ -154,11 +159,14 @@ export interface CapsuleNavButtonProps {
 export const CapsuleNavButton = memo(function CapsuleNavButton({
   icon,
   iconSize = 18,
-  iconColor = "#FFFFFF",
+  iconColor: iconColorProp,
   onPress,
   accessibilityLabel,
   disabled = false,
 }: CapsuleNavButtonProps) {
+  const Colors = useAppColors();
+  const styles = useStyles();
+  const iconColor = iconColorProp ?? Colors.text;
   const handlePress = useCallback(() => {
     if (disabled) return;
     void triggerImpact(Haptics.ImpactFeedbackStyle.Light);
@@ -183,14 +191,15 @@ export const CapsuleNavButton = memo(function CapsuleNavButton({
 });
 
 export const CapsuleDivider = memo(function CapsuleDivider() {
+  const styles = useStyles();
   return <View style={styles.capsuleDivider} />;
 });
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   circularBtn: {
-    backgroundColor: "rgba(0, 0, 0, 0.32)",
+    backgroundColor: Colors.darkMode ? "rgba(0, 0, 0, 0.32)" : Colors.surfaceOverlay,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "rgba(255, 255, 255, 0.18)",
+    borderColor: Colors.darkMode ? "rgba(255, 255, 255, 0.18)" : Colors.cardBorderStrong,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -203,9 +212,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     height: 38,
     borderRadius: 19,
-    backgroundColor: "rgba(0, 0, 0, 0.32)",
+    backgroundColor: Colors.darkMode ? "rgba(0, 0, 0, 0.32)" : Colors.surfaceOverlay,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "rgba(255, 255, 255, 0.18)",
+    borderColor: Colors.darkMode ? "rgba(255, 255, 255, 0.18)" : Colors.cardBorderStrong,
     paddingHorizontal: 2,
   },
   capsuleBtn: {
@@ -217,6 +226,6 @@ const styles = StyleSheet.create({
   capsuleDivider: {
     width: StyleSheet.hairlineWidth,
     height: 18,
-    backgroundColor: "rgba(255, 255, 255, 0.22)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.22)" : Colors.cardBorderStrong,
   },
-});
+}));

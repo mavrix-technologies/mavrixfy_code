@@ -1,4 +1,4 @@
-import Colors from "@/constants/colors";
+import { useAppColors } from "@/contexts/AppearanceContext";
 import { IS_IOS, IS_WEB, IS_ANDROID } from "@/constants/platform";
 import { useAuth } from "@/contexts/AuthContext";
 import { getAppleMobileCredential,isAppleSignInAvailable } from "@/lib/appleAuth";
@@ -6,9 +6,6 @@ import { GUEST_LOGIN_ENABLED } from "@/lib/authFeatures";
 import { getGoogleMobileIdToken } from "@/lib/googleAuth";
 import { triggerImpact,triggerNotification } from "@/lib/haptics";
 import { openPrivacyPolicy,openTermsOfService } from "@/lib/legal";
-import { savePreferredLanguages } from "@/lib/languagePreferences";
-import { DEFAULT_PREFERRED_LANGUAGES } from "@/lib/musicLanguages";
-import { MusicLanguagePicker } from "@/components/MusicLanguagePicker";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import Constants from "expo-constants";
 import * as Haptics from "expo-haptics";
@@ -16,21 +13,20 @@ import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import React,{ useEffect,useState } from "react";
+import React,{ useEffect,useRef,useState } from "react";
 import {
 ActivityIndicator,
 Alert,
 KeyboardAvoidingView,
 Pressable,
 ScrollView,
-StyleSheet,
 Text,
 TextInput,
 View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg,{ Path } from "react-native-svg";
-import { styles } from "../styles/loginStyles";
+import { useStyles } from "../styles/loginStyles";
 
 type AuthMode = "login" | "signup";
 
@@ -58,6 +54,7 @@ function GoogleIcon({ size = 18 }: { size?: number }) {
 }
 
 function BrandHeader() {
+  const styles = useStyles();
   return (
     <View style={styles.brandHeader}>
       <Image
@@ -99,12 +96,14 @@ function AuthField({
   onFocus,
   onBlur,
 }: AuthFieldProps) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   return (
     <View style={[styles.fieldShell, isFocused && styles.fieldShellFocused]}>
       <TextInput
         style={styles.fieldInput}
         placeholder={placeholder}
-        placeholderTextColor="rgba(255, 255, 255, 0.38)"
+        placeholderTextColor={Colors.darkMode ? "rgba(255, 255, 255, 0.38)" : Colors.subtext}
         value={value}
         onChangeText={onChangeText}
         keyboardType={keyboardType}
@@ -138,6 +137,8 @@ function AuthSocialButtons({
   appleLoading,
   onAppleSignIn,
 }: SocialButtonsProps) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   return (
     <View style={styles.socialRow}>
       {/* Google Pill */}
@@ -147,7 +148,7 @@ function AuthSocialButtons({
         disabled={googleLoading || appleLoading}
       >
         {googleLoading ? (
-          <ActivityIndicator size="small" color="#FFFFFF" />
+          <ActivityIndicator size="small" color={Colors.text} />
         ) : (
           <>
             <GoogleIcon size={20} />
@@ -166,10 +167,10 @@ function AuthSocialButtons({
           disabled={appleLoading || googleLoading}
         >
           {appleLoading ? (
-            <ActivityIndicator size="small" color="#FFFFFF" />
+            <ActivityIndicator size="small" color={Colors.text} />
           ) : (
             <>
-              <Ionicons name="logo-apple" size={22} color="#FFFFFF" />
+              <Ionicons name="logo-apple" size={22} color={Colors.text} />
               <Text style={styles.socialPillText}>Apple</Text>
             </>
           )}
@@ -180,6 +181,7 @@ function AuthSocialButtons({
 }
 
 function AuthLegalFooter() {
+  const styles = useStyles();
   return (
     <View style={styles.legalFooterContainer}>
       <Pressable onPress={() => { void openTermsOfService(); }} hitSlop={8}>
@@ -200,6 +202,7 @@ export function LoginScreen() {
 export default LoginScreen;
 
 function AuthHeaderSection({ isSignup }: { isSignup: boolean }) {
+  const styles = useStyles();
   return (
     <View style={styles.headerArea}>
       <Text style={styles.titleText}>
@@ -245,6 +248,8 @@ function AuthFormInputs({
   resetPasswordLoading,
   onForgotPassword,
 }: AuthFormInputsProps) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   return (
     <>
       <View style={styles.inputsContainer}>
@@ -294,7 +299,7 @@ function AuthFormInputs({
               <Ionicons
                 name={showPassword ? "eye-off-outline" : "eye-outline"}
                 size={20}
-                color="rgba(255, 255, 255, 0.45)"
+                color={Colors.darkMode ? "rgba(255, 255, 255, 0.45)" : Colors.subtext}
               />
             </Pressable>
           }
@@ -332,6 +337,13 @@ function AuthSubmitActions({
   onToggleMode,
   onGuestContinue,
 }: AuthSubmitActionsProps) {
+  const Colors = useAppColors();
+  const styles = useStyles();
+  const buttonContent = loading ? (
+    <ActivityIndicator color={Colors.darkMode ? "#03140C" : Colors.onPrimaryFill} size="small" />
+  ) : (
+    <Text style={styles.submitBtnText}>{isSignup ? "Continue" : "Log In"}</Text>
+  );
   return (
     <>
       <Pressable
@@ -343,20 +355,16 @@ function AuthSubmitActions({
         onPress={onSubmit}
         disabled={loading}
       >
-        <LinearGradient
-          colors={["#00E58F", "#26E19A", "#48F2A8"]}
-          start={{ x: 0, y: 0.5 }}
-          end={{ x: 1, y: 0.5 }}
-          style={styles.submitBtnGradient}
-        >
-          {loading ? (
-            <ActivityIndicator color="#03140C" size="small" />
-          ) : (
-            <Text style={styles.submitBtnText}>
-              {isSignup ? "Continue" : "Log In"}
-            </Text>
-          )}
-        </LinearGradient>
+        {Colors.darkMode ? (
+          <LinearGradient
+            colors={["#00E58F", "#26E19A", "#48F2A8"]}
+            start={{ x: 0, y: 0.5 }}
+            end={{ x: 1, y: 0.5 }}
+            style={styles.submitBtnGradient}
+          >
+            {buttonContent}
+          </LinearGradient>
+        ) : buttonContent}
       </Pressable>
 
       <Pressable
@@ -412,11 +420,13 @@ function useLoginFormState() {
   const [, setAppleAvailable] = useState(false);
   const [resetPasswordLoading, setResetPasswordLoading] = useState(false);
   const [focusedField, setFocusedField] = useState<"name" | "email" | "password" | null>(null);
-  const [selectedLanguages, setSelectedLanguages] = useState<string[]>([...DEFAULT_PREFERRED_LANGUAGES]);
 
   const isSignup = mode === "signup";
 
+  const mountedRef = useRef(true);
+
   useEffect(() => {
+    mountedRef.current = true;
     let mounted = true;
     void isAppleSignInAvailable()
       .then((available) => {
@@ -428,6 +438,7 @@ function useLoginFormState() {
 
     return () => {
       mounted = false;
+      mountedRef.current = false;
     };
   }, []);
 
@@ -448,14 +459,14 @@ function useLoginFormState() {
     setLoading(true);
     try {
       if (isSignup) {
-        await register(email.trim(), password, fullName.trim(), selectedLanguages);
-        await savePreferredLanguages(selectedLanguages).catch(() => {});
+        await register(email.trim(), password, fullName.trim());
       } else {
         await login(email.trim(), password);
       }
       void triggerNotification(Haptics.NotificationFeedbackType.Success);
-      routerReplace("/(tabs)");
+      if (mountedRef.current) routerReplace("/(tabs)");
     } catch (error: any) {
+      if (!mountedRef.current) return;
       const msg = String(error?.message || "An unexpected error occurred");
       if (msg.toLowerCase().includes("full") || error?.code === 13 || msg.includes("SQLITE_FULL")) {
         return;
@@ -473,7 +484,7 @@ function useLoginFormState() {
                 : "Authentication failed. Please check your credentials and try again.";
       Alert.alert("Authentication Failed", friendlyMsg);
     } finally {
-      setLoading(false);
+      if (mountedRef.current) setLoading(false);
     }
   };
 
@@ -490,9 +501,6 @@ function useLoginFormState() {
       setGoogleLoading(true);
       try {
         await signInWithGoogle();
-        if (isSignup) {
-          await savePreferredLanguages(selectedLanguages).catch(() => {});
-        }
         routerReplace("/(tabs)");
       } catch (error: any) {
         Alert.alert("Error", error.message || "Google Sign-In failed");
@@ -506,15 +514,14 @@ function useLoginFormState() {
     try {
       const idToken = await getGoogleMobileIdToken("Google Sign-In");
       await signInWithGoogleCredential(idToken);
-      if (isSignup) {
-        await savePreferredLanguages(selectedLanguages).catch(() => {});
-      }
       void triggerNotification(Haptics.NotificationFeedbackType.Success);
-      routerReplace("/(tabs)");
+      if (mountedRef.current) routerReplace("/(tabs)");
     } catch (error: any) {
-      Alert.alert("Google Sign-In", error.message || "Failed to sign in with Google");
+      if (mountedRef.current) {
+        Alert.alert("Google Sign-In", error.message || "Failed to sign in with Google");
+      }
     } finally {
-      setGoogleLoading(false);
+      if (mountedRef.current) setGoogleLoading(false);
     }
   };
 
@@ -545,15 +552,14 @@ function useLoginFormState() {
         const credential = await getAppleMobileCredential("Apple Sign-In");
         await signInWithAppleCredential(credential);
       }
-      if (isSignup) {
-        await savePreferredLanguages(selectedLanguages).catch(() => {});
-      }
       void triggerNotification(Haptics.NotificationFeedbackType.Success);
-      routerReplace("/(tabs)");
+      if (mountedRef.current) routerReplace("/(tabs)");
     } catch (error: any) {
-      Alert.alert("Apple Sign-In", error.message || "Failed to sign in with Apple");
+      if (mountedRef.current) {
+        Alert.alert("Apple Sign-In", error.message || "Failed to sign in with Apple");
+      }
     } finally {
-      setAppleLoading(false);
+      if (mountedRef.current) setAppleLoading(false);
     }
   };
 
@@ -611,8 +617,6 @@ function useLoginFormState() {
     resetPasswordLoading,
     focusedField,
     setFocusedField,
-    selectedLanguages,
-    setSelectedLanguages,
     handleSubmit,
     handleGoogleSignIn,
     handleAppleSignIn,
@@ -623,6 +627,8 @@ function useLoginFormState() {
 }
 
 function LoginScreenView() {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const topInset = IS_WEB ? 24 : insets.top;
   const bottomInset = IS_WEB ? 24 : insets.bottom;
@@ -631,27 +637,25 @@ function LoginScreenView() {
 
   return (
     <View style={styles.container}>
-      <StatusBar style="light" />
+      <StatusBar style="auto" />
 
-      {/* Radiant Glowing Background */}
       <LinearGradient
-        colors={["#0c4a34", "#083625", "#052217", "#02120d", "#000000", "#000000"]}
-        locations={[0, 0.16, 0.32, 0.48, 0.65, 1]}
+        colors={Colors.darkMode ? ["#0c4a34", "#083625", "#052217", "#02120d", "#000000", "#000000"] : [Colors.primarySoft, Colors.background]}
+        locations={Colors.darkMode ? [0, 0.16, 0.32, 0.48, 0.65, 1] : [0, 0.6]}
         start={{ x: 0.5, y: 0 }}
         end={{ x: 0.5, y: 1 }}
         style={styles.backgroundGradient}
         pointerEvents="none"
       />
-
-      {/* Top Ambient Light Aura */}
-      <View style={styles.ambientGlow} pointerEvents="none">
+      {Colors.darkMode && (
         <LinearGradient
           colors={["rgba(38, 225, 154, 0.38)", "rgba(16, 185, 129, 0.14)", "transparent"]}
           start={{ x: 0.5, y: 0.2 }}
           end={{ x: 0.5, y: 1 }}
-          style={StyleSheet.absoluteFillObject}
+          style={styles.ambientGlow}
+          pointerEvents="none"
         />
-      </View>
+      )}
 
       <KeyboardAvoidingView
         style={styles.keyboardView}
@@ -703,18 +707,6 @@ function LoginScreenView() {
               resetPasswordLoading={auth.resetPasswordLoading}
               onForgotPassword={auth.handleForgotPassword}
             />
-
-            {auth.isSignup ? (
-              <View style={styles.languagePickerWrap}>
-                <MusicLanguagePicker
-                  compact
-                  selected={auth.selectedLanguages}
-                  onChange={auth.setSelectedLanguages}
-                  title="Select your music languages"
-                  subtitle="Tailors India search results, suggestions, and Home feed"
-                />
-              </View>
-            ) : null}
 
             <AuthSubmitActions
               isSignup={auth.isSignup}

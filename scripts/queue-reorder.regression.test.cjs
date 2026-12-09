@@ -261,3 +261,77 @@ test("shuffle anchors one queue occurrence and keeps duplicate songs", () => {
   assert.equal(result.queue.filter((song) => song.id === "same").length, 2);
   assert.deepEqual(source, [first, active, source[2]], "shuffle does not mutate the source order");
 });
+
+test("unavailable non-YouTube addToQueue reports failure without emitting Added to queue or stalling queue edits", async () => {
+  const notices = [];
+  const calls = [];
+  let releasePending;
+  const f = fixture();
+  const operations = (() => {
+    const code = ts.transpileModule(
+      fs.readFileSync("src/services/audio/audioQueueOperations.ts", "utf8"),
+      { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } },
+    ).outputText;
+    const module = { exports: {} };
+    vm.runInNewContext(code, {
+      module,
+      exports: module.exports,
+      require(name) {
+        if (name.endsWith("accountScope")) return { getAccountScope: () => ({ accountId: null, generation: 0 }), isCurrentAccount: () => true };
+        if (name === "react") return { useCallback: fn => fn };
+        if (name.endsWith("YouTubeMusic")) return { isYouTubeSong: () => false };
+        if (name.endsWith("arrayUtils")) return { shufflePlaybackQueue };
+        if (name.endsWith("logger")) return { logger: { error() {}, warn() {} } };
+        if (name.endsWith("PlaybackEngine")) return { updatePlaybackEngineSnapshot() {} };
+        if (name.endsWith("playerPersistenceService")) return { playerPersistenceService: { savePlayerState: async () => {} } };
+        if (name.endsWith("PlayerPlaybackResolver")) return { songToTrack: song => song, withResolvedPlaybackUrl: (song, url) => ({ ...song, audioUrl: url }) };
+        throw new Error(`Unexpected dependency: ${name}`);
+      },
+    });
+    return module.exports.useAudioQueueOperations({
+      queue: f.state.queue,
+      ...f.refs,
+      setQueue: value => { f.state.queue = value; },
+      sourceQueue: f.state.sourceQueue,
+      setSourceQueue: value => { f.state.sourceQueue = value; },
+      queueIndex: 0,
+      setQueueIndex: value => { f.state.queueIndex = value; },
+      userQueuedSongIds: [],
+      setUserQueuedSongIds: value => { f.state.userQueuedSongIds = value; },
+      isShuffled: false,
+      setIsShuffled() {},
+      repeatMode: "off",
+      setRepeatMode() {},
+      TrackPlayer: { async getQueue() { return f.nativeQueue; }, async add() {} },
+      isPlayerReady: true,
+      RepeatMode: { Off: "off", Queue: "all", Track: "one" },
+      enqueueNativeQueueMutation: async op => { calls.push("mutation"); return op(); },
+      nativeQueueIdsMatch: () => true,
+      replaceNativeQueuePreservingState: async () => {},
+      resolvePlaybackUrlCached: () => new Promise(resolve => { releasePending = resolve; }),
+      showPlaybackNotice: msg => notices.push(msg),
+      playSong() {},
+    });
+  })();
+
+  operations.addToQueue({ id: "saavn_1", source: "jiosaavn" });
+  operations.toggleRepeat();
+  assert.deepEqual(notices, [], "must not show Added to queue before stream resolution succeeds");
+  assert.equal(calls.length, 1, "queue mutation lane is not stalled by slow non-YouTube URL resolution");
+  releasePending(null);
+  await new Promise(resolve => setImmediate(resolve));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(notices, ["Could not add song: audio unavailable."]);
+});
+
+test("removeFromQueue removes only the targeted duplicate occurrence from sourceQueue", async () => {
+  const f = fixture({ queueIds: ["a", "b", "a"], activeIndex: 0 });
+  const playingCopy = f.state.queue[0];
+  const queuedDuplicate = f.state.queue[2];
+  assert.notEqual(playingCopy, queuedDuplicate);
+  f.operations.removeFromQueue(2);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(f.state.queue.length, 2);
+  assert.equal(f.state.sourceQueue.length, 2);
+  assert.equal(f.state.sourceQueue[0], playingCopy);
+});

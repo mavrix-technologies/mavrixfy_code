@@ -5,13 +5,14 @@ export const styles = StyleSheet.create({
   // ── 1. Inline Preview Card (Screenshot 1) ──────────────────────────────────
   spotifyCardContainer: {
     marginHorizontal: 16,
-    marginVertical: 12,
+    marginTop: 4,
+    marginBottom: 12,
     borderRadius: 16,
     overflow: "hidden",
     position: "relative",
     paddingHorizontal: 20,
-    paddingTop: 18,
-    paddingBottom: 18,
+    paddingTop: 12,
+    paddingBottom: 16,
   },
   spotifyCardPressed: {
     opacity: 0.94,
@@ -21,7 +22,7 @@ export const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 14,
+    marginBottom: 10,
   },
   spotifyCardHeaderIconBtn: {
     alignItems: "center",

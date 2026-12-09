@@ -1,4 +1,4 @@
-import Colors from "@/constants/colors";
+import { useAppColors } from "@/contexts/AppearanceContext";
 import { useAuth } from "@/contexts/AuthContext";
 import {
 AppNavBar,
@@ -11,11 +11,12 @@ import type { VisibleRoute } from "@/features/navigation/navTabConstants";
 import { useActiveNavTab } from "@/features/navigation/useActiveNavTab";
 import { Redirect,Tabs,usePathname,useRouter } from "expo-router";
 import { useCallback,useMemo } from "react";
-import { Easing,View,useWindowDimensions } from "react-native";
+import { Easing,Platform,View,useWindowDimensions } from "react-native";
 
 export { AppNavBar } from "@/features/navigation/layoutView";
 
 export default function TabLayout() {
+  const Colors = useAppColors();
   const pathname = usePathname();
   const router = useRouter();
   const activeTab = useActiveNavTab();
@@ -32,6 +33,15 @@ export default function TabLayout() {
   );
 
   const tabScreenOptions = useMemo(() => {
+    if (Platform.OS !== "ios") {
+      return {
+        headerShown: false,
+        lazy: true,
+        animation: "none" as const,
+        sceneStyle: { backgroundColor: Colors.background },
+      };
+    }
+
     const slideOffset = Math.max(240, windowWidth || 390);
     return {
       headerShown: false,
@@ -59,7 +69,7 @@ export default function TabLayout() {
       }),
       sceneStyle: { backgroundColor: Colors.background },
     };
-  }, [windowWidth]);
+  }, [Colors, windowWidth]);
 
   if (loading) {
     return <AuthRouteFallback />;

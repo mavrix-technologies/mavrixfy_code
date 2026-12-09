@@ -1,6 +1,7 @@
+import type { AppColors } from "@/constants/colors";
 import { StyleSheet } from "react-native";
 
-export const playerArtistStyles = StyleSheet.create({
+export const makePlayerArtistStyles = (Colors: AppColors) => StyleSheet.create({
   artistCardContainer: {
     marginTop: 24,
     marginBottom: 4,
@@ -12,7 +13,7 @@ export const playerArtistStyles = StyleSheet.create({
     alignItems: "center",
   },
   artistSectionTitle: {
-    color: "rgba(255,255,255,0.92)",
+    color: Colors.text,
     fontSize: 17,
     fontFamily: "Inter_700Bold",
     letterSpacing: -0.2,
@@ -26,9 +27,9 @@ export const playerArtistStyles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 14,
-    backgroundColor: "rgba(255,255,255,0.07)",
+    backgroundColor: Colors.darkMode ? Colors.surfaceLight : "rgba(255, 255, 255, 0.78)",
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "rgba(255,255,255,0.08)",
+    borderColor: Colors.darkMode ? Colors.cardBorder : "rgba(23, 33, 28, 0.10)",
   },
   artistProfilePressed: {
     opacity: 0.82,
@@ -38,7 +39,7 @@ export const playerArtistStyles = StyleSheet.create({
     width: 68,
     height: 68,
     borderRadius: 34,
-    backgroundColor: "rgba(255,255,255,0.10)",
+    backgroundColor: Colors.surfaceLight,
     flexShrink: 0,
   },
   artistAvatarFallback: {
@@ -52,18 +53,18 @@ export const playerArtistStyles = StyleSheet.create({
     gap: 4,
   },
   artistProfileName: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 17,
     fontFamily: "Inter_700Bold",
   },
   artistProfileBio: {
-    color: "rgba(255,255,255,0.62)",
+    color: Colors.subtext,
     fontSize: 12,
     fontFamily: "Inter_400Regular",
     lineHeight: 16,
   },
   artistProfileSubtext: {
-    color: "rgba(255,255,255,0.55)",
+    color: Colors.subtext,
     fontSize: 12,
     fontFamily: "Inter_500Medium",
   },
@@ -74,12 +75,12 @@ export const playerArtistStyles = StyleSheet.create({
     marginTop: 2,
   },
   artistViewLinkText: {
-    color: "rgba(255,255,255,0.78)",
+    color: Colors.subtext,
     fontSize: 12,
     fontFamily: "Inter_600SemiBold",
   },
   artistLoadingText: {
-    color: "rgba(255,255,255,0.58)",
+    color: Colors.subtext,
     fontSize: 13,
     fontFamily: "Inter_500Medium",
   },
@@ -102,7 +103,7 @@ export const playerArtistStyles = StyleSheet.create({
     width: 154,
     height: 154,
     borderRadius: 14,
-    backgroundColor: "rgba(255,255,255,0.08)",
+    backgroundColor: Colors.surfaceLight,
   },
   relatedSongCardPressed: {
     opacity: 0.78,
@@ -113,13 +114,13 @@ export const playerArtistStyles = StyleSheet.create({
     paddingHorizontal: 2,
   },
   relatedSongTitle: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 13,
     fontFamily: "Inter_700Bold",
     lineHeight: 17,
   },
   relatedSongArtist: {
-    color: "rgba(255,255,255,0.6)",
+    color: Colors.subtext,
     fontSize: 11,
     fontFamily: "Inter_400Regular",
     marginTop: 2,

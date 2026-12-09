@@ -1,4 +1,4 @@
-import Colors from "@/constants/colors";
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import { openPrivacyPolicy,openTermsOfService } from "@/lib/legal";
 import { ActivityIndicator,StyleSheet,Text,View } from "react-native";
 import { SimpleRow } from "./SettingsUIComponents";
@@ -16,6 +16,8 @@ export function ProfileAboutSection({
   checkingStoreUpdate,
   onCheckStoreUpdate,
 }: ProfileAboutSectionProps) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   return (
     <>
       <View style={styles.sectionGroup}>
@@ -55,10 +57,10 @@ export function ProfileAboutSection({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   sectionGroup: {
     borderRadius: 16,
-    backgroundColor: "rgba(255, 255, 255, 0.04)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.04)" : Colors.surfaceLight,
     overflow: "hidden",
   },
   footerCredits: {
@@ -69,16 +71,16 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   footerCreditsLabel: {
-    color: "rgba(255, 255, 255, 0.35)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.35)" : Colors.subtext,
     fontSize: 10.5,
     fontFamily: "Inter_600SemiBold",
     letterSpacing: 2,
     textTransform: "uppercase",
   },
   footerCreditsName: {
-    color: "rgba(255, 255, 255, 0.8)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.8)" : Colors.text,
     fontSize: 13,
     fontFamily: "Inter_700Bold",
     letterSpacing: 0.6,
   },
-});
+}));

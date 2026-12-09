@@ -1,4 +1,4 @@
-import Colors from "@/constants/colors";
+import { useAppColors } from "@/contexts/AppearanceContext";
 import { IS_ANDROID } from "@/constants/platform";
 import { searchArtists } from "@/data/providers/ArtistProvider";
 import { compactMap } from "@/lib/arrayUtils";
@@ -22,7 +22,7 @@ Pressable,
 Text,
 View,
 } from "react-native";
-import { styles } from "../styles/songOptionsStyles";
+import { useStyles } from "../styles/songOptionsStyles";
 import { dismissOptions } from "../utils/songOptionsUtils";
 import {
 AddToPlaylistRow,
@@ -34,6 +34,7 @@ SubHeader,
 
 // ─── Shared sheet wrapper ─────────────────────────────────────────────────────
 export function SheetWrap({ children }: { children: React.ReactNode }) {
+  const styles = useStyles();
   return (
     <View style={styles.root}>
       {IS_ANDROID && (
@@ -70,6 +71,8 @@ export function AddToPlaylistView({
   bottomPad: number;
   userId: string | null;
 }) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const [playlists, setPlaylists] = useState<MergedPlaylist[]>([]);
   const [loading, setLoading] = useState(true);
   const [adding, setAdding] = useState<string | null>(null);
@@ -215,6 +218,7 @@ export function GoToArtistsView({
   onBack: () => void;
   bottomPad: number;
 }) {
+  const styles = useStyles();
   const [searching, setSearching] = useState<string | null>(null);
 
   const artists = useMemo(
@@ -285,6 +289,7 @@ export function SongCreditsView({
   onBack: () => void;
   bottomPad: number;
 }) {
+  const styles = useStyles();
   const rows = useMemo(() => [
     { label: "Title",    value: song.title || "Unknown" },
     { label: "Artist",   value: song.artist || "Unknown Artist" },
@@ -318,6 +323,8 @@ export function SongCreditsView({
 
 // ─── Sub-view: Mavrixfy Code ──────────────────────────────────────────────────
 export function MavrixfyCodeView({ song, onBack }: { song: Song; onBack: () => void }) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   return (
     <View style={styles.subView}>
       <SubHeader title="Mavrixfy Code" onBack={onBack} />
@@ -348,6 +355,8 @@ export function LikedSongMatchesView({
   selectingId: string | null;
   bottomPad: number;
 }) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const [result, setResult] = useState<{ key: string; matches: Song[]; failed: boolean } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const queryKey = `${song.title}\u0000${song.artist}\u0000${attempt}`;
@@ -386,7 +395,7 @@ export function LikedSongMatchesView({
             style={styles.playlistThumb} contentFit="cover" cachePolicy="memory-disk" />
         ) : (
           <View style={[styles.playlistThumb, styles.playlistThumbFallback]}>
-            <Ionicons name="musical-notes" size={18} color="#777" />
+            <Ionicons name="musical-notes" size={18} color={Colors.darkMode ? "#777" : Colors.subtext} />
           </View>
         )}
         <View style={styles.playlistInfo}>
@@ -399,7 +408,7 @@ export function LikedSongMatchesView({
           <Ionicons name="checkmark-circle-outline" size={22} color={Colors.primary} />}
       </Pressable>
     );
-  }, [onSelect, selectingId]);
+  }, [Colors, onSelect, selectingId, styles]);
 
   return (
     <View style={styles.subView}>

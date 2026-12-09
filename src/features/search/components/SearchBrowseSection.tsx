@@ -1,6 +1,7 @@
 import AdMobBanner from "@/components/AdMobBanner";
 import AdMobNativeVideo from "@/components/AdMobNativeVideo";
-import Colors from "@/constants/colors";
+import { useAppColors } from "@/contexts/AppearanceContext";
+import { createChillLightAmbientColor } from "@/lib/colorMath";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Image } from "expo-image";
 import React,{ useCallback } from "react";
@@ -11,7 +12,7 @@ ScrollView,
 Text,
 View,
 } from "react-native";
-import { styles } from "../styles/searchStyles";
+import { useStyles } from "../styles/searchStyles";
 import {
 type BrowseCategory,
 type RecentSearchItem,
@@ -27,6 +28,8 @@ export function BrowseCategoryCard({
   index: number;
   onPress: (title: string) => void;
 }) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const handlePress = useCallback(() => onPress(category.title), [category.title, onPress]);
 
   return (
@@ -36,7 +39,14 @@ export function BrowseCategoryCard({
       accessibilityHint={`Search ${category.title} music`}
       style={({ pressed }) => [
         styles.browseCard,
-        { backgroundColor: category.color },
+        {
+          backgroundColor: Colors.darkMode
+            ? category.color
+            : createChillLightAmbientColor(category.color, Colors.surface, {
+                chromaMix: 0.25,
+                tintLightness: 0.56,
+              }),
+        },
         pressed && styles.browseCardPressed,
       ]}
       onPress={handlePress}
@@ -66,6 +76,7 @@ export const SearchBrowseSection = React.memo(function SearchBrowseSection({
   onScroll,
   onGenrePress,
 }: SearchBrowseSectionProps) {
+  const styles = useStyles();
   return (
     <ScrollView
       style={styles.scrollView}
@@ -119,6 +130,8 @@ export const SearchRecentSection = React.memo(function SearchRecentSection({
   onRemoveRecentSearch,
   onClearRecentSearches,
 }: SearchRecentSectionProps) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const renderItem = useCallback(
     ({ item }: { item: RecentSearchItem }) => (
       <Pressable
@@ -158,7 +171,7 @@ export const SearchRecentSection = React.memo(function SearchRecentSection({
         </Pressable>
       </Pressable>
     ),
-    [onRecentSearchPress, onRemoveRecentSearch]
+    [Colors, onRecentSearchPress, onRemoveRecentSearch, styles]
   );
 
   return (

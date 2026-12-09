@@ -7,7 +7,7 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
-import Colors from "@/constants/colors";
+import { createThemedStyles } from "@/contexts/AppearanceContext";
 import type { ResultFilter } from "@/lib/searchRepository";
 import { RESULT_FILTERS } from "../types";
 import { getSearchTabIndex } from "./searchTabPagerUtils";
@@ -24,6 +24,7 @@ export const SearchFilterBar = memo(function SearchFilterBar({
   onSelect: (filter: ResultFilter) => void;
   scrollProgress?: SharedValue<number>;
 }) {
+  const styles = useStyles();
   const [barWidth, setBarWidth] = useState(0);
   const activeIndex = getSearchTabIndex(activeKey);
   const fallbackProgress = useSharedValue(activeIndex);
@@ -103,7 +104,7 @@ export const SearchFilterBar = memo(function SearchFilterBar({
   );
 });
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   bar: {
     position: "relative",
     flexDirection: "row",
@@ -131,7 +132,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   selectedFallback: { backgroundColor: "#26e19a" },
-  highlighted: { backgroundColor: "rgba(38,225,154,0.16)" },
+  highlighted: { backgroundColor: Colors.darkMode ? "rgba(38,225,154,0.16)" : Colors.primarySoft },
   label: { fontFamily: "Inter_600SemiBold", fontSize: 13, color: Colors.subtext },
   selectedLabel: { fontFamily: "Inter_700Bold", color: "#080B11" },
-});
+}));

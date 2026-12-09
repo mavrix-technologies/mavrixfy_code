@@ -1,3 +1,4 @@
+import { createThemedStyles } from "@/contexts/AppearanceContext";
 import * as Animated from "@/lib/nativeAnimated";
 import { useAppIsActive } from "@/lib/appActivity";
 import { useEffect,useState } from "react";
@@ -11,6 +12,7 @@ const SKELETON_KEYS = [
 ];
 
 function SkeletonRow({ shimmer }: { shimmer: Animated.Value }) {
+  const styles = useStyles();
   const glowOpacity = shimmer.interpolate({
     inputRange: [0, 1],
     outputRange: [0.12, 0.36],
@@ -69,7 +71,7 @@ export default function SongRowSkeleton({ count = 8 }: { count?: number }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   row: {
     flexDirection: "row",
     alignItems: "center",
@@ -82,7 +84,7 @@ const styles = StyleSheet.create({
     height: 48,
     borderRadius: 6,
     overflow: "hidden",
-    backgroundColor: "#1e2228",
+    backgroundColor: Colors.darkMode ? "#1e2228" : Colors.surface,
   },
   text: {
     flex: 1,
@@ -93,17 +95,17 @@ const styles = StyleSheet.create({
     borderRadius: 6,
     width: "65%",
     overflow: "hidden",
-    backgroundColor: "#1e2228",
+    backgroundColor: Colors.darkMode ? "#1e2228" : Colors.surface,
   },
   sub: {
     height: 11,
     borderRadius: 6,
     width: "40%",
     overflow: "hidden",
-    backgroundColor: "#1e2228",
+    backgroundColor: Colors.darkMode ? "#1e2228" : Colors.surface,
   },
   glow: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: "#C8D4E6",
   },
-});
+}));

@@ -1,5 +1,6 @@
 import { CollectionActionRow } from "@/components/CollectionActionRow";
-import Colors from "@/constants/colors";
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
+import { resolveLightAmbientPalette } from "@/lib/colorMath";
 import { colorWithAlpha,useArtworkPalette } from "@/lib/colorExtractor";
 import { type Song } from "@/lib/musicData";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -46,6 +47,8 @@ export const PlaylistHero: React.FC<PlaylistHeroProps> = ({
   onShufflePlay,
   onLike,
 }) => {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const {
     isFirestoreSource,
     playlistIsPublic,
@@ -56,7 +59,11 @@ export const PlaylistHero: React.FC<PlaylistHeroProps> = ({
   } = stateFlags;
 
   const palette = useArtworkPalette(playlistCover);
-  const bg = backgroundColor || palette?.background || Colors.background;
+  const bg =
+    backgroundColor ??
+    (Colors.darkMode
+      ? palette.background || Colors.background
+      : resolveLightAmbientPalette(palette, Colors.background, Colors.surface).screenTint);
   const displayName = playlistName || `${collectionKind} Details`;
   const heroHeight = Math.max(450, topInset + 370);
 
@@ -86,14 +93,14 @@ export const PlaylistHero: React.FC<PlaylistHeroProps> = ({
         />
       ) : (
         <View style={[StyleSheet.absoluteFill, styles.heroFallback]}>
-          <Ionicons name="musical-notes" size={76} color="rgba(255,255,255,0.18)" />
+          <Ionicons name="musical-notes" size={76} color={Colors.darkMode ? "rgba(255,255,255,0.18)" : Colors.subtext} />
         </View>
       )}
 
       {/* Top vignette for clean status bar and top navigation contrast */}
       <LinearGradient
         pointerEvents="none"
-        colors={["rgba(0,0,0,0.32)", "transparent"]}
+        colors={[Colors.darkMode ? "rgba(0,0,0,0.32)" : colorWithAlpha(bg, 0.52), "transparent"]}
         locations={[0, 1]}
         style={styles.topVignette}
       />
@@ -102,11 +109,11 @@ export const PlaylistHero: React.FC<PlaylistHeroProps> = ({
       <LinearGradient
         pointerEvents="none"
         colors={[
-          "rgba(0,0,0,0.28)",
+          Colors.darkMode ? "rgba(0,0,0,0.28)" : "transparent",
           "transparent",
           "transparent",
-          colorWithAlpha(bg, 0.38),
-          colorWithAlpha(bg, 0.88),
+          colorWithAlpha(bg, Colors.darkMode ? 0.38 : 0.48),
+          colorWithAlpha(bg, Colors.darkMode ? 0.88 : 0.88),
           bg,
         ]}
         locations={[0, 0.25, 0.56, 0.8, 0.93, 1]}
@@ -117,7 +124,7 @@ export const PlaylistHero: React.FC<PlaylistHeroProps> = ({
       <View style={styles.heroInfo}>
         {/* Kind / Visibility Capsule */}
         <View style={styles.kindCapsule}>
-          <Ionicons name="disc" size={10} color="rgba(255,255,255,0.75)" />
+          <Ionicons name="disc" size={10} color={Colors.darkMode ? "rgba(255,255,255,0.75)" : Colors.subtext} />
           <Text style={styles.kindCapsuleText}>
             {isFirestoreSource
               ? playlistIsPublic
@@ -154,13 +161,13 @@ export const PlaylistHero: React.FC<PlaylistHeroProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   hero: {
     justifyContent: "flex-end",
     position: "relative",
   },
   heroFallback: {
-    backgroundColor: "#121720",
+    backgroundColor: Colors.darkMode ? "#121720" : Colors.surfaceLight,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -184,27 +191,29 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 2.5,
     borderRadius: 10,
-    backgroundColor: "rgba(255, 255, 255, 0.12)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.12)" : "rgba(255, 255, 255, 0.72)",
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "rgba(255, 255, 255, 0.18)",
+    borderColor: Colors.darkMode ? "rgba(255, 255, 255, 0.18)" : "rgba(23, 33, 28, 0.12)",
     marginBottom: 2,
   },
   kindCapsuleText: {
-    color: "rgba(255, 255, 255, 0.85)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.85)" : Colors.subtext,
     fontSize: 9.5,
     fontFamily: "Inter_700Bold",
     letterSpacing: 0.7,
   },
   playlistTitle: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontFamily: "Anton_400Regular",
     letterSpacing: 0.6,
     paddingHorizontal: 8,
     textAlign: "center",
     textTransform: "uppercase",
     includeFontPadding: false,
-    textShadowColor: "rgba(0, 0, 0, 0.85)",
-    textShadowOffset: { width: 0, height: 2 },
-    textShadowRadius: 8,
+    ...(Colors.darkMode && {
+      textShadowColor: "rgba(0, 0, 0, 0.85)",
+      textShadowOffset: { width: 0, height: 2 },
+      textShadowRadius: 8,
+    }),
   },
-});
+}));

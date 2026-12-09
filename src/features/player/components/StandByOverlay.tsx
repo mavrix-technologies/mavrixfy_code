@@ -418,6 +418,7 @@ const StandByProgress = memo(function StandByProgress({ active, songDuration, co
   return (
     <View testID="standby-progress" style={styles.progress}>
       <PlayerSlider
+        onDarkBackground
         value={durationSeconds > 0 ? value : 0}
         minimumValue={0}
         maximumValue={durationSeconds || 1}

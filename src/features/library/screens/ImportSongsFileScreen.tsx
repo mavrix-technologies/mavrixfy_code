@@ -1,4 +1,6 @@
-import Colors from "@/constants/colors";
+import { LiquidGlassView } from "@/components/LiquidGlassView";
+import { NativeStackHeader } from "@/components/NativeStackHeader";
+import { useAppColors } from "@/contexts/AppearanceContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { parseFile } from "@/lib/file-parser";
 import {
@@ -24,14 +26,13 @@ import { useCallback,useEffect,useEffectEvent,useMemo,useRef,useState } from "re
 import {
 ActivityIndicator,
 FlatList,
-Platform,
 Pressable,
 StyleSheet,
 Text,
 View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { styles } from "../styles/importSongsStyles";
+import { useStyles } from "../styles/importSongsStyles";
 
 import {
 ImportDestinationModal,
@@ -63,8 +64,9 @@ type ImportStep = "loading" | "searching" | "review" | "importing" | "complete" 
 
 // react-doctor-disable-next-line react-doctor/no-giant-component, react-doctor/prefer-useReducer
 export function ImportSongsFileScreen() {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
-  const topInset = Platform.OS === "web" ? 67 : insets.top;
   const { fileUri, fileName } = useLocalSearchParams<{ fileUri: string; fileName: string }>();
   const { user } = useAuth();
 
@@ -311,14 +313,17 @@ export function ImportSongsFileScreen() {
   // 1. Error state
   if (step === "error") {
     return (
-      <View style={[styles.container, { paddingTop: topInset }]}>
+      <View style={styles.container}>
+        <NativeStackHeader title="Import Songs" />
         <LinearGradient colors={[Colors.background, Colors.background]} style={StyleSheet.absoluteFill} />
         <View style={styles.centerContainer}>
-          <Ionicons name="alert-circle-outline" size={64} color="#FF6B6B" />
+          <Ionicons name="alert-circle-outline" size={64} color={Colors.error} />
           <Text style={styles.errorTitle}>Import Failed</Text>
           <Text style={styles.errorSubtitle}>{errorMessage || "An unexpected error occurred."}</Text>
-          <Pressable style={styles.errorBackButton} onPress={safeGoBack}>
-            <Text style={styles.errorBackButtonText}>Go Back</Text>
+          <Pressable style={styles.errorBackButtonPressable} onPress={safeGoBack}>
+            <LiquidGlassView borderRadius={20} glassStyle="clear" intensity={35} style={styles.errorBackButton}>
+              <Text style={styles.errorBackButtonText}>Go Back</Text>
+            </LiquidGlassView>
           </Pressable>
         </View>
       </View>
@@ -328,7 +333,8 @@ export function ImportSongsFileScreen() {
   // 2. Loading / parsing state
   if (step === "loading") {
     return (
-      <View style={[styles.container, { paddingTop: topInset }]}>
+      <View style={styles.container}>
+        <NativeStackHeader title="Import Songs" />
         <LinearGradient colors={[Colors.background, Colors.background]} style={StyleSheet.absoluteFill} />
         <View style={styles.centerContainer}>
           <ActivityIndicator size="large" color={Colors.primary} />
@@ -341,7 +347,8 @@ export function ImportSongsFileScreen() {
   // 3. Searching state
   if (step === "searching") {
     return (
-      <View style={[styles.container, { paddingTop: topInset }]}>
+      <View style={styles.container}>
+        <NativeStackHeader title="Import Songs" />
         <LinearGradient colors={[Colors.background, Colors.background]} style={StyleSheet.absoluteFill} />
         <View style={styles.centerContainer}>
           <View style={styles.progressIconCircle}>
@@ -366,7 +373,8 @@ export function ImportSongsFileScreen() {
   // 4. Importing state
   if (step === "importing") {
     return (
-      <View style={[styles.container, { paddingTop: topInset }]}>
+      <View style={styles.container}>
+        <NativeStackHeader title="Import Songs" />
         <LinearGradient colors={[Colors.background, Colors.background]} style={StyleSheet.absoluteFill} />
         <View style={styles.centerContainer}>
           <View style={styles.progressIconCircle}>
@@ -395,7 +403,8 @@ export function ImportSongsFileScreen() {
   // 5. Complete state
   if (step === "complete") {
     return (
-      <View style={[styles.container, { paddingTop: topInset }]}>
+      <View style={styles.container}>
+        <NativeStackHeader title="Import Complete" />
         <LinearGradient colors={[Colors.background, Colors.background]} style={StyleSheet.absoluteFill} />
         <View style={styles.centerContainer}>
           <Ionicons name="checkmark-circle" size={80} color={Colors.primary} />
@@ -444,7 +453,7 @@ export function ImportSongsFileScreen() {
             }}
           >
             <LinearGradient
-              colors={[Colors.primary, "#18B983"]}
+              colors={[Colors.primaryFill, "#18B983"]}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 0 }}
               style={styles.primaryActionGradient}
@@ -463,22 +472,9 @@ export function ImportSongsFileScreen() {
 
   // 6. Review state (main interactive list)
   return (
-    <View style={[styles.container, { paddingTop: topInset }]}>
+    <View style={styles.container}>
+      <NativeStackHeader title="Review Import" />
       <LinearGradient colors={[Colors.background, Colors.background]} style={StyleSheet.absoluteFill} />
-
-      {/* Header */}
-      <View style={styles.header}>
-        <Pressable
-          onPress={safeGoBack}
-          hitSlop={10}
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-        >
-          <Ionicons name="chevron-back" size={28} color={Colors.text} />
-        </Pressable>
-        <Text style={styles.headerTitle}>Review Import</Text>
-        <View style={{ width: 28 }} />
-      </View>
 
       <FlatList
         data={parsedSongs}
@@ -489,7 +485,7 @@ export function ImportSongsFileScreen() {
         showsVerticalScrollIndicator={false}
         ListHeaderComponent={
           <>
-            <View style={styles.fileInfoCard}>
+            <LiquidGlassView borderRadius={14} glassStyle="clear" intensity={35} style={styles.fileInfoCard}>
               <View style={styles.fileIconContainer}>
                 <Ionicons name="document-text" size={24} color={Colors.primary} />
               </View>
@@ -501,7 +497,7 @@ export function ImportSongsFileScreen() {
                   {readySongCount} of {parsedSongs.length} songs ready to import
                 </Text>
               </View>
-            </View>
+            </LiquidGlassView>
 
             <View style={styles.songListHeader}>
               <Text style={styles.songListTitle}>Songs to Import</Text>
@@ -520,7 +516,7 @@ export function ImportSongsFileScreen() {
           accessibilityLabel={`Import ${readySongCount} songs`}
         >
           <LinearGradient
-            colors={readySongCount === 0 ? ["#444", "#555"] : [Colors.primary, "#18B983"]}
+            colors={readySongCount === 0 ? ["#444", "#555"] : [Colors.primaryFill, "#18B983"]}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 0 }}
             style={styles.importButtonGradient}
@@ -528,7 +524,7 @@ export function ImportSongsFileScreen() {
             <Text style={styles.importButtonText}>
               Import {readySongCount} {readySongCount === 1 ? "Song" : "Songs"}
             </Text>
-            <Ionicons name="arrow-forward" size={20} color="#06241A" />
+            <Ionicons name="arrow-forward" size={20} color={Colors.onPrimaryFill} />
           </LinearGradient>
         </Pressable>
       </View>

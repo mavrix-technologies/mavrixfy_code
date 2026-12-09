@@ -1,4 +1,4 @@
-import Colors from "@/constants/colors";
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import { useDownloads } from "@/contexts/DownloadContext";
 import { formatBytes } from "@/lib/downloads/storagePolicy";
 import { triggerImpact } from "@/lib/haptics";
@@ -32,6 +32,8 @@ export function ProfilePlaybackSection({
   onQualityChange,
   loadingQuality,
 }: ProfilePlaybackSectionProps) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const handleDataSaverToggle = useCallback(
     async (enabled: boolean) => {
       if (enabled) {
@@ -84,7 +86,7 @@ export function ProfilePlaybackSection({
         <View style={styles.groupBlock}>
           <View style={styles.blockHeader}>
             <View style={styles.blockTitleRow}>
-              <Ionicons name="musical-notes-outline" size={21} color="rgba(255, 255, 255, 0.7)" />
+              <Ionicons name="musical-notes-outline" size={21} color={Colors.darkMode ? "rgba(255, 255, 255, 0.7)" : Colors.subtext} />
               <Text style={styles.blockTitle}>Streaming Quality</Text>
             </View>
           </View>
@@ -100,7 +102,7 @@ export function ProfilePlaybackSection({
         <View style={[styles.groupBlock, styles.blockDivider]}>
           <View style={styles.blockHeader}>
             <View style={styles.blockTitleRow}>
-              <Ionicons name="cloud-download-outline" size={21} color="rgba(255, 255, 255, 0.7)" />
+              <Ionicons name="cloud-download-outline" size={21} color={Colors.darkMode ? "rgba(255, 255, 255, 0.7)" : Colors.subtext} />
               <Text style={styles.blockTitle}>Download Quality</Text>
             </View>
           </View>
@@ -113,7 +115,7 @@ export function ProfilePlaybackSection({
 
         {/* Download on Wi-Fi Only */}
         <View style={[styles.row, styles.rowDivider]}>
-          <Ionicons name="wifi-outline" size={22} color="rgba(255, 255, 255, 0.7)" style={styles.rowIcon} />
+          <Ionicons name="wifi-outline" size={22} color={Colors.darkMode ? "rgba(255, 255, 255, 0.7)" : Colors.subtext} style={styles.rowIcon} />
           <View style={styles.rowTextCol}>
             <Text style={styles.rowTitle}>Download on Wi-Fi Only</Text>
             <Text style={styles.rowSubtitle}>Avoid consuming mobile cellular data</Text>
@@ -122,7 +124,7 @@ export function ProfilePlaybackSection({
             value={settings.downloadWifiOnly}
             onValueChange={(v) => updateSettings({ downloadWifiOnly: v })}
             trackColor={{ false: "rgba(255, 255, 255, 0.1)", true: Colors.primary }}
-            thumbColor="#FFFFFF"
+            thumbColor={Colors.text}
           />
         </View>
 
@@ -133,21 +135,21 @@ export function ProfilePlaybackSection({
           accessibilityRole="button"
           accessibilityLabel="Delete all downloaded songs"
         >
-          <Ionicons name="trash-outline" size={22} color="#FF6B6B" style={styles.rowIcon} />
+          <Ionicons name="trash-outline" size={22} color={Colors.error} style={styles.rowIcon} />
           <View style={styles.rowTextCol}>
-            <Text style={[styles.rowTitle, { color: "#FF6B6B" }]}>Delete All Downloads</Text>
+            <Text style={[styles.rowTitle, { color: Colors.error }]}>Delete All Downloads</Text>
             <Text style={styles.rowSubtitle}>
               {storageSummary && storageSummary.totalDownloadedBytes > 0
                 ? `${formatBytes(storageSummary.totalDownloadedBytes)} offline storage`
                 : "Remove all offline songs from device"}
             </Text>
           </View>
-          <Ionicons name="chevron-forward" size={18} color="rgba(255, 255, 255, 0.3)" />
+          <Ionicons name="chevron-forward" size={18} color={Colors.darkMode ? "rgba(255, 255, 255, 0.3)" : Colors.subtext} />
         </Pressable>
 
         {/* Data Saver Mode */}
         <View style={styles.row}>
-          <Ionicons name="speedometer-outline" size={22} color="rgba(255, 255, 255, 0.7)" style={styles.rowIcon} />
+          <Ionicons name="speedometer-outline" size={22} color={Colors.darkMode ? "rgba(255, 255, 255, 0.7)" : Colors.subtext} style={styles.rowIcon} />
           <View style={styles.rowTextCol}>
             <Text style={styles.rowTitle}>Data Saver Mode</Text>
             <Text style={styles.rowSubtitle}>Reduces audio and video bandwidth usage</Text>
@@ -156,7 +158,7 @@ export function ProfilePlaybackSection({
             value={settings.dataSaverEnabled}
             onValueChange={handleDataSaverToggle}
             trackColor={{ false: "rgba(255, 255, 255, 0.1)", true: Colors.primary }}
-            thumbColor="#FFFFFF"
+            thumbColor={Colors.text}
           />
         </View>
         </View>
@@ -165,26 +167,26 @@ export function ProfilePlaybackSection({
       {section === "playback" && (
         <View style={styles.sectionGroup}>
         <View style={styles.row}>
-          <Ionicons name="musical-note-outline" size={22} color="rgba(255,255,255,0.7)" style={styles.rowIcon} />
+          <Ionicons name="musical-note-outline" size={22} color={Colors.darkMode ? "rgba(255,255,255,0.7)" : Colors.subtext} style={styles.rowIcon} />
           <View style={styles.rowTextCol}>
             <Text style={styles.rowTitle}>Original sound</Text>
             <Text style={styles.rowSubtitle}>Bypass Mavrixfy EQ and compression. Saved presets are preserved.</Text>
           </View>
           <Switch value={Boolean(settings.originalSoundEnabled)} onValueChange={value => { void updateSettings({ originalSoundEnabled: value }); }}
-            accessibilityLabel="Original sound" trackColor={{ false: "rgba(255,255,255,0.1)", true: Colors.primary }} thumbColor="#FFFFFF" />
+            accessibilityLabel="Original sound" trackColor={{ false: "rgba(255,255,255,0.1)", true: Colors.primary }} thumbColor={Colors.text} />
         </View>
         {/* Video Background */}
         <View style={styles.groupBlock}>
           <View style={styles.blockHeader}>
             <View style={styles.blockTitleRow}>
-              <Ionicons name="videocam-outline" size={21} color="rgba(255, 255, 255, 0.7)" />
+              <Ionicons name="videocam-outline" size={21} color={Colors.darkMode ? "rgba(255, 255, 255, 0.7)" : Colors.subtext} />
               <Text style={styles.blockTitle}>Video Background</Text>
             </View>
             <Switch
               value={settings.ambientBackdropEnabled}
               onValueChange={(v) => updateSettings({ ambientBackdropEnabled: v })}
               trackColor={{ false: "rgba(255, 255, 255, 0.1)", true: Colors.primary }}
-              thumbColor="#FFFFFF"
+              thumbColor={Colors.text}
             />
           </View>
           {settings.ambientBackdropEnabled && (
@@ -202,14 +204,14 @@ export function ProfilePlaybackSection({
         <View style={[styles.groupBlock, styles.blockDivider]}>
           <View style={styles.blockHeader}>
             <View style={styles.blockTitleRow}>
-              <Ionicons name="infinite-outline" size={21} color="rgba(255, 255, 255, 0.7)" />
+              <Ionicons name="infinite-outline" size={21} color={Colors.darkMode ? "rgba(255, 255, 255, 0.7)" : Colors.subtext} />
               <Text style={styles.blockTitle}>Smart Autoplay</Text>
             </View>
             <Switch
               value={settings.smartAutoplayEnabled}
               onValueChange={(v) => updateSettings({ smartAutoplayEnabled: v })}
               trackColor={{ false: "rgba(255, 255, 255, 0.1)", true: Colors.primary }}
-              thumbColor="#FFFFFF"
+              thumbColor={Colors.text}
             />
           </View>
           {settings.smartAutoplayEnabled && (
@@ -240,7 +242,7 @@ export function ProfilePlaybackSection({
         <View style={styles.groupBlock}>
           <View style={styles.blockHeader}>
             <View style={styles.blockTitleRow}>
-              <Ionicons name="browsers-outline" size={21} color="rgba(255, 255, 255, 0.7)" />
+              <Ionicons name="browsers-outline" size={21} color={Colors.darkMode ? "rgba(255, 255, 255, 0.7)" : Colors.subtext} />
               <Text style={styles.blockTitle}>Mini Player Action</Text>
             </View>
           </View>
@@ -253,7 +255,7 @@ export function ProfilePlaybackSection({
 
         {/* Haptics */}
         <View style={[styles.row, styles.rowDivider]}>
-          <Ionicons name="phone-portrait-outline" size={22} color="rgba(255, 255, 255, 0.7)" style={styles.rowIcon} />
+          <Ionicons name="phone-portrait-outline" size={22} color={Colors.darkMode ? "rgba(255, 255, 255, 0.7)" : Colors.subtext} style={styles.rowIcon} />
           <View style={styles.rowTextCol}>
             <Text style={styles.rowTitle}>Haptic Feedback</Text>
             <Text style={styles.rowSubtitle}>Vibration response on controls and gestures</Text>
@@ -262,7 +264,7 @@ export function ProfilePlaybackSection({
             value={settings.hapticsEnabled}
             onValueChange={(v) => updateSettings({ hapticsEnabled: v })}
             trackColor={{ false: "rgba(255, 255, 255, 0.1)", true: Colors.primary }}
-            thumbColor="#FFFFFF"
+            thumbColor={Colors.text}
           />
         </View>
         </View>
@@ -271,10 +273,12 @@ export function ProfilePlaybackSection({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   sectionGroup: {
     borderRadius: 16,
-    backgroundColor: "rgba(255, 255, 255, 0.04)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.04)" : Colors.surfaceLight,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: Colors.darkMode ? "rgba(255, 255, 255, 0.08)" : Colors.cardBorder,
     overflow: "hidden",
   },
   groupBlock: {
@@ -283,7 +287,7 @@ const styles = StyleSheet.create({
   },
   blockDivider: {
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: "rgba(255, 255, 255, 0.07)",
+    borderTopColor: Colors.darkMode ? "rgba(255, 255, 255, 0.07)" : Colors.cardBorder,
   },
   blockHeader: {
     flexDirection: "row",
@@ -297,7 +301,7 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   blockTitle: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 15.5,
     fontFamily: "Inter_600SemiBold",
   },
@@ -312,11 +316,11 @@ const styles = StyleSheet.create({
     minHeight: 56,
   },
   rowPressed: {
-    backgroundColor: "rgba(255, 255, 255, 0.05)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.05)" : Colors.surfaceLight,
   },
   rowDivider: {
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: "rgba(255, 255, 255, 0.07)",
+    borderBottomColor: Colors.darkMode ? "rgba(255, 255, 255, 0.07)" : Colors.cardBorder,
   },
   rowIcon: {
     marginRight: 14,
@@ -326,14 +330,14 @@ const styles = StyleSheet.create({
     marginRight: 8,
   },
   rowTitle: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 15.5,
     fontFamily: "Inter_500Medium",
   },
   rowSubtitle: {
-    color: "rgba(255, 255, 255, 0.42)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.42)" : Colors.subtext,
     fontSize: 12.5,
     fontFamily: "Inter_400Regular",
     marginTop: 2,
   },
-});
+}));

@@ -1,4 +1,4 @@
-import Colors from "@/constants/colors";
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import { triggerImpact } from "@/lib/haptics";
 import { getSettings } from "@/lib/storage";
 import { detectMatchingPreset,EQUALIZER_PRESETS,type EqualizerPreset } from "../constants/settingsConstants";
@@ -50,10 +50,12 @@ interface EqualizerTopBarProps {
 }
 
 function EqualizerTopBar({ equalizerReady, onReset }: EqualizerTopBarProps) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   return (
     <View style={styles.topBar}>
       <Pressable onPress={safeGoBack} style={styles.backBtn} hitSlop={14}>
-        <Ionicons name="chevron-back" size={26} color="#FFFFFF" />
+        <Ionicons name="chevron-back" size={26} color={Colors.text} />
       </Pressable>
       <Text style={styles.headerTitle}>Equalizer</Text>
       <Pressable onPress={onReset} disabled={!equalizerReady} style={styles.resetBtn} hitSlop={14}>
@@ -92,6 +94,8 @@ function EqualizerGraphSection({
   handleTouchMove,
   handleTouchEnd,
 }: EqualizerGraphSectionProps) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   return (
     <View
       style={styles.graphContainer}
@@ -127,7 +131,7 @@ function EqualizerGraphSection({
           y1={PAD_TOP + 0.5 * USABLE_HEIGHT}
           x2={padX + graphWidth}
           y2={PAD_TOP + 0.5 * USABLE_HEIGHT}
-          stroke="rgba(255, 255, 255, 0.08)"
+          stroke={Colors.subtext}
           strokeWidth={1}
         />
 
@@ -139,7 +143,7 @@ function EqualizerGraphSection({
             y1={PAD_TOP - 6}
             x2={pt.x}
             y2={GRAPH_HEIGHT - PAD_BOTTOM + 6}
-            stroke="rgba(255, 255, 255, 0.08)"
+            stroke={Colors.subtext}
             strokeWidth={1}
           />
         ))}
@@ -177,7 +181,7 @@ function EqualizerGraphSection({
                 cx={pt.x}
                 cy={pt.y}
                 r={isSelectedNode ? 8 : 7}
-                fill="#FFFFFF"
+                fill={Colors.text}
                 opacity={enabled ? 1 : 0.4}
               />
             </React.Fragment>
@@ -225,6 +229,8 @@ function EqualizerControlsSection({
   onToggle,
   onSelectPreset,
 }: EqualizerControlsSectionProps) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   return (
     <>
       <View style={styles.togglesContainer}>
@@ -235,7 +241,7 @@ function EqualizerControlsSection({
             onValueChange={onToggle}
             disabled={!equalizerReady}
             trackColor={{ false: "#3E3E3E", true: Colors.primary }}
-            thumbColor="#FFFFFF"
+            thumbColor={Colors.text}
           />
         </View>
         {(!equalizerReady || effectsError) && (
@@ -387,6 +393,7 @@ function useEqualizerState() {
 }
 
 export function EqualizerScreen() {
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const topInset = insets.top;
   const bottomInset = insets.bottom;
@@ -439,7 +446,7 @@ export function EqualizerScreen() {
 
 export default EqualizerScreen;
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: Colors.background,
@@ -460,7 +467,7 @@ const styles = StyleSheet.create({
   headerTitle: {
     fontSize: 17,
     fontFamily: "Inter_700Bold",
-    color: "#FFFFFF",
+    color: Colors.text,
   },
   resetBtn: {
     width: 44,
@@ -498,7 +505,7 @@ const styles = StyleSheet.create({
   freqLabel: {
     fontSize: 12,
     fontFamily: "Inter_400Regular",
-    color: "rgba(255, 255, 255, 0.65)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.65)" : Colors.subtext,
   },
   togglesContainer: {
     marginTop: 4,
@@ -514,12 +521,12 @@ const styles = StyleSheet.create({
   switchLabel: {
     fontSize: 16,
     fontFamily: "Inter_600SemiBold",
-    color: "#FFFFFF",
+    color: Colors.text,
   },
   switchSublabel: {
     fontSize: 12,
     fontFamily: "Inter_400Regular",
-    color: "rgba(255, 255, 255, 0.55)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.55)" : Colors.subtext,
     marginTop: 2,
   },
   presetsList: {
@@ -533,15 +540,15 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
   },
   presetRowPressed: {
-    backgroundColor: "rgba(255, 255, 255, 0.05)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.05)" : Colors.surfaceLight,
   },
   presetName: {
     fontSize: 16,
     fontFamily: "Inter_500Medium",
-    color: "#FFFFFF",
+    color: Colors.text,
   },
   presetNameSelected: {
     color: Colors.primary,
     fontFamily: "Inter_600SemiBold",
   },
-});
+}));

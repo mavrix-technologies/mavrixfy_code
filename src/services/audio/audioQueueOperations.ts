@@ -206,6 +206,25 @@ export function useAudioQueueOperations({
     }
   }, [enqueueNativeQueueMutation, repeatModeRef, setRepeatMode, TrackPlayer, RepeatMode]);
 
+  type PreparedQueueSong =
+    | { status: "ready"; songWithUrl: Song; resolvedUrl: string | null }
+    | { status: "unavailable" }
+    | { status: "cancelled" };
+
+  const prepareSongForQueue = useCallback(
+    async (song: Song, scope: ReturnType<typeof getAccountScope>): Promise<PreparedQueueSong> => {
+      if (isYouTubeSong(song)) return { status: "ready", songWithUrl: song, resolvedUrl: null };
+      const cached = streamUrlCache.current.get(song.id);
+      const resolvedUrl = cached && !/^(?:file|content):\/\/|^\//i.test(cached)
+        ? cached
+        : await resolvePlaybackUrlCached(song);
+      if (!isCurrentAccount(scope)) return { status: "cancelled" };
+      if (!resolvedUrl) return { status: "unavailable" };
+      return { status: "ready", songWithUrl: withResolvedPlaybackUrl(song, resolvedUrl), resolvedUrl };
+    },
+    [resolvePlaybackUrlCached, streamUrlCache]
+  );
+
   const addToQueue = useCallback(
     (song: Song) => {
       if (!song?.id) return;
@@ -215,78 +234,96 @@ export function useAudioQueueOperations({
         showPlaybackNotice("Already in queue");
         return;
       }
-      showPlaybackNotice("Added to queue");
 
-      void enqueueNativeQueueMutation(async () => {
-        if (queueRef.current.some((s) => s.id === song.id)) {
-          return;
-        }
+      const enqueuePreparedAdd = (
+        songWithUrl: Song,
+        resolvedUrl: string | null,
+        alreadyNoticed: boolean
+      ) =>
+        enqueueNativeQueueMutation(async () => {
+          if (!isCurrentAccount(scope)) return;
+          if (queueRef.current.some((s) => s.id === song.id)) {
+            if (!alreadyNoticed) showPlaybackNotice("Already in queue");
+            return;
+          }
 
-        const isYouTube = isYouTubeSong(song);
-        const resolvedUrl = isYouTube ? null : await resolvePlaybackUrlCached(song);
-        if (!isCurrentAccount(scope)) return;
-        if (!isYouTube && !resolvedUrl) {
+          const previousQueue = queueRef.current;
+          const activeIndex = queueIndexRef.current;
+          const isAutoplay = (item: Song) => autoplaySongIdsRef.current.includes(item.id) &&
+            !userQueuedSongIdsRef.current.includes(item.id);
+          const firstAutoplay = previousQueue.findIndex((item, index) => index > activeIndex && isAutoplay(item));
+          const insertAt = firstAutoplay < 0 ? previousQueue.length : firstAutoplay;
+          const nextQueue = [...previousQueue];
+          nextQueue.splice(insertAt, 0, songWithUrl);
+          queueRef.current = nextQueue;
+          setQueue(nextQueue);
+
+          const nextSourceQueue = [...originalQueueRef.current];
+          const sourceAnchor = firstAutoplay < 0 ? -1 : nextSourceQueue.indexOf(previousQueue[firstAutoplay]);
+          nextSourceQueue.splice(sourceAnchor < 0 ? nextSourceQueue.length : sourceAnchor, 0, songWithUrl);
+          originalQueueRef.current = nextSourceQueue;
+          setSourceQueue(nextSourceQueue);
+
+          const nextUserQueuedSongIds = userQueuedSongIdsRef.current.includes(song.id)
+            ? userQueuedSongIdsRef.current
+            : [...userQueuedSongIdsRef.current, song.id];
+          userQueuedSongIdsRef.current = nextUserQueuedSongIds;
+          setUserQueuedSongIds(nextUserQueuedSongIds);
+          updatePlaybackEngineSnapshot({
+            queue: nextQueue,
+            sourceQueue: nextSourceQueue,
+            userQueuedSongIds: nextUserQueuedSongIds,
+          });
+          persistQueueState(nextQueue, queueIndexRef.current);
+          if (!alreadyNoticed) showPlaybackNotice("Added to queue");
+
+          if (TrackPlayer && isPlayerReady) {
+            try {
+              const nativeQueue = await TrackPlayer!.getQueue();
+              if (nativeQueueIdsMatch(nativeQueue, previousQueue)) {
+                await TrackPlayer!.add([songToTrack(songWithUrl, resolvedUrl, streamUrlCache.current)], insertAt);
+              } else {
+                await replaceNativeQueuePreservingState(
+                  nextQueue,
+                  queueIndexRef.current,
+                  {
+                    position: positionSecondsRef.current,
+                    wasPlaying: isPlayingRef.current,
+                  }
+                );
+              }
+            } catch (error) {
+              logger.error("[Player] addToQueue native synchronization failed:", error);
+            }
+          }
+        });
+
+      if (isYouTubeSong(song)) {
+        showPlaybackNotice("Added to queue");
+        void enqueuePreparedAdd(song, null, true);
+        return;
+      }
+
+      // Resolve remote non-YouTube URLs outside the queue mutex so network latency
+      // never stalls Play/Pause/Seek, and unavailable streams never drop their toast.
+      void prepareSongForQueue(song, scope).then((prepared) => {
+        if (prepared.status === "cancelled") return;
+        if (prepared.status === "unavailable") {
           showPlaybackNotice("Could not add song: audio unavailable.");
           return;
         }
-
-        const previousQueue = queueRef.current;
-        const songWithUrl = resolvedUrl ? withResolvedPlaybackUrl(song, resolvedUrl) : song;
-        const activeIndex = queueIndexRef.current;
-        const isAutoplay = (item: Song) => autoplaySongIdsRef.current.includes(item.id) &&
-          !userQueuedSongIdsRef.current.includes(item.id);
-        const firstAutoplay = previousQueue.findIndex((item, index) => index > activeIndex && isAutoplay(item));
-        const insertAt = firstAutoplay < 0 ? previousQueue.length : firstAutoplay;
-        const nextQueue = [...previousQueue];
-        nextQueue.splice(insertAt, 0, songWithUrl);
-        queueRef.current = nextQueue;
-        setQueue(nextQueue);
-
-        const nextSourceQueue = [...originalQueueRef.current];
-        const sourceAnchor = firstAutoplay < 0 ? -1 : nextSourceQueue.indexOf(previousQueue[firstAutoplay]);
-        nextSourceQueue.splice(sourceAnchor < 0 ? nextSourceQueue.length : sourceAnchor, 0, songWithUrl);
-        originalQueueRef.current = nextSourceQueue;
-        setSourceQueue(nextSourceQueue);
-
-        const nextUserQueuedSongIds = userQueuedSongIdsRef.current.includes(song.id)
-          ? userQueuedSongIdsRef.current
-          : [...userQueuedSongIdsRef.current, song.id];
-        userQueuedSongIdsRef.current = nextUserQueuedSongIds;
-        setUserQueuedSongIds(nextUserQueuedSongIds);
-        updatePlaybackEngineSnapshot({
-          queue: nextQueue,
-          sourceQueue: nextSourceQueue,
-          userQueuedSongIds: nextUserQueuedSongIds,
-        });
-        persistQueueState(nextQueue, queueIndexRef.current);
-
-        if (TrackPlayer && isPlayerReady) {
-          try {
-            const nativeQueue = await TrackPlayer!.getQueue();
-            if (nativeQueueIdsMatch(nativeQueue, previousQueue)) {
-              await TrackPlayer!.add([songToTrack(songWithUrl, resolvedUrl, streamUrlCache.current)], insertAt);
-            } else {
-              await replaceNativeQueuePreservingState(
-                nextQueue,
-                queueIndexRef.current,
-                {
-                  position: positionSecondsRef.current,
-                  wasPlaying: isPlayingRef.current,
-                }
-              );
-            }
-          } catch (error) {
-            logger.error("[Player] addToQueue native synchronization failed:", error);
-          }
-        }
+        return enqueuePreparedAdd(prepared.songWithUrl, prepared.resolvedUrl, false);
+      }).catch((error) => {
+        logger.error("[Player] addToQueue preparation failed:", error);
+        if (isCurrentAccount(scope)) showPlaybackNotice("Could not add song: audio unavailable.");
       });
     },
     [
       enqueueNativeQueueMutation,
       isPlayerReady,
       nativeQueueIdsMatch,
+      prepareSongForQueue,
       replaceNativeQueuePreservingState,
-      resolvePlaybackUrlCached,
       showPlaybackNotice,
       queueRef,
       setQueue,
@@ -313,82 +350,100 @@ export function useAudioQueueOperations({
         showPlaybackNotice("This song is already playing");
         return;
       }
-      showPlaybackNotice("Playing next");
 
-      void enqueueNativeQueueMutation(async () => {
-        const isYouTube = isYouTubeSong(song);
-        const resolvedUrl = isYouTube ? null : await resolvePlaybackUrlCached(song);
-        if (!isCurrentAccount(scope)) return;
-        if (!isYouTube && !resolvedUrl) {
+      const enqueuePreparedPlayNext = (
+        songWithUrl: Song,
+        resolvedUrl: string | null,
+        alreadyNoticed: boolean
+      ) =>
+        enqueueNativeQueueMutation(async () => {
+          if (!isCurrentAccount(scope)) return;
+          const currentQ = queueRef.current;
+          if (currentSongRef.current?.id === song.id) {
+            if (!alreadyNoticed) showPlaybackNotice("This song is already playing");
+            return;
+          }
+          const alreadyQueued = currentQ.some((track) => track.id === song.id);
+          const cleanQ = currentQ.filter((s) => s.id !== song.id);
+          const currentIndexInClean = cleanQ.findIndex((s) => s.id === currentSongRef.current?.id);
+          const insertAt = Math.max(0, (currentIndexInClean >= 0 ? currentIndexInClean : 0) + 1);
+          const nextQueue = [
+            ...cleanQ.slice(0, insertAt),
+            songWithUrl,
+            ...cleanQ.slice(insertAt),
+          ];
+
+          queueRef.current = nextQueue;
+          setQueue(nextQueue);
+          const nextActiveIndex = Math.max(0, currentIndexInClean);
+          queueIndexRef.current = nextActiveIndex;
+          setQueueIndex(nextActiveIndex);
+
+          const currentSourceQ = originalQueueRef.current;
+          const cleanSourceQ = currentSourceQ.filter((s) => s.id !== song.id);
+          const current = currentSongRef.current;
+          const sci = current ? cleanSourceQ.findIndex((s) => s.id === current.id) : 0;
+          const sourceInsertAt = Math.max(0, (sci >= 0 ? sci : 0) + 1);
+          const nextSourceQueue = [
+            ...cleanSourceQ.slice(0, sourceInsertAt),
+            songWithUrl,
+            ...cleanSourceQ.slice(sourceInsertAt),
+          ];
+          originalQueueRef.current = nextSourceQueue;
+          setSourceQueue(nextSourceQueue);
+
+          const nextUserQueuedSongIds = [song.id, ...userQueuedSongIdsRef.current.filter((id) => id !== song.id)];
+          userQueuedSongIdsRef.current = nextUserQueuedSongIds;
+          setUserQueuedSongIds(nextUserQueuedSongIds);
+          updatePlaybackEngineSnapshot({
+            queue: nextQueue,
+            sourceQueue: nextSourceQueue,
+            userQueuedSongIds: nextUserQueuedSongIds,
+            queueIndex: nextActiveIndex,
+          });
+          persistQueueState(nextQueue, nextActiveIndex);
+          if (!alreadyNoticed) showPlaybackNotice("Playing next");
+
+          if (TrackPlayer && isPlayerReady) {
+            try {
+              const nativeQueue = await TrackPlayer!.getQueue();
+              if (!alreadyQueued && nativeQueueIdsMatch(nativeQueue, currentQ)) {
+                await TrackPlayer!.add(
+                  [songToTrack(songWithUrl, resolvedUrl, streamUrlCache.current)],
+                  insertAt
+                );
+              } else {
+                await replaceNativeQueuePreservingState(
+                  nextQueue,
+                  queueIndexRef.current,
+                  {
+                    position: positionSecondsRef.current,
+                    wasPlaying: isPlayingRef.current,
+                  }
+                );
+              }
+            } catch (error) {
+              logger.error("[Player] playNext native synchronization failed:", error);
+            }
+          }
+        });
+
+      if (isYouTubeSong(song)) {
+        showPlaybackNotice("Playing next");
+        void enqueuePreparedPlayNext(song, null, true);
+        return;
+      }
+
+      void prepareSongForQueue(song, scope).then((prepared) => {
+        if (prepared.status === "cancelled") return;
+        if (prepared.status === "unavailable") {
           showPlaybackNotice("Could not queue song: audio unavailable.");
           return;
         }
-
-        const currentQ = queueRef.current;
-        if (currentSongRef.current?.id === song.id) return;
-        const alreadyQueued = currentQ.some((track) => track.id === song.id);
-        const cleanQ = currentQ.filter((s) => s.id !== song.id);
-        const currentIndexInClean = cleanQ.findIndex((s) => s.id === currentSongRef.current?.id);
-        const insertAt = Math.max(0, (currentIndexInClean >= 0 ? currentIndexInClean : 0) + 1);
-        const nextSongWithUrl = resolvedUrl ? withResolvedPlaybackUrl(song, resolvedUrl) : song;
-        const nextQueue = [
-          ...cleanQ.slice(0, insertAt),
-          nextSongWithUrl,
-          ...cleanQ.slice(insertAt),
-        ];
-
-        queueRef.current = nextQueue;
-        setQueue(nextQueue);
-        const nextActiveIndex = Math.max(0, currentIndexInClean);
-        queueIndexRef.current = nextActiveIndex;
-        setQueueIndex(nextActiveIndex);
-
-        const currentSourceQ = originalQueueRef.current;
-        const cleanSourceQ = currentSourceQ.filter((s) => s.id !== song.id);
-        const current = currentSongRef.current;
-        const sci = current ? cleanSourceQ.findIndex((s) => s.id === current.id) : 0;
-        const sourceInsertAt = Math.max(0, (sci >= 0 ? sci : 0) + 1);
-        const nextSourceQueue = [
-          ...cleanSourceQ.slice(0, sourceInsertAt),
-          nextSongWithUrl,
-          ...cleanSourceQ.slice(sourceInsertAt),
-        ];
-        originalQueueRef.current = nextSourceQueue;
-        setSourceQueue(nextSourceQueue);
-
-        const nextUserQueuedSongIds = [song.id, ...userQueuedSongIdsRef.current.filter((id) => id !== song.id)];
-        userQueuedSongIdsRef.current = nextUserQueuedSongIds;
-        setUserQueuedSongIds(nextUserQueuedSongIds);
-        updatePlaybackEngineSnapshot({
-          queue: nextQueue,
-          sourceQueue: nextSourceQueue,
-          userQueuedSongIds: nextUserQueuedSongIds,
-          queueIndex: nextActiveIndex,
-        });
-        persistQueueState(nextQueue, nextActiveIndex);
-
-        if (TrackPlayer && isPlayerReady) {
-          try {
-            const nativeQueue = await TrackPlayer!.getQueue();
-            if (!alreadyQueued && nativeQueueIdsMatch(nativeQueue, currentQ)) {
-              await TrackPlayer!.add(
-                [songToTrack(nextSongWithUrl, resolvedUrl, streamUrlCache.current)],
-                insertAt
-              );
-            } else {
-              await replaceNativeQueuePreservingState(
-                nextQueue,
-                queueIndexRef.current,
-                {
-                  position: positionSecondsRef.current,
-                  wasPlaying: isPlayingRef.current,
-                }
-              );
-            }
-          } catch (error) {
-            logger.error("[Player] playNext native synchronization failed:", error);
-          }
-        }
+        return enqueuePreparedPlayNext(prepared.songWithUrl, prepared.resolvedUrl, false);
+      }).catch((error) => {
+        logger.error("[Player] playNext preparation failed:", error);
+        if (isCurrentAccount(scope)) showPlaybackNotice("Could not queue song: audio unavailable.");
       });
     },
     [
@@ -399,10 +454,10 @@ export function useAudioQueueOperations({
       nativeQueueIdsMatch,
       originalQueueRef,
       positionSecondsRef,
+      prepareSongForQueue,
       queueIndexRef,
       queueRef,
       replaceNativeQueuePreservingState,
-      resolvePlaybackUrlCached,
       setQueue,
       setSourceQueue,
       setUserQueuedSongIds,
@@ -431,13 +486,25 @@ export function useAudioQueueOperations({
       queueIndexRef.current = nextIndex;
 
       if (removedSong) {
-        const nextSourceQueue = originalQueueRef.current.filter((s) => s.id !== removedSong.id);
+        const hasRemainingCopy = nextQueue.some((s) => s.id === removedSong.id);
+        let nextSourceQueue = originalQueueRef.current;
+        if (hasRemainingCopy) {
+          const exactIdx = nextSourceQueue.indexOf(removedSong);
+          const activeOccurrence = nextQueue[nextIndex];
+          const removeIdx = exactIdx >= 0
+            ? exactIdx
+            : nextSourceQueue.findLastIndex((s) => s.id === removedSong.id && s !== activeOccurrence);
+          if (removeIdx >= 0) {
+            nextSourceQueue = nextSourceQueue.filter((_, i) => i !== removeIdx);
+          }
+        } else {
+          nextSourceQueue = nextSourceQueue.filter((s) => s.id !== removedSong.id);
+          const nextUserIds = userQueuedSongIdsRef.current.filter((id) => id !== removedSong.id);
+          userQueuedSongIdsRef.current = nextUserIds;
+          setUserQueuedSongIds(nextUserIds);
+        }
         originalQueueRef.current = nextSourceQueue;
         setSourceQueue(nextSourceQueue);
-
-        const nextUserIds = userQueuedSongIdsRef.current.filter((id) => id !== removedSong.id);
-        userQueuedSongIdsRef.current = nextUserIds;
-        setUserQueuedSongIds(nextUserIds);
       }
 
       updatePlaybackEngineSnapshot({

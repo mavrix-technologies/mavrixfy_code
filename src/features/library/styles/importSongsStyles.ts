@@ -1,7 +1,7 @@
-import Colors from "@/constants/colors";
+import { createThemedStyles } from "@/contexts/AppearanceContext";
 import { StyleSheet } from "react-native";
 
-export const styles = StyleSheet.create({
+export const useStyles = createThemedStyles(Colors => StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.background,
@@ -49,12 +49,14 @@ export const styles = StyleSheet.create({
     textAlign: "center",
     lineHeight: 20,
   },
-  errorBackButton: {
+  errorBackButtonPressable: {
     marginTop: 12,
+    borderRadius: 20,
+  },
+  errorBackButton: {
     paddingHorizontal: 24,
     paddingVertical: 12,
     borderRadius: 20,
-    backgroundColor: Colors.surface,
   },
   errorBackButtonText: {
     fontSize: 14,
@@ -91,12 +93,12 @@ export const styles = StyleSheet.create({
     width: "100%",
     height: 8,
     borderRadius: 4,
-    backgroundColor: "rgba(255, 255, 255, 0.1)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.1)" : Colors.surfaceLight,
     overflow: "hidden",
   },
   progressBarFill: {
     height: "100%",
-    backgroundColor: Colors.primary,
+    backgroundColor: Colors.primaryFill,
     borderRadius: 4,
   },
   progressPercentText: {
@@ -143,24 +145,23 @@ export const styles = StyleSheet.create({
   primaryActionText: {
     fontSize: 15,
     fontFamily: "Inter_700Bold",
-    color: "#06241A",
+    color: Colors.onPrimaryFill,
   },
   fileInfoCard: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: Colors.surface,
     marginHorizontal: 16,
-    marginTop: 8,
+    marginTop: 12,
     marginBottom: 16,
     padding: 14,
-    borderRadius: 12,
+    borderRadius: 14,
     gap: 12,
   },
   fileIconContainer: {
     width: 44,
     height: 44,
     borderRadius: 10,
-    backgroundColor: "rgba(38, 225, 154, 0.12)",
+    backgroundColor: Colors.darkMode ? "rgba(38, 225, 154, 0.12)" : Colors.primarySoft,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -251,7 +252,7 @@ export const styles = StyleSheet.create({
     paddingTop: 12,
     backgroundColor: Colors.background,
     borderTopWidth: 1,
-    borderTopColor: "rgba(255, 255, 255, 0.08)",
+    borderTopColor: Colors.cardBorder,
   },
   importButton: {
     borderRadius: 24,
@@ -271,7 +272,7 @@ export const styles = StyleSheet.create({
   importButtonText: {
     fontSize: 15,
     fontFamily: "Inter_700Bold",
-    color: "#06241A",
+    color: Colors.onPrimaryFill,
   },
   modalOverlay: {
     flex: 1,
@@ -279,7 +280,7 @@ export const styles = StyleSheet.create({
     justifyContent: "flex-end",
   },
   modalCard: {
-    backgroundColor: "#181C24",
+    backgroundColor: Colors.darkMode ? "#181C24" : Colors.surface,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     maxHeight: "85%",
@@ -292,7 +293,7 @@ export const styles = StyleSheet.create({
     width: 36,
     height: 4,
     borderRadius: 2,
-    backgroundColor: "rgba(255, 255, 255, 0.28)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.28)" : Colors.cardBorderStrong,
   },
   modalScrollView: {
     paddingHorizontal: 16,
@@ -325,7 +326,7 @@ export const styles = StyleSheet.create({
   },
   destinationOptionSelected: {
     borderColor: Colors.primary,
-    backgroundColor: "rgba(38, 225, 154, 0.08)",
+    backgroundColor: Colors.darkMode ? "rgba(38, 225, 154, 0.08)" : Colors.primarySoft,
   },
   destinationOptionText: {
     flex: 1,
@@ -341,17 +342,16 @@ export const styles = StyleSheet.create({
     fontFamily: "Inter_400Regular",
     color: Colors.subtext,
   },
+  playlistNameInputWrap: {
+    borderRadius: 12,
+    marginBottom: 10,
+  },
   playlistNameInput: {
-    backgroundColor: Colors.surface,
     color: Colors.text,
     fontSize: 14,
     fontFamily: "Inter_400Regular",
     paddingHorizontal: 14,
     paddingVertical: 12,
-    borderRadius: 10,
-    marginBottom: 10,
-    borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.12)",
   },
   playlistList: {
     maxHeight: 180,
@@ -367,7 +367,7 @@ export const styles = StyleSheet.create({
     gap: 10,
   },
   playlistItemSelected: {
-    backgroundColor: "rgba(38, 225, 154, 0.12)",
+    backgroundColor: Colors.darkMode ? "rgba(38, 225, 154, 0.12)" : Colors.primarySoft,
   },
   playlistItemText: {
     flex: 1,
@@ -392,11 +392,13 @@ export const styles = StyleSheet.create({
     gap: 12,
     marginTop: 14,
   },
-  modalButtonCancel: {
+  modalButtonCancelPressable: {
     flex: 1,
+    borderRadius: 24,
+  },
+  modalButtonCancel: {
     paddingVertical: 14,
     borderRadius: 24,
-    backgroundColor: Colors.surface,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -421,6 +423,6 @@ export const styles = StyleSheet.create({
   modalButtonConfirmText: {
     fontSize: 15,
     fontFamily: "Inter_700Bold",
-    color: "#06241A",
+    color: Colors.onPrimaryFill,
   },
-});
+}));

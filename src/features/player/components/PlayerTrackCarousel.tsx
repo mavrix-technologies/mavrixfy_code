@@ -8,9 +8,9 @@ import {
   type NativeSyntheticEvent,
   type ViewInstance,
 } from "react-native";
-import Colors from "@/constants/colors";
+import { useAppColors } from "@/contexts/AppearanceContext";
 import { FlatList as GestureFlatList, Pressable } from "react-native-gesture-handler";
-import { styles } from "../styles/playerScreenStyles";
+import { useStyles } from "../styles/playerScreenStyles";
 import { StableArtworkImage, type ArtworkQueueItem } from "./PlayerArtworkViews";
 import Reanimated, { useAnimatedStyle, type SharedValue } from "react-native-reanimated";
 
@@ -19,6 +19,7 @@ const ArtworkSlot = React.memo(function ArtworkSlot({ active, visibility, childr
   visibility?: SharedValue<number>;
   children: React.ReactNode;
 }) {
+  const styles = useStyles();
   const animatedStyle = useAnimatedStyle(() => ({ opacity: active ? visibility?.get() ?? 1 : 1 }));
   return <Reanimated.View style={[styles.albumArtParallax, animatedStyle]}>{children}</Reanimated.View>;
 });
@@ -74,15 +75,22 @@ export const PlayerTrackCarousel = React.memo(function PlayerTrackCarousel({
   artworkVisibility,
   onArtworkReady,
 }: PlayerTrackCarouselProps) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const [videoCrossfadeAnim] = React.useState(() => new Animated.Value(videoVisible ? 0 : 1));
   const actualCardWidth = cardWidth ?? artworkSize;
   const actualCardGap = cardGap ?? 14;
   const actualSideInset = sideInset ?? Math.max(0, Math.round((pageSnapInterval - actualCardWidth) / 2));
 
   React.useEffect(() => {
+    videoCrossfadeAnim.stopAnimation();
+    if (!videoVisible) {
+      videoCrossfadeAnim.setValue(1);
+      return;
+    }
     Animated.timing(videoCrossfadeAnim, {
-      toValue: videoVisible ? 0 : 1,
-      duration: videoVisible ? 550 : 250,
+      toValue: 0,
+      duration: 550,
       useNativeDriver: true,
     }).start();
   }, [videoVisible, videoCrossfadeAnim]);
@@ -96,35 +104,45 @@ export const PlayerTrackCarousel = React.memo(function PlayerTrackCarousel({
     ({ item, index }: { item: ArtworkQueueItem; index: number }) => {
       const isActiveCard = index === activeQueueIndex;
       const isLastCard = index === artworkQueue.length - 1;
+      const isSingleTrack = artworkQueue.length <= 1;
       const inputRange = [
         (index - 1) * pageSnapInterval,
         index * pageSnapInterval,
         (index + 1) * pageSnapInterval,
       ];
-      const slideScale = scrollX.interpolate({
-        inputRange,
-        outputRange: [0.75, 1, 0.75],
-        extrapolate: "clamp",
-      });
-      const slideOpacity = scrollX.interpolate({
-        inputRange,
-        outputRange: [0.38, 1, 0.38],
-        extrapolate: "clamp",
-      });
-      const slideTranslateX = scrollX.interpolate({
-        inputRange,
-        outputRange: [-28, 0, 28],
-        extrapolate: "clamp",
-      });
+      const slideScale = isSingleTrack
+        ? 1
+        : scrollX.interpolate({
+          inputRange,
+          outputRange: [0.75, 1, 0.75],
+          extrapolate: "clamp",
+        });
+      const slideOpacity = isSingleTrack
+        ? 1
+        : scrollX.interpolate({
+          inputRange,
+          outputRange: [0.38, 1, 0.38],
+          extrapolate: "clamp",
+        });
+      const slideTranslateX = isSingleTrack
+        ? 0
+        : scrollX.interpolate({
+          inputRange,
+          outputRange: [-28, 0, 28],
+          extrapolate: "clamp",
+        });
 
       // Swipe factor: when actively dragging carousel away from center, smoothly crossfade cards in
+      // Use a small deadzone around center so subpixel FlatList offsets never leak side tiles while video is active
       const swipeProgress = scrollX.interpolate({
         inputRange: [
           (activeQueueIndex - 1) * pageSnapInterval,
+          activeQueueIndex * pageSnapInterval - 10,
           activeQueueIndex * pageSnapInterval,
+          activeQueueIndex * pageSnapInterval + 10,
           (activeQueueIndex + 1) * pageSnapInterval,
         ],
-        outputRange: [1, 0, 1],
+        outputRange: [1, 0, 0, 0, 1],
         extrapolate: "clamp",
       });
 
@@ -139,7 +157,9 @@ export const PlayerTrackCarousel = React.memo(function PlayerTrackCarousel({
         extrapolate: "clamp",
       });
 
-      const cardOpacity = Animated.multiply(slideOpacity, effectiveCardVisibility);
+      const cardOpacity = videoVisible
+        ? Animated.multiply(slideOpacity, effectiveCardVisibility)
+        : slideOpacity;
 
       return (
         <Pressable
@@ -167,10 +187,12 @@ export const PlayerTrackCarousel = React.memo(function PlayerTrackCarousel({
               { width: actualCardWidth, height: artworkSize },
               {
                 opacity: cardOpacity,
-                transform: [
-                  { translateX: slideTranslateX },
-                  { scale: slideScale },
-                ],
+                transform: isSingleTrack
+                  ? undefined
+                  : [
+                    { translateX: slideTranslateX },
+                    { scale: slideScale },
+                  ],
               },
             ]}
           >
@@ -196,22 +218,7 @@ export const PlayerTrackCarousel = React.memo(function PlayerTrackCarousel({
         </Pressable>
       );
     },
-    [
-      activeQueueIndex,
-      actualCardGap,
-      actualCardWidth,
-      artworkQueue.length,
-      artworkSize,
-      onTrackPress,
-      pageSnapInterval,
-      scrollX,
-      videoCrossfadeAnim,
-      videoVisible,
-      transitionArtworkRef,
-      onArtworkLayout,
-      artworkVisibility,
-      onArtworkReady,
-    ]
+    [activeQueueIndex, artworkQueue.length, pageSnapInterval, scrollX, videoCrossfadeAnim, transitionArtworkRef, onArtworkLayout, styles, actualCardWidth, artworkSize, actualCardGap, videoVisible, artworkVisibility, Colors, onTrackPress, onArtworkReady]
   );
 
   return (
@@ -247,8 +254,6 @@ export const PlayerTrackCarousel = React.memo(function PlayerTrackCarousel({
         removeClippedSubviews={false}
         onScroll={onScroll}
         onScrollBeginDrag={onScrollBeginDrag}
-        onLayout={onArtworkLayout}
-        onContentSizeChange={onArtworkLayout}
         scrollEventThrottle={16}
         onMomentumScrollEnd={handleMomentumScrollEnd}
       />

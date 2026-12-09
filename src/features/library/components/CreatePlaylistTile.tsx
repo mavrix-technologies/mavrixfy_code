@@ -1,4 +1,4 @@
-import Colors from "@/constants/colors";
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import { triggerImpact } from "@/lib/haptics";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { ImpactFeedbackStyle } from "expo-haptics";
@@ -12,6 +12,8 @@ interface CreatePlaylistTileProps {
 export const CreatePlaylistTile = memo(function CreatePlaylistTile({
   onPress,
 }: CreatePlaylistTileProps) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const handlePress = useCallback(() => {
     void triggerImpact(ImpactFeedbackStyle.Light);
     onPress();
@@ -20,14 +22,14 @@ export const CreatePlaylistTile = memo(function CreatePlaylistTile({
   return (
     <Pressable
       style={({ pressed }) => [styles.gridCard, pressed && styles.pressed]}
-      android_ripple={{ color: "rgba(255, 255, 255, 0.06)" }}
+      android_ripple={{ color: Colors.subtext }}
       onPress={handlePress}
       accessibilityRole="button"
       accessibilityLabel="Create playlist"
     >
       <View style={styles.cardContainer}>
         <View style={styles.createCoverWrapper}>
-          <Ionicons name="add" size={36} color="#F8FBF9" />
+          <Ionicons name="add" size={36} color={Colors.darkMode ? "#F8FBF9" : Colors.text} />
         </View>
         <View style={styles.cardInfo}>
           <Text style={styles.playlistTitle} numberOfLines={1}>Create Playlist</Text>
@@ -41,6 +43,8 @@ export const CreatePlaylistTile = memo(function CreatePlaylistTile({
 export const CreatePlaylistListItem = memo(function CreatePlaylistListItem({
   onPress,
 }: CreatePlaylistTileProps) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const handlePress = useCallback(() => {
     void triggerImpact(ImpactFeedbackStyle.Light);
     onPress();
@@ -49,14 +53,14 @@ export const CreatePlaylistListItem = memo(function CreatePlaylistListItem({
   return (
     <Pressable
       style={({ pressed }) => [styles.listCard, pressed && styles.listPressed]}
-      android_ripple={{ color: "rgba(255, 255, 255, 0.06)" }}
+      android_ripple={{ color: Colors.subtext }}
       onPress={handlePress}
       accessibilityRole="button"
       accessibilityLabel="Create playlist"
     >
       <View style={styles.listContent}>
         <View style={styles.listCover}>
-          <Ionicons name="add" size={28} color="#F8FBF9" />
+          <Ionicons name="add" size={28} color={Colors.darkMode ? "#F8FBF9" : Colors.text} />
         </View>
         <View style={styles.listInfo}>
           <Text style={styles.listTitle} numberOfLines={1}>
@@ -71,7 +75,7 @@ export const CreatePlaylistListItem = memo(function CreatePlaylistListItem({
   );
 });
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   gridCard: {
     width: "48%",
     marginBottom: 16,
@@ -82,16 +86,16 @@ const styles = StyleSheet.create({
   },
   cardContainer: {
     borderRadius: 16,
-    backgroundColor: "rgba(255, 255, 255, 0.04)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.04)" : Colors.surfaceLight,
     padding: 12,
   },
   createCoverWrapper: {
     width: "100%",
     aspectRatio: 1,
     borderRadius: 12,
-    backgroundColor: "#181C22",
+    backgroundColor: Colors.darkMode ? "#181C22" : Colors.surface,
     borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.08)",
+    borderColor: Colors.cardBorder,
     alignItems: "center",
     justifyContent: "center",
     marginBottom: 10,
@@ -116,12 +120,12 @@ const styles = StyleSheet.create({
     marginHorizontal: 20,
     marginBottom: 10,
     borderRadius: 14,
-    backgroundColor: "rgba(255, 255, 255, 0.04)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.04)" : Colors.surfaceLight,
     overflow: "hidden",
   },
   listPressed: {
     opacity: 0.72,
-    backgroundColor: "rgba(255, 255, 255, 0.08)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.08)" : Colors.surfaceLight,
   },
   listContent: {
     flexDirection: "row",
@@ -132,9 +136,9 @@ const styles = StyleSheet.create({
     width: 64,
     height: 64,
     borderRadius: 12,
-    backgroundColor: "#181C22",
+    backgroundColor: Colors.darkMode ? "#181C22" : Colors.surface,
     borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.08)",
+    borderColor: Colors.cardBorder,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -155,4 +159,4 @@ const styles = StyleSheet.create({
     fontFamily: "Inter_400Regular",
     color: Colors.subtext,
   },
-});
+}));

@@ -1,3 +1,4 @@
+import { createThemedStyles } from "@/contexts/AppearanceContext";
 import { triggerImpact } from "@/lib/haptics";
 import type { Song } from "@/lib/musicData";
 import type { RecentlyPlayedItem } from "@/lib/storage";
@@ -24,6 +25,7 @@ const RecentCard = memo(function RecentCard({
   item: RecentlyPlayedItem;
   onPress: (item: RecentlyPlayedItem) => void;
 }) {
+  const styles = useStyles();
   const handlePress = useCallback(() => {
     onPress(item);
   }, [item, onPress]);
@@ -73,6 +75,7 @@ export const HomeRecentlyPlayed = memo(function HomeRecentlyPlayed({
   items: RecentlyPlayedItem[];
   playSong: (song: Song, queue?: Song[]) => void;
 }) {
+  const styles = useStyles();
   const router = useRouter();
   const { width } = useWindowDimensions();
 
@@ -174,7 +177,7 @@ export const HomeRecentlyPlayed = memo(function HomeRecentlyPlayed({
   );
 });
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   container: {
     marginVertical: 12,
   },
@@ -188,7 +191,7 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 20,
     fontFamily: "Inter_700Bold",
-    color: "#FFFFFF",
+    color: Colors.text,
     letterSpacing: -0.3,
   },
   listContent: {
@@ -205,13 +208,13 @@ const styles = StyleSheet.create({
     width: RECENT_CARD_WIDTH,
     height: RECENT_CARD_WIDTH,
     borderRadius: 14,
-    backgroundColor: "#161B22",
+    backgroundColor: Colors.darkMode ? "#161B22" : Colors.surface,
   },
   recentTitle: {
     fontSize: 13,
     lineHeight: 17,
     fontFamily: "Inter_600SemiBold",
-    color: "#FFFFFF",
+    color: Colors.text,
     marginTop: 6,
     letterSpacing: -0.2,
   },
@@ -219,7 +222,7 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     lineHeight: 15,
     fontFamily: "Inter_400Regular",
-    color: "rgba(255, 255, 255, 0.60)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.60)" : Colors.subtext,
     marginTop: 2,
   },
-});
+}));

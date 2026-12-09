@@ -1,5 +1,6 @@
 <resources>
-  <color name="splashscreen_background">#10141A</color>
+  <color name="splashscreen_background">#FAFBFA</color>
   <color name="iconBackground">#10141A</color>
-  <color name="colorPrimary">#023c69</color>
+  <color name="colorPrimary">#066747</color>
+  <bool name="window_uses_light_appearance">true</bool>
 </resources>

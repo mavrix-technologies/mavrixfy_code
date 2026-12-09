@@ -1,0 +1,36 @@
+name = "mavrixfy-ai"
+main = "src/index.js"
+compatibility_date = "2026-04-01"
+
+[[ratelimits]]
+name = "AI_CHAT_LIMITER"
+namespace_id = "1007"
+simple = { limit = 20, period = 60 }
+
+[[ratelimits]]
+name = "AI_HOME_LIMITER"
+namespace_id = "1008"
+simple = { limit = 8, period = 60 }
+
+[vars]
+GEMINI_MODEL = "gemini-2.5-flash"
+FIREBASE_PROJECT_ID = "spotify-8fefc"
+AI_FREE_DAILY_PER_USER = "5"
+AI_FREE_DAILY_TOTAL = "200"
+AI_HOME_DAILY_TOTAL = "48"
+
+[[durable_objects.bindings]]
+name = "AI_CHAT_ALLOWANCE"
+class_name = "AiChatAllowance"
+
+[[durable_objects.bindings]]
+name = "AI_HOME_CURATOR"
+class_name = "HomeFeedCurator"
+
+[[migrations]]
+tag = "ai-chat-allowance-v1"
+new_sqlite_classes = ["AiChatAllowance"]
+
+[[migrations]]
+tag = "ai-home-curation-v1"
+new_sqlite_classes = ["HomeFeedCurator"]

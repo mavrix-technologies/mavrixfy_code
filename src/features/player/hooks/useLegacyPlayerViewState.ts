@@ -1,4 +1,4 @@
-import Colors from "@/constants/colors";
+import { useAppColors } from "@/contexts/AppearanceContext";
 import { usePlayerActions } from "@/contexts/PlayerContext";
 import { mapFilter } from "@/lib/arrayUtils";
 import { scheduleArtworkPreload } from "@/lib/artworkPreload";
@@ -15,12 +15,14 @@ import { useArtistDiscovery } from "./useArtistDiscovery";
 import { usePlayerQueueSwipe } from "./usePlayerQueueCarousel";
 import type { ArtworkQueueItem } from "../components/PlayerArtworkViews";
 import { useArtworkPalette } from "@/lib/colorExtractor";
+import { resolveLightAmbientPalette } from "@/lib/colorMath";
 import { useBackgroundVisualVideo } from "./useBackgroundVisualVideo";
 import { useDevTrackHelper } from "./useDevTrackHelper";
 import { usePlayerLayoutMetrics } from "./usePlayerLayoutMetrics";
 import { usePlayerLiveQueue } from "./usePlayerLiveQueue";
 
 export function useLegacyPlayerViewState(interactionReady: boolean, viewport: { width: number; height: number }) {
+  const Colors = useAppColors();
   const { width: screenWidth, height: screenHeight } = viewport;
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
@@ -111,6 +113,7 @@ export function useLegacyPlayerViewState(interactionReady: boolean, viewport: { 
     controlsRowGap,
     songDetailIconSize,
     bottomContentPadding,
+    progressLineY,
     trackSwipeAreaHeight,
     trackSwipeCardWidth,
     trackSwipeCardGap,
@@ -174,10 +177,16 @@ export function useLegacyPlayerViewState(interactionReady: boolean, viewport: { 
 
   const liked = screenSong ? isLiked(screenSong.id) : false;
   const sheetTextColor = Colors.text;
-  const sheetMutedTextColor = "rgba(223,226,235,0.68)";
-  const activeControlIconColor = "#FFFFFF";
-  const sideControlIconColor = "#FFFFFF";
-  const selectedControlIconColor = artworkPalette.accent || "#FFFFFF";
+  const sheetMutedTextColor = Colors.darkMode ? "rgba(255, 255, 255, 0.76)" : Colors.subtext;
+  const activeControlIconColor = Colors.text;
+  const sideControlIconColor = Colors.text;
+  const lightPlayerPalette = useMemo(
+    () => resolveLightAmbientPalette(artworkPalette, Colors.background, Colors.surface),
+    [Colors.background, Colors.surface, artworkPalette]
+  );
+  const selectedControlIconColor = Colors.darkMode
+    ? artworkPalette.accent || Colors.text
+    : lightPlayerPalette.accentColor;
 
   const trackSwipeGetItemLayout = useCallback(
     (_: ArrayLike<Song> | null | undefined, index: number) => ({
@@ -239,6 +248,7 @@ export function useLegacyPlayerViewState(interactionReady: boolean, viewport: { 
     controlsRowGap,
     songDetailIconSize,
     bottomContentPadding,
+    progressLineY,
     trackSwipeAreaHeight,
     trackSwipeCardWidth,
     trackSwipeCardGap,

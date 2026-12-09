@@ -94,6 +94,7 @@ export function useAudioSyncListeners({
 }: UseAudioSyncListenersOptions) {
   const sourceResolverRef = useRef<((event: SourceRequest) => Promise<void>) | null>(null);
   const stallRetryRef = useRef<{ songId: string; position: number } | null>(null);
+  const recoveredYouTubePlaybackErrorSongIdRef = useRef<string | null>(null);
   // TrackPlayer native event handlers
   useEffect(() => {
     if (!isPlayerReady || !TrackPlayer) return;
@@ -282,6 +283,9 @@ export function useAudioSyncListeners({
         if (!targetSong) return;
 
         if (String(targetSong.id) !== String(currentSongRef.current?.id) || resolvedIndex !== queueIndexRef.current) {
+          if (String(targetSong.id) !== String(currentSongRef.current?.id)) {
+            recoveredYouTubePlaybackErrorSongIdRef.current = null;
+          }
           currentSongRef.current = targetSong;
           setCurrentSong(targetSong);
           if (resolvedIndex >= 0) {
@@ -318,11 +322,14 @@ export function useAudioSyncListeners({
         if (playbackLoadingRef.current) return;
         void TrackPlayer.getActiveTrack().then((track: any) => {
           if (desiredPlayStateRef.current !== true || playbackLoadingRef.current) return;
-          // Native already executed the transport command. Only resolve a
-          // restored selection that has no matching native source.
-          if (track?.id === currentSongRef.current?.id) return;
           const song = currentSongRef.current;
-          if (song) return playSongRef.current(song, queueRef.current, positionSecondsRef.current);
+          if (!song) return;
+          const isLocalAudio = /^(?:file|content):\/\/|^\//i.test(song.audioUrl || "");
+          const expiredYouTubeStream = isYouTubeSong(song) && !isLocalAudio && !peekYouTubeStream(song);
+          // Native already executed the transport command. Only resolve a
+          // restored selection or an expired YouTube URL without an active stream.
+          if (track?.id === song.id && !expiredYouTubeStream) return;
+          return playSongRef.current(song, queueRef.current, positionSecondsRef.current);
         }).catch((error: unknown) => logger.warn("[Audio] Remote play failed", error));
       }),
       subscribeTrackPlayerEvent(Event.RemotePause, () => {
@@ -427,7 +434,8 @@ export function useAudioSyncListeners({
           failedSong.id.replace(/^youtube_/, "") === String(error.trackId).replace(/^youtube_/, "");
         if (!isSameTrack) return;
         stopBufferWatch();
-        if (failedSong && peekYouTubeStream(failedSong, undefined, true)?.clientProfile === "JIOSAAVN") {
+        const activeStream = failedSong ? peekYouTubeStream(failedSong, undefined, true) : undefined;
+        if (failedSong && activeStream?.clientProfile === "JIOSAAVN") {
           // Startup is owned by the awaited Play command; subsequent errors
           // fall back once to YouTube at the same playback position.
           if (pendingPlayRequestRef.current) return;
@@ -436,6 +444,21 @@ export function useAudioSyncListeners({
             void playSongRef.current(failedSong, queueRef.current, Math.max(0, positionSecondsRef.current));
             return;
           }
+        }
+        if (
+          failedSong &&
+          isYouTubeSong(failedSong) &&
+          activeStream &&
+          activeStream.clientProfile !== "JIOSAAVN" &&
+          !pendingPlayRequestRef.current &&
+          desiredPlayStateRef.current !== false &&
+          recoveredYouTubePlaybackErrorSongIdRef.current !== failedSong.id
+        ) {
+          // Switch a failed mid-playback YouTube stream onto verified JioSaavn fallback at the exact position.
+          recoveredYouTubePlaybackErrorSongIdRef.current = failedSong.id;
+          rejectYouTubeStream(failedSong);
+          void playSongRef.current(failedSong, queueRef.current, Math.max(0, positionSecondsRef.current));
+          return;
         }
         // The native source owns reconnects. A terminal error must not trigger
         // a second retry loop that competes with its queue/selection generation.

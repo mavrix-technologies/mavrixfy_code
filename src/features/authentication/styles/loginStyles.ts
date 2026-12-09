@@ -1,7 +1,7 @@
-import Colors from "@/constants/colors";
+import { createThemedStyles } from "@/contexts/AppearanceContext";
 import { StyleSheet } from "react-native";
 
-export const styles = StyleSheet.create({
+export const useStyles = createThemedStyles(Colors => StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.background,
@@ -45,7 +45,7 @@ export const styles = StyleSheet.create({
     borderRadius: 7,
   },
   brandTitle: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 22,
     letterSpacing: 0.3,
     fontFamily: "Inter_700Bold",
@@ -57,7 +57,7 @@ export const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   titleText: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 26,
     lineHeight: 32,
     letterSpacing: -0.5,
@@ -66,7 +66,7 @@ export const styles = StyleSheet.create({
     marginBottom: 6,
   },
   subtitleText: {
-    color: "rgba(255, 255, 255, 0.65)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.65)" : Colors.subtext,
     fontSize: 13.5,
     fontFamily: "Inter_400Regular",
     textAlign: "center",
@@ -83,9 +83,9 @@ export const styles = StyleSheet.create({
     flex: 1,
     height: 52,
     borderRadius: 26,
-    backgroundColor: "rgba(255, 255, 255, 0.08)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.08)" : Colors.surfaceLight,
     borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.12)",
+    borderColor: Colors.darkMode ? "rgba(255, 255, 255, 0.12)" : Colors.cardBorder,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
@@ -93,10 +93,10 @@ export const styles = StyleSheet.create({
   },
   socialPillPressed: {
     opacity: 0.72,
-    backgroundColor: "rgba(38, 225, 154, 0.14)",
+    backgroundColor: Colors.darkMode ? "rgba(38, 225, 154, 0.14)" : Colors.primarySoft,
   },
   socialPillText: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 14,
     fontFamily: "Inter_600SemiBold",
   },
@@ -108,10 +108,10 @@ export const styles = StyleSheet.create({
   dividerLine: {
     flex: 1,
     height: StyleSheet.hairlineWidth,
-    backgroundColor: "rgba(255, 255, 255, 0.12)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.12)" : Colors.surfaceLight,
   },
   dividerText: {
-    color: "rgba(255, 255, 255, 0.45)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.45)" : Colors.subtext,
     fontSize: 13,
     fontFamily: "Inter_500Medium",
     marginHorizontal: 14,
@@ -127,9 +127,9 @@ export const styles = StyleSheet.create({
   fieldShell: {
     height: 54,
     borderRadius: 27,
-    backgroundColor: "rgba(255, 255, 255, 0.07)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.07)" : Colors.surfaceLight,
     borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.09)",
+    borderColor: Colors.darkMode ? "rgba(255, 255, 255, 0.09)" : Colors.controlBorder,
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 20,
@@ -137,12 +137,12 @@ export const styles = StyleSheet.create({
   fieldShellFocused: {
     borderColor: Colors.primary,
     borderWidth: 1.5,
-    backgroundColor: "rgba(38, 225, 154, 0.08)",
+    backgroundColor: Colors.darkMode ? "rgba(38, 225, 154, 0.08)" : Colors.primarySoft,
   },
   fieldInput: {
     flex: 1,
     height: "100%",
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 15,
     fontFamily: "Inter_400Regular",
     paddingVertical: 0,
@@ -165,18 +165,24 @@ export const styles = StyleSheet.create({
   submitBtnWrap: {
     height: 54,
     borderRadius: 27,
-    overflow: "hidden",
     marginTop: 12,
     marginBottom: 14,
-    boxShadow: "0px 6px 16px rgba(38, 225, 154, 0.45)",
+    backgroundColor: Colors.darkMode ? "transparent" : Colors.primaryFill,
+    ...(Colors.darkMode && {
+      overflow: "hidden",
+      boxShadow: "0px 6px 16px rgba(38, 225, 154, 0.45)",
+    }),
+    alignItems: "center",
+    justifyContent: "center",
   },
   submitBtnGradient: {
+    width: "100%",
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
   },
   submitBtnText: {
-    color: "#03140C",
+    color: Colors.darkMode ? "#03140C" : Colors.onPrimaryFill,
     fontSize: 16,
     fontFamily: "Inter_700Bold",
     letterSpacing: -0.2,
@@ -195,7 +201,7 @@ export const styles = StyleSheet.create({
     marginBottom: 8,
   },
   switchPromptText: {
-    color: "rgba(255, 255, 255, 0.55)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.55)" : Colors.subtext,
     fontSize: 14,
     fontFamily: "Inter_400Regular",
   },
@@ -212,7 +218,7 @@ export const styles = StyleSheet.create({
     marginBottom: 6,
   },
   guestBtnText: {
-    color: "rgba(38, 225, 154, 0.70)",
+    color: Colors.darkMode ? "rgba(38, 225, 154, 0.70)" : Colors.primary,
     fontSize: 12.5,
     fontFamily: "Inter_500Medium",
   },
@@ -225,12 +231,12 @@ export const styles = StyleSheet.create({
     paddingBottom: 8,
   },
   legalLink: {
-    color: "rgba(255, 255, 255, 0.40)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.40)" : Colors.subtext,
     fontSize: 12,
     fontFamily: "Inter_400Regular",
   },
   legalDivider: {
-    color: "rgba(255, 255, 255, 0.24)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.24)" : Colors.subtext,
     fontSize: 12,
   },
-});
+}));

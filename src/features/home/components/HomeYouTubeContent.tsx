@@ -1,3 +1,4 @@
+import { createThemedStyles } from "@/contexts/AppearanceContext";
 import { memo, useCallback, useMemo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { usePlayerRowActions } from "@/contexts/PlayerContext";
@@ -40,6 +41,7 @@ export const HomeYouTubeContent = memo(function HomeYouTubeContent({ section, up
 export const HomeYouTubeStatus = memo(function HomeYouTubeStatus({ hasFeed, loading, failed, online, onRetry, emptyMessage }: {
   hasFeed: boolean; loading: boolean; failed: boolean; online: boolean; onRetry: () => void; emptyMessage?: string;
 }) {
+  const styles = useStyles();
   if (hasFeed && !failed) return emptyMessage ? <View style={styles.notice}><Text style={styles.message}>{emptyMessage}</Text></View> : null;
   if (!hasFeed && loading) return <HomeSectionSkeleton />;
   if (!failed && online) return null;
@@ -48,8 +50,8 @@ export const HomeYouTubeStatus = memo(function HomeYouTubeStatus({ hasFeed, load
     {online && <Pressable accessibilityRole="button" onPress={onRetry} disabled={loading} hitSlop={10}><Text style={styles.retry}>{loading ? "Loading…" : "Retry"}</Text></Pressable>}
   </View>;
 });
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   notice: { paddingHorizontal: 16, paddingVertical: 14, gap: 8 },
-  message: { color: "rgba(255,255,255,0.6)", fontFamily: "Inter_400Regular", fontSize: 13 },
-  retry: { color: "#FFFFFF", fontFamily: "Inter_600SemiBold", fontSize: 14 },
-});
+  message: { color: Colors.darkMode ? "rgba(255,255,255,0.6)" : Colors.subtext, fontFamily: "Inter_400Regular", fontSize: 13 },
+  retry: { color: Colors.text, fontFamily: "Inter_600SemiBold", fontSize: 14 },
+}));

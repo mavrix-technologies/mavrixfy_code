@@ -1,18 +1,22 @@
-import { useCallback, useMemo, useState } from "react";
-import { FlatList, Platform, Pressable, StyleSheet, Text, TextInput, View, type ListRenderItemInfo } from "react-native";
-import { useFocusEffect } from "expo-router";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import AppTopHeader, { APP_TOP_HEADER_HEIGHT, AppTopHeaderIconButton } from "@/components/AppTopHeader";
+import LiquidGlassChip from "@/components/LiquidGlassChip";
+import { NativeStackHeader } from "@/components/NativeStackHeader";
+import { SearchHeaderField } from "@/components/SearchHeaderField";
 import SongRow from "@/components/SongRow";
-import { safeGoBack } from "@/utils/navigation";
-import { getRecentlyPlayed, type RecentlyPlayedItem } from "@/lib/storage";
-import { getAccountScope, isCurrentAccount } from "@/lib/accountScope";
 import { useAuth } from "@/contexts/AuthContext";
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
+import { getAccountScope, isCurrentAccount } from "@/lib/accountScope";
+import { getRecentlyPlayed, type RecentlyPlayedItem } from "@/lib/storage";
+import { useFocusEffect } from "expo-router";
+import { useCallback, useMemo, useState } from "react";
+import { FlatList, StyleSheet, Text, View, type ListRenderItemInfo } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { filterListeningHistory, historySong } from "./listeningHistory";
 
 const historyKeyExtractor = (item: RecentlyPlayedItem) => item.id;
 
 export function ListeningHistoryScreen() {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const scope = getAccountScope();
@@ -34,7 +38,6 @@ export function ListeningHistoryScreen() {
   const items = useMemo(() => data?.owner === scope.accountId && data?.owner === expectedOwner && data.generation === scope.generation ? data.items : [], [data, scope.accountId, scope.generation, expectedOwner]);
   const filtered = useMemo(() => filterListeningHistory(items, query, days), [items, query, days]);
   const queue = useMemo(() => filtered.map(historySong), [filtered]);
-  const top = Platform.OS === "web" ? 20 : insets.top;
   const bottomPadding = Math.max(150, insets.bottom + 126);
   const contentContainerStyle = useMemo(() => ({ paddingBottom: bottomPadding }), [bottomPadding]);
   const renderHistoryItem = useCallback(
@@ -49,14 +52,25 @@ export function ListeningHistoryScreen() {
     [queue]
   );
   return <View style={styles.screen}>
-    <AppTopHeader topInset={top} title="Listening history" elevated left={<AppTopHeaderIconButton onPress={safeGoBack} accessibilityLabel="Back" />} />
-    <View style={[styles.controls, { marginTop: top + APP_TOP_HEADER_HEIGHT }]}>
+    <NativeStackHeader title="Listening history" />
+    <View style={styles.controls}>
       <Text style={styles.note}>Recent saved songs · latest play per song</Text>
-      <TextInput value={query} onChangeText={setQuery} placeholder="Song, artist, or date (YYYY-MM-DD)" placeholderTextColor="#81909F"
-        accessibilityLabel="Search listening history" style={styles.search} autoCorrect={false} clearButtonMode="while-editing" />
-      <View style={styles.filters}>{[[0, "All saved"], [7, "7 days"], [30, "30 days"]].map(([value, label]) =>
-        <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: days === value }}
-          onPress={() => setDays(Number(value))} style={[styles.filter, days === value && styles.selected]}><Text style={styles.text}>{label}</Text></Pressable>)}</View>
+      <SearchHeaderField
+        value={query}
+        onChangeText={setQuery}
+        onClear={() => setQuery("")}
+        placeholder="Song, artist, or date (YYYY-MM-DD)"
+        accessibilityLabel="Search listening history"
+        theme={Colors.darkMode ? "dark" : "light"}
+      />
+      <View style={styles.filters}>{[[0, "All saved"], [7, "7 days"], [30, "30 days"]].map(([value, label]) => (
+        <LiquidGlassChip
+          key={value}
+          label={String(label)}
+          active={days === value}
+          onPress={() => setDays(Number(value))}
+        />
+      ))}</View>
     </View>
     <FlatList data={filtered} keyExtractor={historyKeyExtractor} keyboardShouldPersistTaps="handled"
       contentContainerStyle={contentContainerStyle}
@@ -64,9 +78,8 @@ export function ListeningHistoryScreen() {
       ListEmptyComponent={<Text style={styles.empty}>{error ? "History could not be loaded. Reopen this screen to retry." : !data ? "Loading history…" : query || days ? "No songs match these filters." : "Your recently played songs will appear here."}</Text>} />
   </View>;
 }
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#0B0F14" }, controls: { padding: 16, gap: 12 },
-  note: { color: "#9FAAB6", fontSize: 12 }, search: { backgroundColor: "#18212B", color: "#FFF", padding: 12, borderRadius: 12 },
-  filters: { flexDirection: "row", gap: 10 }, filter: { paddingHorizontal: 14, paddingVertical: 9, borderRadius: 18, backgroundColor: "#18212B" },
-  selected: { backgroundColor: "#354C46" }, text: { color: "#FFF", fontSize: 13 }, empty: { padding: 24, color: "#9FAAB6", textAlign: "center" },
-});
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: Colors.background }, controls: { padding: 16, gap: 12 },
+  note: { color: Colors.darkMode ? "#9FAAB6" : Colors.subtext, fontSize: 12 },
+  filters: { flexDirection: "row", gap: 10 }, empty: { padding: 24, color: Colors.darkMode ? "#9FAAB6" : Colors.subtext, textAlign: "center" },
+}));

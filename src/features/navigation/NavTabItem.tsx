@@ -1,24 +1,21 @@
 import { IS_WEB } from "@/constants/platform";
 import { triggerImpact } from "@/lib/haptics";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import * as Haptics from "expo-haptics";
 import React from "react";
-import { Pressable,Text,View } from "react-native";
-import { styles } from "./layoutStyles";
+import { Pressable, Text, View } from "react-native";
+import { useStyles } from "./layoutStyles";
 
 import {
-type NavItem,
-type VisibleRoute,
-NAV_ITEMS,
+  type NavItem,
+  type VisibleRoute,
+  NAV_ITEMS,
 } from "./navTabConstants";
+export type { NavItem, VisibleRoute };
 
-import {
-NavHomeIcon,
-NavImportIcon,
-NavLibraryIcon,
-NavLikedIcon,
-NavSearchIcon,
-} from "@/components/OfficialNavIcons";
-export type { NavItem,VisibleRoute };
+const ROUTE_ICON_MAP = new Map<VisibleRoute, NavItem>(
+  NAV_ITEMS.map((entry) => [entry.route, entry])
+);
 
 export function TabIcon({
   route,
@@ -31,20 +28,15 @@ export function TabIcon({
   size: number;
   color: string;
 }) {
-  switch (route) {
-    case "index":
-      return <NavHomeIcon size={size} color={color} isFocused={isFocused} />;
-    case "search":
-      return <NavSearchIcon size={size} color={color} isFocused={isFocused} />;
-    case "library":
-      return <NavLibraryIcon size={size} color={color} isFocused={isFocused} />;
-    case "liked-songs":
-      return <NavLikedIcon size={size} color={color} isFocused={isFocused} />;
-    case "import-songs":
-      return <NavImportIcon size={size} color={color} isFocused={isFocused} />;
-    default:
-      return null;
-  }
+  const item = ROUTE_ICON_MAP.get(route);
+  if (!item) return null;
+  return (
+    <Ionicons
+      name={isFocused ? item.iconActive : item.icon}
+      size={size}
+      color={color}
+    />
+  );
 }
 
 export type NavTabItemProps = {
@@ -74,6 +66,7 @@ export function NavTabItem({
   activeNavColor,
   navInactiveColor,
 }: NavTabItemProps) {
+  const styles = useStyles();
   const handlePress = React.useCallback(() => {
     if (!IS_WEB) {
       void triggerImpact(Haptics.ImpactFeedbackStyle.Light);

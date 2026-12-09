@@ -1,6 +1,6 @@
 import DownloadButton from "@/components/DownloadButton";
 import EqualizerBars from "@/components/EqualizerBars";
-import Colors from "@/constants/colors";
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import { usePlayerRowActions } from "@/contexts/PlayerContext";
 import { triggerImpact } from "@/lib/haptics";
 import { logger } from "@/lib/logger";
@@ -68,6 +68,8 @@ const SongRow = memo(function SongRow({
   subtitle,
   accessibilityHint,
 }: Props) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const { playSong } = usePlayerRowActions();
   const { isActive, isPlaying } = usePlaybackRowState(song?.id);
 
@@ -86,7 +88,7 @@ const SongRow = memo(function SongRow({
   }, [isActive, activeAnim]);
 
   const titleAnimStyle = useAnimatedStyle(() => ({
-    color: interpolateColor(activeAnim.value, [0, 1], ["#FFFFFF", Colors.primary]),
+    color: interpolateColor(activeAnim.value, [0, 1], [Colors.text, Colors.primary]),
   }));
 
   const openSongOptions = useCallback(() => {
@@ -215,7 +217,7 @@ const SongRow = memo(function SongRow({
         <Pressable
           hitSlop={8}
           android_ripple={{
-            color: "rgba(255, 255, 255, 0.12)",
+            color: Colors.subtext,
             borderless: true,
             radius: 22,
           }}
@@ -252,7 +254,7 @@ const SongRow = memo(function SongRow({
       <Pressable
         hitSlop={8}
         android_ripple={{
-          color: "rgba(255, 255, 255, 0.12)",
+          color: Colors.subtext,
           borderless: true,
           radius: 22,
         }}
@@ -310,7 +312,7 @@ const SongRow = memo(function SongRow({
 
 export default SongRow;
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   container: {
     flexDirection: "row",
     alignItems: "center",
@@ -355,7 +357,7 @@ const styles = StyleSheet.create({
   title: {
     flex: 1,
     minWidth: 0,
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 15,
     fontFamily: "Inter_500Medium",
   },
@@ -397,6 +399,6 @@ const styles = StyleSheet.create({
     position: "absolute",
     bottom: 0,
     height: StyleSheet.hairlineWidth,
-    backgroundColor: "rgba(255, 255, 255, 0.10)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.10)" : Colors.surfaceLight,
   },
-});
+}));

@@ -2,7 +2,7 @@
  * OfflineScreen — Modern, sleek offline screen with clean typography and Downloads action.
  */
 
-import Colors from "@/constants/colors";
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import { useNetwork } from "@/contexts/NetworkContext";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { router } from "expo-router";
@@ -20,6 +20,8 @@ export default function OfflineScreen({
   message = "Connect to the internet to stream music and discover new releases.",
   hideDownloadsButton = false,
 }: Props) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const { recheck, isChecking } = useNetwork();
   const insets = useSafeAreaInsets();
 
@@ -61,9 +63,9 @@ export default function OfflineScreen({
             disabled={isChecking}
           >
             {isChecking ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
+              <ActivityIndicator size="small" color={Colors.text} />
             ) : (
-              <Ionicons name="refresh-outline" size={18} color="#FFFFFF" />
+              <Ionicons name="refresh-outline" size={18} color={Colors.text} />
             )}
             <Text style={[styles.secondaryBtnText, isChecking && styles.textChecking]}>
               {isChecking ? "Checking Connection…" : "Try Again"}
@@ -75,7 +77,7 @@ export default function OfflineScreen({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.background,
@@ -87,10 +89,10 @@ const styles = StyleSheet.create({
     width: "100%",
     maxWidth: 380,
     alignItems: "center",
-    backgroundColor: "rgba(255, 255, 255, 0.04)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.04)" : Colors.surfaceLight,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.08)",
+    borderColor: Colors.cardBorder,
     paddingHorizontal: 24,
     paddingVertical: 36,
   },
@@ -98,14 +100,14 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
   title: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 22,
     fontFamily: "Inter_700Bold",
     textAlign: "center",
     marginBottom: 8,
   },
   message: {
-    color: "rgba(255, 255, 255, 0.65)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.65)" : Colors.subtext,
     fontSize: 14,
     fontFamily: "Inter_400Regular",
     textAlign: "center",
@@ -137,17 +139,17 @@ const styles = StyleSheet.create({
     gap: 8,
     borderRadius: 14,
     paddingVertical: 13,
-    backgroundColor: "rgba(255, 255, 255, 0.06)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.06)" : Colors.surfaceLight,
     borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.12)",
+    borderColor: Colors.darkMode ? "rgba(255, 255, 255, 0.12)" : Colors.cardBorder,
   },
   secondaryBtnText: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 14,
     fontFamily: "Inter_600SemiBold",
   },
   textChecking: {
-    color: "#26E19A",
+    color: Colors.primary,
   },
   btnDisabled: {
     opacity: 0.7,
@@ -156,4 +158,4 @@ const styles = StyleSheet.create({
     opacity: 0.85,
     transform: [{ scale: 0.985 }],
   },
-});
+}));

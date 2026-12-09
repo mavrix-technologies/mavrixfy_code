@@ -12,6 +12,8 @@ AppTopHeaderIconButton,
 useAppTopHeaderScrollElevation,
 } from "@/components/AppTopHeader";
 import { CollectionHero } from "@/components/CollectionHero";
+import { LiquidGlassView } from "@/components/LiquidGlassView";
+import { SearchHeaderField } from "@/components/SearchHeaderField";
 import SongRow from "@/components/SongRow";
 import { downloadAudioLabel } from "@/services/audio/audioDiagnostics";
 import { useDownloads } from "@/contexts/DownloadContext";
@@ -24,7 +26,7 @@ import { usePlaybackNowPlaying,usePlaybackPlayState } from "@/services/audio/Pla
 import { DownloadItem } from "@/types/downloads";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import * as Haptics from "expo-haptics";
-import Colors from "@/constants/colors";
+import { useAppColors } from "@/contexts/AppearanceContext";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
 import { useCallback,useEffect,useMemo,useState } from "react";
@@ -35,14 +37,13 @@ Platform,
 Pressable,
 StyleSheet,
 Text,
-TextInput,
 View,
 type NativeScrollEvent,
 type NativeSyntheticEvent,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { DOWNLOADS_UI as UI,styles } from "../styles/downloadedSongsStyles";
+import { useUI,useStyles } from "../styles/downloadedSongsStyles";
 
 
 function downloadItemToSong(item: DownloadItem): Song {
@@ -66,6 +67,9 @@ const songKeyExtractor = (item: Song) => item.id;
 
 // react-doctor-disable-next-line react-doctor/no-giant-component -- screen layout component for downloaded songs offline library
 export function DownloadedSongsScreen() {
+  const Colors = useAppColors();
+  const styles = useStyles();
+  const UI = useUI();
   const insets = useSafeAreaInsets();
   const topInset = Platform.OS === "web" ? 67 : insets.top;
   const bottomPad = Platform.OS === "web" ? 132 : Math.max(150, insets.bottom + 126);
@@ -230,27 +234,16 @@ export function DownloadedSongsScreen() {
 
         {/* Search Header */}
         <View style={[styles.searchModeHeader, { paddingTop: topInset + 10 }]}>
-          <View style={styles.searchModeInputWrapper}>
-            <Ionicons name="search" size={18} color={UI.subtext} />
-            <TextInput
-              style={styles.searchModeInput}
-              placeholder="Search downloaded songs..."
-              placeholderTextColor={UI.subtext}
+          <View style={styles.searchModeFieldWrap}>
+            <SearchHeaderField
               value={searchQuery}
               onChangeText={setSearchQuery}
+              onClear={() => setSearchQuery("")}
+              placeholder="Search downloaded songs..."
+              accessibilityLabel="Search downloaded songs"
               autoFocus
-              selectionColor={UI.primaryA}
-              returnKeyType="search"
+              theme={Colors.darkMode ? "dark" : "light"}
             />
-            {searchQuery.length > 0 && (
-              <Pressable
-                onPress={() => setSearchQuery("")}
-                hitSlop={8}
-                style={{ padding: 4 }}
-              >
-                <Ionicons name="close-circle" size={18} color={UI.subtext} />
-              </Pressable>
-            )}
           </View>
           <Pressable
             onPress={() => {
@@ -305,7 +298,8 @@ export function DownloadedSongsScreen() {
         left={
           <AppTopHeaderIconButton
             iconName="chevron-back"
-            iconSize={24}
+            iconSize={22}
+            variant="glass"
             accessibilityLabel="Back"
             onPress={() => {
               router.back();
@@ -326,7 +320,7 @@ export function DownloadedSongsScreen() {
                 <Ionicons
                   name={isPlayingFromDownloaded && isPlaying ? "pause" : "play"}
                   size={15}
-                  color="#06241A"
+                  color={Colors.onPrimaryFill}
                   style={!isPlayingFromDownloaded || !isPlaying ? { marginLeft: 1 } : undefined}
                 />
               </Pressable>
@@ -334,8 +328,9 @@ export function DownloadedSongsScreen() {
           ) : completedSongs.length > 0 ? (
             <AppTopHeaderIconButton
               iconName="trash-outline"
-              iconSize={20}
-              iconColor="#F8FBF9"
+              iconSize={19}
+              variant="glass"
+              iconColor={Colors.darkMode ? "#F8FBF9" : Colors.text}
               accessibilityLabel="Delete all downloaded songs"
               onPress={handleConfirmDeleteAll}
               haptic={true}
@@ -363,15 +358,20 @@ export function DownloadedSongsScreen() {
                 }}
                 style={styles.searchContainer}
               >
-                <View style={styles.searchInputWrapper}>
-                  <Ionicons name="search" size={16} color={UI.subtext} />
+                <LiquidGlassView
+                  borderRadius={19}
+                  glassStyle="clear"
+                  intensity={35}
+                  style={styles.searchInputWrapper}
+                >
+                  <Ionicons name="search" size={17} color={UI.subtext} />
                   <Text style={styles.searchPlaceholderText}>Search downloaded songs...</Text>
-                </View>
+                </LiquidGlassView>
               </Pressable>
 
               <CollectionHero
                 iconName="arrow-down-circle"
-                iconColor="#26E19A"
+                iconColor={Colors.primary}
                 title="Downloaded Songs"
                 meta={headerMeta}
                 isPlaying={isPlayingFromDownloaded && isPlaying}
@@ -384,7 +384,7 @@ export function DownloadedSongsScreen() {
                       iconName="trash-outline"
                       size={44}
                       iconSize={20}
-                      iconColor="#F8FBF9"
+                      iconColor={Colors.darkMode ? "#F8FBF9" : Colors.text}
                       accessibilityLabel="Delete all downloaded songs"
                       onPress={handleConfirmDeleteAll}
                     />

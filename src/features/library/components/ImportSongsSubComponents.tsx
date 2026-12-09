@@ -1,4 +1,5 @@
-import Colors from "@/constants/colors";
+import { LiquidGlassView } from "@/components/LiquidGlassView";
+import { useAppAppearance, useAppColors } from "@/contexts/AppearanceContext";
 import { FirestorePlaylist } from "@/lib/firestore";
 import { UserPlaylist } from "@/lib/storage";
 import type { ParsedSong } from "@/types/import";
@@ -17,7 +18,7 @@ TextInput,
 View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { styles } from "../styles/importSongsStyles";
+import { useStyles } from "../styles/importSongsStyles";
 
 export type ImportDestination = "liked" | "new-playlist" | "existing-playlist";
 export type ImportDestinationPlaylist = UserPlaylist | FirestorePlaylist;
@@ -31,6 +32,8 @@ export function ImportedSongRow({
   index: number;
   onRemove: (index: number) => void;
 }) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const handleRemove = useCallback(() => onRemove(index), [index, onRemove]);
 
   return (
@@ -82,6 +85,8 @@ export function ImportPlaylistChoiceRow({
   selectedPlaylistId: string | null;
   onSelect: (id: string) => void;
 }) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const selected = selectedPlaylistId === playlist.id;
   const handlePress = useCallback(() => onSelect(playlist.id), [onSelect, playlist.id]);
   const songCount = ("songs" in playlist ? playlist.songs?.length : 0) || 0;
@@ -131,6 +136,9 @@ export function ImportDestinationModal({
   onClose: () => void;
   onConfirm: () => void;
 }) {
+  const Colors = useAppColors();
+  const { scheme } = useAppAppearance();
+  const styles = useStyles();
   const renderPlaylistChoice = useCallback(
     ({ item }: { item: ImportDestinationPlaylist }) => (
       <ImportPlaylistChoiceRow
@@ -223,15 +231,18 @@ export function ImportDestinationModal({
             </Pressable>
 
             {importDestination === "new-playlist" && (
-              <TextInput
-                style={styles.playlistNameInput}
-                placeholder="Playlist name"
-                placeholderTextColor={Colors.subtext}
-                value={newPlaylistName}
-                onChangeText={setNewPlaylistName}
-                autoFocus
-                selectionColor={Colors.primary}
-              />
+              <LiquidGlassView borderRadius={12} glassStyle="clear" intensity={30} style={styles.playlistNameInputWrap}>
+                <TextInput
+                  style={styles.playlistNameInput}
+                  placeholder="Playlist name"
+                  placeholderTextColor={Colors.subtext}
+                  value={newPlaylistName}
+                  onChangeText={setNewPlaylistName}
+                  autoFocus
+                  keyboardAppearance={scheme}
+                  selectionColor={Colors.primary}
+                />
+              </LiquidGlassView>
             )}
 
             {/* Option 3: Add to Existing Playlist */}
@@ -280,12 +291,14 @@ export function ImportDestinationModal({
 
             <View style={styles.modalButtons}>
               <Pressable
-                style={styles.modalButtonCancel}
+                style={styles.modalButtonCancelPressable}
                 onPress={onClose}
                 accessibilityRole="button"
                 accessibilityLabel="Cancel"
               >
-                <Text style={styles.modalButtonCancelText}>Cancel</Text>
+                <LiquidGlassView borderRadius={24} glassStyle="clear" intensity={35} style={styles.modalButtonCancel}>
+                  <Text style={styles.modalButtonCancelText}>Cancel</Text>
+                </LiquidGlassView>
               </Pressable>
 
               <Pressable

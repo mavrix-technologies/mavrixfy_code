@@ -26,12 +26,20 @@ export function usePlayerLayoutMetrics(
   const shuffleRepeatIconSize = isVeryShortScreen ? 24 : isShortScreen ? 26 : 28;
   const playButtonSize = isVeryShortScreen ? 60 : isShortScreen ? 64 : 68;
   const playIconSize = isVeryShortScreen ? 28 : isShortScreen ? 31 : 34;
-  const controlsRowGap = Math.max(0, Math.min(isVeryShortScreen ? 8 : isShortScreen ? 10 : 12,
+  const controlsRowGap = Math.max(0, Math.min(isVeryShortScreen ? 4 : isShortScreen ? 6 : 8,
     (screenWidth - (isShortScreen ? 32 : 40) - controlButtonSize * 2 - prevNextButtonSize * 2 - playButtonSize) / 4));
   const songDetailActionSize = 48;
   const songDetailIconSize = isVeryShortScreen ? 21 : 23;
   const bottomContentPadding =
-    IS_WEB ? 16 : Math.max(insets.bottom, 0) + 24;
+    IS_WEB ? 16 : Math.max(isVeryShortScreen ? 36 : 40, Math.max(insets.bottom, 0) + 12);
+  const footerRowHeight = IS_WEB ? 14 : isShortScreen ? 38 : 44;
+  const controlsRowHeight = playButtonSize + (isShortScreen ? -4 : -2);
+  const progressLineY = Math.max(
+    320,
+    Math.round(
+      screenHeight - bottomContentPadding - 2 - footerRowHeight - controlsRowHeight - 24
+    )
+  );
 
   const cardGap = 16;
   const cardWidth = getPlayerArtworkSize(screenWidth, screenHeight);
@@ -92,6 +100,7 @@ export function usePlayerLayoutMetrics(
     songDetailActionSize,
     songDetailIconSize,
     bottomContentPadding,
+    progressLineY,
     trackSwipeAreaHeight,
     trackSwipeCardWidth,
     trackSwipeCardGap,

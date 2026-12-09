@@ -1,4 +1,4 @@
-import Colors from "@/constants/colors";
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import { AppVersionInfo,checkAppVersion } from "@/services/notificationService";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Image } from "expo-image";
@@ -31,6 +31,8 @@ function dismiss() {
 }
 
 export default function ForceUpdateScreen() {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const { width } = useWindowDimensions();
   const [versionInfo, setVersionInfo] = useState<AppVersionInfo | null>(null);
   const [loading, setLoading] = useState(true);
@@ -78,13 +80,13 @@ export default function ForceUpdateScreen() {
         <Text style={styles.noteText}>{item}</Text>
       </View>
     ),
-    []
+    [Colors, styles]
   );
 
   if (loading || !versionInfo) {
     return (
-      <LinearGradient colors={["#115B50", "#123D46", "#10141A"]} locations={[0, 0.48, 0.94]} style={styles.gradient}>
-        <StatusBar style="light" />
+      <LinearGradient colors={[Colors.primarySoft, Colors.surface, Colors.background]} locations={[0, 0.48, 0.94]} style={styles.gradient}>
+        <StatusBar style="auto" />
         <SafeAreaView style={styles.safeArea}>
           <View style={styles.loadingGate}>
             <ActivityIndicator color={Colors.primary} />
@@ -95,8 +97,8 @@ export default function ForceUpdateScreen() {
   }
 
   return (
-    <LinearGradient colors={["#115B50", "#123D46", "#10141A"]} locations={[0, 0.48, 0.94]} style={styles.gradient}>
-      <StatusBar style="light" />
+    <LinearGradient colors={[Colors.primarySoft, Colors.surface, Colors.background]} locations={[0, 0.48, 0.94]} style={styles.gradient}>
+      <StatusBar style="auto" />
       <SafeAreaView style={styles.safeArea}>
         <View style={styles.page}>
           <FlatList
@@ -172,7 +174,7 @@ export default function ForceUpdateScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   gradient: { flex: 1 },
   safeArea: { flex: 1 },
   loadingGate: { flex: 1, alignItems: "center", justifyContent: "center" },
@@ -181,22 +183,22 @@ const styles = StyleSheet.create({
   scrollContent: { paddingTop: 28, paddingBottom: 24 },
   brandRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   brandIcon: { width: 35, height: 35, borderRadius: 9 },
-  brandName: { color: "#D8E0E5", fontFamily: "Inter_700Bold", fontSize: 17, letterSpacing: -0.3 },
+  brandName: { color: Colors.darkMode ? "#D8E0E5" : Colors.text, fontFamily: "Inter_700Bold", fontSize: 17, letterSpacing: -0.3 },
   hero: { marginTop: 28, minHeight: 220, overflow: "visible" },
   versionWatermark: { position: "absolute", top: -52, right: -8, color: "rgba(116, 203, 187, 0.13)", fontFamily: "Inter_800ExtraBold", fontSize: 100, lineHeight: 118, letterSpacing: -6.5, textAlign: "right" },
-  heading: { color: "#FFFFFF", fontFamily: "Inter_800ExtraBold", fontSize: 48, lineHeight: 56, letterSpacing: -2.4 },
+  heading: { color: Colors.text, fontFamily: "Inter_800ExtraBold", fontSize: 48, lineHeight: 56, letterSpacing: -2.4 },
   headingAccent: { color: Colors.primary, fontFamily: "Inter_800ExtraBold", fontSize: 48, lineHeight: 55, letterSpacing: -2.6 },
-  description: { color: "#C8D1D5", fontFamily: "Inter_400Regular", fontSize: 15, lineHeight: 22, marginTop: 16, letterSpacing: -0.15 },
+  description: { color: Colors.darkMode ? "#C8D1D5" : Colors.subtext, fontFamily: "Inter_400Regular", fontSize: 15, lineHeight: 22, marginTop: 16, letterSpacing: -0.15 },
   loader: { alignSelf: "flex-start", marginTop: 21 },
   notesSection: { marginTop: 32 },
   notesLabel: { color: Colors.primary, fontFamily: "Inter_800ExtraBold", fontSize: 13, letterSpacing: 0.3, marginBottom: 14 },
   noteRow: { flexDirection: "row", alignItems: "flex-start", gap: 11, marginBottom: 10 },
   noteIcon: { marginTop: 2 },
-  noteText: { flex: 1, color: "#D5DDE1", fontFamily: "Inter_400Regular", fontSize: 14, lineHeight: 20, letterSpacing: -0.12 },
+  noteText: { flex: 1, color: Colors.darkMode ? "#D5DDE1" : Colors.subtext, fontFamily: "Inter_400Regular", fontSize: 14, lineHeight: 20, letterSpacing: -0.12 },
   actions: { width: "100%", gap: 4, paddingTop: 12, paddingBottom: 4 },
-  updateButton: { width: "100%", minHeight: 60, borderRadius: 30, alignItems: "center", justifyContent: "center", backgroundColor: "#FFFFFF", boxShadow: "0 2px 4px rgba(0, 0, 0, 0.2)" },
-  updateButtonText: { color: "#101116", fontFamily: "Inter_800ExtraBold", fontSize: 18, letterSpacing: -0.25 },
+  updateButton: { width: "100%", minHeight: 60, borderRadius: 30, alignItems: "center", justifyContent: "center", backgroundColor: Colors.darkMode ? "#FFFFFF" : Colors.primaryFill, boxShadow: "0 2px 4px rgba(0, 0, 0, 0.2)" },
+  updateButtonText: { color: Colors.darkMode ? "#101116" : Colors.onPrimaryFill, fontFamily: "Inter_800ExtraBold", fontSize: 18, letterSpacing: -0.25 },
   notNowButton: { width: "100%", minHeight: 44, alignItems: "center", justifyContent: "center" },
-  notNowText: { color: "#A5AAB1", fontFamily: "Inter_700Bold", fontSize: 15 },
+  notNowText: { color: Colors.darkMode ? "#A5AAB1" : Colors.subtext, fontFamily: "Inter_700Bold", fontSize: 15 },
   pressed: { opacity: 0.76 },
-});
+}));

@@ -1,5 +1,6 @@
 import { PingPongScroll } from "@/components/PingPongScroll";
-import Colors from "@/constants/colors";
+import { useAppColors } from "@/contexts/AppearanceContext";
+import { resolveLightAmbientPalette } from "@/lib/colorMath";
 import { useOptionalPlayerActions } from "@/contexts/PlayerContext";
 import { mapFilter } from "@/lib/arrayUtils";
 import {
@@ -18,7 +19,7 @@ import { Platform,View } from "react-native";
 import { Gesture, GestureDetector, Pressable } from "react-native-gesture-handler";
 import { scheduleOnRN } from "react-native-worklets";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { styles } from "./layoutStyles";
+import { useStyles } from "./layoutStyles";
 import { noopPlayerAction } from "./layoutUtils";
 import {
 IOSMiniPlayerMixBadge,
@@ -38,6 +39,7 @@ function getNativeTabsModule(): NativeTabsModule {
 }
 
 export function NativeTabLayout() {
+  const Colors = useAppColors();
   const { NativeTabs } = getNativeTabsModule() as any;
   const Trigger = NativeTabs.Trigger;
   const Icon = Trigger.Icon;
@@ -49,10 +51,10 @@ export function NativeTabLayout() {
       disableTransparentOnScrollEdge
       minimizeBehavior="never"
       tintColor={Colors.primary}
-      iconColor={{ default: "rgba(235,235,245,0.6)", selected: Colors.primary }}
+      iconColor={{ default: Colors.subtext, selected: Colors.primary }}
       labelStyle={{
         default: {
-          color: "rgba(235,235,245,0.6)",
+          color: Colors.subtext,
           fontSize: 10,
           fontWeight: "500",
         },
@@ -101,9 +103,9 @@ export function NativeTabLayout() {
 
       <Trigger name="import-songs">
         <Icon
-          sf={{ default: "square.and.arrow.down", selected: "square.and.arrow.down.fill" }}
-          md={{ default: "file_upload", selected: "file_upload" }}
-          src={<VectorIcon family={Ionicons} name="download-outline" />}
+          sf={{ default: "icloud.and.arrow.up", selected: "icloud.and.arrow.up.fill" }}
+          md={{ default: "cloud_upload", selected: "cloud_upload" }}
+          src={<VectorIcon family={Ionicons} name="cloud-upload" />}
         />
         <Label>Import</Label>
       </Trigger>
@@ -122,6 +124,8 @@ export interface MiniPlayerOverlayProps {
 }
 
 export function NativeMiniPlayerOverlay({ inTabScreen = true }: MiniPlayerOverlayProps = {}) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const { push: overlayRouterPush } = useRouter();
   const { currentSong, queue, queueIndex } = usePlaybackNowPlaying();
@@ -193,23 +197,30 @@ export function NativeMiniPlayerOverlay({ inTabScreen = true }: MiniPlayerOverla
     }
   }, [activeSong?.id, iosArtworkPalette.accent, iosArtworkPalette.text, setAlbumColor, setTextColor]);
 
+  const lightIosPalette = useMemo(
+    () => resolveLightAmbientPalette(iosArtworkPalette, Colors.background, Colors.surface),
+    [Colors.background, Colors.surface, iosArtworkPalette]
+  );
   const shellBgColor = useMemo(
-    () => iosArtworkPalette.background || "#16181D",
-    [iosArtworkPalette.background]
+    () =>
+      Colors.darkMode
+        ? iosArtworkPalette.background || Colors.surface
+        : lightIosPalette.surfaceTint,
+    [Colors.darkMode, Colors.surface, iosArtworkPalette.background, lightIosPalette.surfaceTint]
   );
 
   if (!activeSong) {
     return null;
   }
 
-  const progressFillColor = "rgba(255,255,255,0.90)";
+  const progressFillColor = Colors.darkMode ? Colors.primary : lightIosPalette.accentColor;
   const isIOS = Platform.OS === "ios";
   const tabBarVisualHeight = inTabScreen ? (isIOS ? 49 : 56) : 0;
   const tabBarGap = inTabScreen ? 6 : 0;
   const bottomOffset = inTabScreen
     ? Math.max(insets.bottom + tabBarVisualHeight + tabBarGap, isIOS ? 80 : 70)
     : Math.max(insets.bottom + 12, 16);
-  const shellBorderColor = "rgba(255,255,255,0.08)";
+  const shellBorderColor = Colors.darkMode ? Colors.cardBorder : lightIosPalette.borderTint;
 
   return (
     <GestureDetector gesture={expandGesture}>
@@ -236,7 +247,7 @@ export function NativeMiniPlayerOverlay({ inTabScreen = true }: MiniPlayerOverla
                     styles.iosMiniPlayerCoverFallback,
                   ]}
                 >
-                  <Ionicons name="musical-notes" size={20} color="rgba(255,255,255,0.72)" />
+                  <Ionicons name="musical-notes" size={20} color={Colors.darkMode ? "rgba(255,255,255,0.72)" : Colors.subtext} />
                 </View>
               )}
             </View>
@@ -244,13 +255,13 @@ export function NativeMiniPlayerOverlay({ inTabScreen = true }: MiniPlayerOverla
             <View style={styles.iosMiniPlayerText}>
               <PingPongScroll
                 text={activeSong.title}
-                style={[styles.iosMiniPlayerTitle, { color: "#FFFFFF" }]}
+                style={[styles.iosMiniPlayerTitle, { color: Colors.text }]}
                 velocity={14}
                 showFade={false}
               />
               <PingPongScroll
                 text={activeSong.artist}
-                style={[styles.iosMiniPlayerArtist, { color: "rgba(255, 255, 255, 0.70)" }]}
+                style={[styles.iosMiniPlayerArtist, { color: Colors.subtext }]}
                 velocity={11}
                 showFade={false}
               />
@@ -279,7 +290,7 @@ export function NativeMiniPlayerOverlay({ inTabScreen = true }: MiniPlayerOverla
               <Ionicons
                 name={isPlaying ? "pause" : "play"}
                 size={22}
-                color="#060A0F"
+                color={Colors.darkMode ? "#060A0F" : Colors.onPrimaryFill}
                 style={!isPlaying ? { marginLeft: 2 } : undefined}
               />
             </Pressable>
@@ -289,7 +300,7 @@ export function NativeMiniPlayerOverlay({ inTabScreen = true }: MiniPlayerOverla
               radius={20}
               backgroundColor="transparent"
               borderColor="transparent"
-              iconColor="rgba(255,255,255,0.90)"
+              iconColor={Colors.darkMode ? "rgba(255,255,255,0.90)" : Colors.text}
               shellStyle={styles.iosMiniPlayerButton}
               onQueue={openMiniPlayerQueue}
               onNext={nextSong}

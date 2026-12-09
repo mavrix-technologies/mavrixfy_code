@@ -11,6 +11,7 @@ import DownloadCollectionButton from "@/components/DownloadCollectionButton";
 import { NavLikedIcon } from "@/components/OfficialNavIcons";
 import OfflineBanner from "@/components/OfflineBanner";
 import { SearchHeaderField } from "@/components/SearchHeaderField";
+import LiquidGlassChip from "@/components/LiquidGlassChip";
 import SongRow from "@/components/SongRow";
 import SongRowSkeleton from "@/components/SongRowSkeleton";
 import { IS_ANDROID, IS_WEB } from "@/constants/platform";
@@ -33,9 +34,9 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import Colors from "@/constants/colors";
+import { useAppColors } from "@/contexts/AppearanceContext";
 
-import { LIKED_SONGS_UI as UI, styles } from "../styles/likedSongsStyles";
+import { useUI, useStyles } from "../styles/likedSongsStyles";
 import { MainTabSwipeSurface } from "@/features/navigation/MainTabSwipeSurface";
 import { useOptionalNavSwipe } from "@/features/navigation/navSwipeContext";
 
@@ -72,6 +73,9 @@ const likedSongKeyExtractor = (item: Song) => item.id;
 
 // react-doctor-disable-next-line react-doctor/no-giant-component
 export function LikedSongsScreen() {
+  const Colors = useAppColors();
+  const styles = useStyles();
+  const UI = useUI();
   const insets = useSafeAreaInsets();
   const topInset = IS_WEB ? 67 : insets.top;
   const { isAuthenticated } = useAuth();
@@ -283,20 +287,14 @@ export function LikedSongsScreen() {
 
   const renderMoodChip = useCallback(
     ({ item: mood }: { item: string }) => (
-      <Pressable
-        onPress={() => setSelectedMood(mood)}
-        accessibilityRole="button"
+      <LiquidGlassChip
+        label={mood}
         accessibilityLabel={`Filter by ${mood}`}
-        accessibilityState={{ selected: false }}
-        style={({ pressed }) => [
-          styles.moodChip,
-          pressed && styles.moodChipPressed,
-        ]}
-      >
-        <Text style={styles.moodChipText}>{mood}</Text>
-      </Pressable>
+        onPress={() => setSelectedMood(mood)}
+        style={styles.moodChipWrap}
+      />
     ),
-    [setSelectedMood]
+    [styles.moodChipWrap]
   );
 
   const availableMoods = useMemo(
@@ -359,7 +357,7 @@ export function LikedSongsScreen() {
                   <Ionicons
                     name={isPlayingFromLikedSongs && isPlaying ? "pause" : "play"}
                     size={16}
-                    color="#06241A"
+                    color={Colors.onPrimaryFill}
                     style={!isPlayingFromLikedSongs || !isPlaying ? { marginLeft: 1 } : undefined}
                   />
                 </Pressable>
@@ -397,7 +395,7 @@ export function LikedSongsScreen() {
               </Pressable>
 
               <CollectionHero
-                customIcon={<NavLikedIcon size={46} color="#042115" isFocused />}
+                customIcon={<NavLikedIcon size={46} color={Colors.darkMode ? "#042115" : Colors.onPrimaryFill} isFocused />}
                 iconGradientColors={[UI.primaryA, UI.primaryB]}
                 showIconCard={true}
                 title="Liked Songs"
@@ -436,16 +434,14 @@ export function LikedSongsScreen() {
                     contentContainerStyle={styles.moodScrollContent}
                     ListHeaderComponent={
                       selectedMood ? (
-                        <Pressable
-                          onPress={() => setSelectedMood(null)}
-                          accessibilityRole="button"
+                        <LiquidGlassChip
+                          label={selectedMood}
+                          leadingIcon="close"
+                          active
                           accessibilityLabel={`${selectedMood} mood filter, selected`}
-                          accessibilityState={{ selected: true }}
-                          style={[styles.moodChip, styles.moodChipActive]}
-                        >
-                          <Ionicons name="close" size={14} color="#042115" style={{ marginRight: 4 }} />
-                          <Text style={[styles.moodChipText, styles.moodChipTextActive]}>{selectedMood}</Text>
-                        </Pressable>
+                          onPress={() => setSelectedMood(null)}
+                          style={styles.moodChipWrap}
+                        />
                       ) : undefined
                     }
                     renderItem={renderMoodChip}

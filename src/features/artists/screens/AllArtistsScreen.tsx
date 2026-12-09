@@ -1,4 +1,4 @@
-import Colors from "@/constants/colors";
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import { ArtistCard,getAllPopularArtists,searchArtists } from "@/data/providers/ArtistProvider";
 import { triggerImpact } from "@/lib/haptics";
 import { getBestImageUrl } from "@/lib/musicData";
@@ -31,6 +31,8 @@ export function AllArtistsScreen() {
 }
 
 function AllArtistsScreenView() {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const { push: routerPush } = useRouter();
   const { width } = useWindowDimensions();
@@ -249,14 +251,14 @@ function AllArtistsScreenView() {
     if (showLoader) return undefined;
     return (
       <View style={styles.center}>
-        <Ionicons name="person-outline" size={48} color="rgba(255,255,255,0.2)" />
+        <Ionicons name="person-outline" size={48} color={Colors.darkMode ? "rgba(255,255,255,0.2)" : Colors.subtext} />
         <Text style={styles.emptyTitle}>
           {isSearching ? `No artists found for "${query}"` : "No artists found"}
         </Text>
         <Text style={styles.emptySubtitle}>Try searching for another name or keyword</Text>
       </View>
     );
-  }, [showLoader, isSearching, query]);
+  }, [showLoader, styles, Colors, isSearching, query]);
 
   return (
     <View style={[styles.container, { paddingTop: topInset }]}>
@@ -288,7 +290,7 @@ function AllArtistsScreenView() {
       {/* ── Selection hint in select mode ── */}
       {selectMode && (
         <View style={styles.hintWrap}>
-          <Ionicons name="information-circle-outline" size={14} color="rgba(255,255,255,0.4)" />
+          <Ionicons name="information-circle-outline" size={14} color={Colors.darkMode ? "rgba(255,255,255,0.4)" : Colors.subtext} />
           <Text style={styles.selectHint}>Tap artists to select and create a personalized mix</Text>
         </View>
       )}
@@ -327,7 +329,7 @@ function AllArtistsScreenView() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.background,
@@ -342,7 +344,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
   },
   selectHint: {
-    color: "rgba(255, 255, 255, 0.45)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.45)" : Colors.subtext,
     fontSize: 12,
     fontFamily: "Inter_400Regular",
     textAlign: "center",
@@ -366,17 +368,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 32,
   },
   emptyTitle: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 16,
     fontFamily: "Inter_600SemiBold",
     textAlign: "center",
   },
   emptySubtitle: {
-    color: "rgba(255, 255, 255, 0.4)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.4)" : Colors.subtext,
     fontSize: 13,
     fontFamily: "Inter_400Regular",
     textAlign: "center",
   },
-});
+}));
 
 export default AllArtistsScreen;

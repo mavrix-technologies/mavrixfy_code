@@ -1,3 +1,4 @@
+const withAppearanceMocks = require("./appearance-test-mocks.cjs");
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -11,11 +12,13 @@ function load(file, deps) {
   const module = { exports: {} };
   vm.runInNewContext(ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true,
-  } }).outputText, { React: react, module, exports: module.exports, require: function resolveTestDependency(name) { if (name.startsWith("@expo/vector-icons/")) return { __esModule: true, default: resolveTestDependency("@expo/vector-icons")[name.split("/").pop()] };
+  } }).outputText, { React: react, module, exports: module.exports, require: withAppearanceMocks(function resolveTestDependency(name) {
+    if (name === "@/constants/colors") return require("../src/constants/colors.ts");
+    if (name === "@/lib/colorMath") return require("../src/lib/colorMath.ts"); if (name.startsWith("@expo/vector-icons/")) return { __esModule: true, default: resolveTestDependency("@expo/vector-icons")[name.split("/").pop()] };
 
     if (!(name in deps)) throw Error(`Missing dependency ${name}`); return deps[name];
 
-} });
+}) });
   return module.exports;
 }
 function nodes(tree) {

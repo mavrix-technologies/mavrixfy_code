@@ -1,4 +1,4 @@
-import Colors from "@/constants/colors";
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import { triggerImpact } from "@/lib/haptics";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import * as Haptics from "expo-haptics";
@@ -36,6 +36,8 @@ const CREATE_ACTIONS: CreateAction[] = [
 ];
 
 function CreateActionRow({ action }: { action: CreateAction }) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const handleActionPress = () => {
     void triggerImpact(Haptics.ImpactFeedbackStyle.Light);
     router.push(action.href as any);
@@ -47,7 +49,7 @@ function CreateActionRow({ action }: { action: CreateAction }) {
       style={({ pressed }) => [styles.actionRow, pressed && styles.actionRowPressed]}
     >
       <View style={styles.actionIcon}>
-        <Ionicons name={action.icon} size={23} color="#FFFFFF" />
+        <Ionicons name={action.icon} size={23} color={Colors.text} />
       </View>
       <View style={styles.actionText}>
         <Text style={styles.actionTitle}>{action.title}</Text>
@@ -59,6 +61,8 @@ function CreateActionRow({ action }: { action: CreateAction }) {
 }
 
 export function CreatePlaylistScreen() {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const topPadding = insets.top + (Platform.OS === "android" ? 18 : 12);
   const bottomPadding = insets.bottom + 96;
@@ -79,7 +83,7 @@ export function CreatePlaylistScreen() {
         ListHeaderComponent={
           <>
             <View style={styles.heroIcon}>
-              <Ionicons name="add" size={42} color="#FFFFFF" />
+              <Ionicons name="add" size={42} color={Colors.text} />
             </View>
             <Text style={styles.title}>Create</Text>
             <Text style={styles.subtitle}>
@@ -94,7 +98,7 @@ export function CreatePlaylistScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.background,
@@ -111,13 +115,13 @@ const styles = StyleSheet.create({
     borderRadius: 38,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#2A2A2A",
+    backgroundColor: Colors.darkMode ? "#2A2A2A" : Colors.surface,
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.08)",
+    borderColor: Colors.cardBorder,
   },
   title: {
     marginTop: 22,
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 42,
     lineHeight: 47,
     fontFamily: "Inter_700Bold",
@@ -125,7 +129,7 @@ const styles = StyleSheet.create({
   subtitle: {
     marginTop: 8,
     maxWidth: 330,
-    color: "#B3B3B3",
+    color: Colors.darkMode ? "#B3B3B3" : Colors.subtext,
     fontSize: 15,
     lineHeight: 21,
     fontFamily: "Inter_500Medium",
@@ -142,12 +146,12 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    backgroundColor: "#181818",
+    backgroundColor: Colors.surface,
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.06)",
+    borderColor: Colors.darkMode ? "rgba(255,255,255,0.06)" : Colors.cardBorder,
   },
   actionRowPressed: {
-    backgroundColor: "#232323",
+    backgroundColor: Colors.darkMode ? "#232323" : Colors.surfaceLight,
   },
   actionIcon: {
     width: 42,
@@ -155,25 +159,25 @@ const styles = StyleSheet.create({
     borderRadius: 21,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "rgba(255,255,255,0.08)",
+    backgroundColor: Colors.darkMode ? "rgba(255,255,255,0.08)" : Colors.surfaceLight,
   },
   actionText: {
     flex: 1,
     minWidth: 0,
   },
   actionTitle: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 16,
     lineHeight: 20,
     fontFamily: "Inter_700Bold",
   },
   actionSubtitle: {
     marginTop: 3,
-    color: "#B3B3B3",
+    color: Colors.darkMode ? "#B3B3B3" : Colors.subtext,
     fontSize: 12,
     lineHeight: 16,
     fontFamily: "Inter_500Medium",
   },
-});
+}));
 
 export default CreatePlaylistScreen;

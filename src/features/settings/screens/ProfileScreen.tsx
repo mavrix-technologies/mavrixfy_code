@@ -1,4 +1,6 @@
-import Colors from "@/constants/colors";
+import { NativeStackHeader } from "@/components/NativeStackHeader";
+import { createThemedStyles, useAppAppearance } from "@/contexts/AppearanceContext";
+import type { AppearancePreference } from "@/constants/colors";
 import { useAuth } from "@/contexts/AuthContext";
 import { useDownloads } from "@/contexts/DownloadContext";
 import { usePlayerActions } from "@/contexts/PlayerContext";
@@ -17,16 +19,13 @@ type AppSettings,
 } from "@/lib/storage";
 import { requestHighQualityUnlockWithRewardedAd } from "@/services/ads/highQualityEntitlementService";
 import { checkAppVersion,getInstalledAppVersion,getInstalledBuildNumber } from "@/services/notificationService";
-import { safeGoBack } from "@/utils/navigation";
-import Ionicons from "@expo/vector-icons/Ionicons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Image } from "expo-image";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback,useEffect,useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
 Alert,
 Platform,
-Pressable,
 ScrollView,
 StyleSheet,
 Text,
@@ -37,9 +36,10 @@ import { ProfileAboutSection } from "../components/ProfileAboutSection";
 import { ProfileAccountHeader } from "../components/ProfileAccountHeader";
 import { ProfileLibrarySection } from "../components/ProfileLibrarySection";
 import { ProfilePlaybackSection } from "../components/ProfilePlaybackSection";
-import { SimpleRow } from "../components/SettingsUIComponents";
+import { SegmentPicker, SimpleRow } from "../components/SettingsUIComponents";
 
 const PROFILE_SECTIONS = {
+  appearance: "Appearance",
   "streaming-downloads": "Streaming & Downloads",
   playback: "Playback",
   controls: "Controls",
@@ -47,6 +47,12 @@ const PROFILE_SECTIONS = {
   account: "Account & Security",
   about: "About",
 } as const;
+
+const APPEARANCE_OPTIONS: { label: string; value: AppearancePreference }[] = [
+  { label: "Light", value: "light" },
+  { label: "Dark", value: "dark" },
+  { label: "System", value: "system" },
+];
 
 type ProfileSection = keyof typeof PROFILE_SECTIONS;
 
@@ -65,6 +71,7 @@ function ProfileAccountSecurityGroup({
   onDeleteAccount,
   onSignIn,
 }: ProfileAccountSecurityGroupProps) {
+  const styles = useStyles();
   return (
     <View style={styles.sectionGroup}>
       {isAuthenticated ? (
@@ -303,6 +310,8 @@ function useProfileSettingsController() {
 }
 
 export function ProfileScreen() {
+  const styles = useStyles();
+  const { preference, setPreference } = useAppAppearance();
   const insets = useSafeAreaInsets();
   const { section: sectionParam } = useLocalSearchParams<{ section?: string }>();
   const section = typeof sectionParam === "string" && sectionParam in PROFILE_SECTIONS
@@ -325,28 +334,12 @@ export function ProfileScreen() {
     buildNumber,
   } = useProfileSettingsController();
 
-  const topInset = Platform.OS === "web" ? 20 : insets.top;
   const bottomInset = Platform.OS === "web" ? 20 : insets.bottom;
   const openSection = (target: ProfileSection) => routerPush(`/profile/${target}` as any);
 
   return (
-    <View style={[styles.screen, { paddingTop: topInset }]}>
-      {/* Minimal Header */}
-      <View style={styles.header}>
-        <Pressable
-          onPress={safeGoBack}
-          style={styles.backButton}
-          hitSlop={12}
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-        >
-          <Ionicons name="chevron-back" size={24} color="#FFFFFF" />
-        </Pressable>
-        <Text style={styles.headerTitle} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>
-          {section ? PROFILE_SECTIONS[section] : "Profile"}
-        </Text>
-        <View style={styles.headerActionBtn} />
-      </View>
+    <View style={styles.screen}>
+      <NativeStackHeader title={section ? PROFILE_SECTIONS[section] : "Profile"} />
 
       <ScrollView
         style={styles.scrollView}
@@ -365,10 +358,14 @@ export function ProfileScreen() {
             />
             <Text style={styles.sectionLabel}>PREFERENCES</Text>
             <View style={styles.sectionGroup}>
+              <SimpleRow icon="contrast-outline" title="Appearance"
+                value={APPEARANCE_OPTIONS.find(option => option.value === preference)?.label}
+                onPress={() => openSection("appearance")} />
               <SimpleRow icon="cloud-download-outline" title="Streaming & Downloads" onPress={() => openSection("streaming-downloads")} />
               <SimpleRow icon="options-outline" title="Equalizer" onPress={() => routerPush("/equalizer" as any)} />
               <SimpleRow icon="play-circle-outline" title="Playback" onPress={() => openSection("playback")} />
-              <SimpleRow icon="hand-left-outline" title="Controls" onPress={() => openSection("controls")} isLast />
+              <SimpleRow icon="hand-left-outline" title="Controls" onPress={() => openSection("controls")} />
+              <SimpleRow icon="sparkles-outline" title="Mavrixfy AI Assistant" onPress={() => routerPush("/assistant" as any)} isLast />
             </View>
             <Text style={styles.sectionLabel}>LIBRARY & DATA</Text>
             <ProfileLibrarySection
@@ -403,6 +400,13 @@ export function ProfileScreen() {
           />
         )}
 
+        {section === "appearance" && (
+          <SegmentPicker options={APPEARANCE_OPTIONS} value={preference} onChange={value => {
+            void setPreference(value).catch(() =>
+              Alert.alert("Appearance not saved", "Please try again."));
+          }} />
+        )}
+
         {section === "library" && (
           <ProfileLibrarySection
             onDownloadedSongs={() => routerPush("/downloaded-songs" as any)}
@@ -434,35 +438,10 @@ export function ProfileScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: Colors.background,
-  },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 18,
-    paddingVertical: 12,
-  },
-  backButton: {
-    width: 40,
-    height: 40,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  headerTitle: {
-    color: "#FFFFFF",
-    fontSize: 18,
-    fontFamily: "Inter_700Bold",
-    flex: 1,
-    textAlign: "center",
-  },
-  headerActionBtn: {
-    minWidth: 40,
-    paddingVertical: 8,
-    paddingHorizontal: 10,
   },
   scrollView: {
     flex: 1,
@@ -471,7 +450,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   sectionLabel: {
-    color: "rgba(255, 255, 255, 0.38)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.38)" : Colors.subtext,
     fontSize: 12.5,
     fontFamily: "Inter_700Bold",
     letterSpacing: 0.9,
@@ -482,9 +461,11 @@ const styles = StyleSheet.create({
 
   sectionGroup: {
     borderRadius: 16,
-    backgroundColor: "rgba(255, 255, 255, 0.04)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.04)" : Colors.surfaceLight,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: Colors.darkMode ? "rgba(255, 255, 255, 0.08)" : Colors.cardBorder,
     overflow: "hidden",
   },
-});
+}));
 
 export default ProfileScreen;

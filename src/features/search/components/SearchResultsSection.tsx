@@ -23,11 +23,11 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import SongRow from "@/components/SongRow";
 import { MusicArtwork } from "@/components/MusicArtwork";
 import AdMobBanner from "@/components/AdMobBanner";
-import Colors from "@/constants/colors";
+import { useAppColors } from "@/contexts/AppearanceContext";
 import { getBestImageUrl, type Song } from "@/lib/musicData";
 import type { AlbumResult, ArtistResult, PlaylistResult, ResultFilter } from "@/lib/searchRepository";
 import { RESULT_FILTERS } from "../types";
-import { styles } from "../styles/searchStyles";
+import { useStyles } from "../styles/searchStyles";
 import { SearchResultMenuModal, type SearchMenuTarget } from "./SearchResultMenuModal";
 import {
   buildSearchRowAccessibilityLabel,
@@ -40,7 +40,7 @@ import { useOptionalNavSwipe } from "@/features/navigation/navSwipeContext";
 
 type TabKey = "songs" | "artists" | "albums" | "playlists";
 const TAB_KEYS: readonly TabKey[] = ["songs", "artists", "albums", "playlists"];
-const SEARCH_RESULTS_CONTENT_STYLE = [styles.resultsContent, { paddingBottom: 146 }];
+const searchResultsPadding = { paddingBottom: 146 };
 
 interface SearchResultsSectionProps {
   topInset: number;
@@ -198,6 +198,8 @@ const SearchNonSongRow = memo(function SearchNonSongRow({
   onPlaylistPress,
   onOpenMenu,
 }: SearchNonSongRowProps) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const meta =
     kind === "artists"
       ? (item as ArtistResult).subtitle || "Artist"
@@ -227,7 +229,7 @@ const SearchNonSongRow = memo(function SearchNonSongRow({
       onPress={handleOpen}
       onLongPress={() => onOpenMenu(target)}
       delayLongPress={450}
-      android_ripple={{ color: "rgba(255, 255, 255, 0.08)" }}
+      android_ripple={{ color: Colors.subtext }}
       style={({ pressed }) => [styles.artistResultRow, pressed && styles.recentRowPressed]}
     >
       <MusicArtwork
@@ -247,7 +249,7 @@ const SearchNonSongRow = memo(function SearchNonSongRow({
       </View>
       <Pressable
         hitSlop={6}
-        android_ripple={{ color: "rgba(255, 255, 255, 0.14)", borderless: true, radius: 22 }}
+        android_ripple={{ color: Colors.subtext, borderless: true, radius: 22 }}
         onPress={(event) => {
           event.stopPropagation();
           onOpenMenu(target);
@@ -288,6 +290,8 @@ const SearchResultsPageView = memo(function SearchResultsPageView({
   onPlaylistPress,
   onOpenMenu,
 }: SearchResultsPageViewProps) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const isSongsPage = page.key === "songs";
   const songsList = useMemo(
     () => (isSongsPage ? (page.items as Song[]) : []),
@@ -351,7 +355,7 @@ const SearchResultsPageView = memo(function SearchResultsPageView({
           keyExtractor={keyExtractor}
           renderItem={renderResultItem}
           nestedScrollEnabled
-          contentContainerStyle={SEARCH_RESULTS_CONTENT_STYLE}
+          contentContainerStyle={[styles.resultsContent, searchResultsPadding]}
           automaticallyAdjustKeyboardInsets
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
@@ -562,6 +566,7 @@ function useSearchTabPager(
 
 /** Server-ranked, horizontally swipeable tab pages with full row accessibility and action menus. */
 export const SearchResultsSection = memo(function SearchResultsSection(props: SearchResultsSectionProps) {
+  const styles = useStyles();
   const {
     resultFilter,
     onSelectFilter,
@@ -712,7 +717,7 @@ export const SearchResultsSection = memo(function SearchResultsSection(props: Se
 
   const resultsWrapStyle = useMemo(
     () => [styles.resultsWrap, { paddingTop: props.headerHeight ?? props.topInset + 108 }],
-    [props.headerHeight, props.topInset]
+    [props.headerHeight, props.topInset, styles]
   );
 
   return (

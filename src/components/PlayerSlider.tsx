@@ -1,3 +1,4 @@
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import React,{ memo,useCallback,useEffect,useMemo,useRef } from "react";
 import { StyleSheet,View } from "react-native";
 import { Gesture,GestureDetector } from "react-native-gesture-handler";
@@ -28,6 +29,7 @@ export type PlayerSliderProps = {
   disabled?: boolean;
   bufferedValue?: number;
   isBuffering?: boolean;
+  onDarkBackground?: boolean;
   onSlidingStart?: () => void;
   onValueChange?: (value: number) => void;
   onSlidingComplete?: (value: number) => void;
@@ -45,6 +47,7 @@ export const PlayerSlider = memo(function PlayerSlider({
   disabled = false,
   bufferedValue = 0,
   isBuffering = false,
+  onDarkBackground = false,
   onSlidingStart,
   onValueChange,
   onSlidingComplete,
@@ -54,6 +57,9 @@ export const PlayerSlider = memo(function PlayerSlider({
   accessibilityRole,
   accessibilityValue,
 }: PlayerSliderProps) {
+  const styles = useStyles();
+  const Colors = useAppColors();
+  const useDarkTrack = onDarkBackground || Colors.darkMode;
   const range = maximumValue - minimumValue;
   const normalizedValue = range > 0 ? clampUnit((value - minimumValue) / range) : 0;
   const normalizedBuffer = range > 0 ? clampUnit((bufferedValue - minimumValue) / range) : 0;
@@ -225,17 +231,17 @@ export const PlayerSlider = memo(function PlayerSlider({
         }}
         style={[styles.playerSlider, disabled && styles.playerSliderDisabled]}
       >
-        <Reanimated.View style={[styles.playerSliderTrack, loadingAnimatedStyle]}>
-          <Reanimated.View style={[styles.playerSliderFill, styles.playerSliderBuffer, bufferAnimatedStyle]} />
-          <Reanimated.View style={[styles.playerSliderFill, fillAnimatedStyle]} />
+        <Reanimated.View style={[styles.playerSliderTrack, useDarkTrack && styles.darkTrack, loadingAnimatedStyle]}>
+          <Reanimated.View style={[styles.playerSliderFill, styles.playerSliderBuffer, useDarkTrack && styles.darkBuffer, bufferAnimatedStyle]} />
+          <Reanimated.View style={[styles.playerSliderFill, useDarkTrack && styles.darkFill, fillAnimatedStyle]} />
         </Reanimated.View>
-        <Reanimated.View pointerEvents="none" style={[styles.playerSliderThumb, thumbAnimatedStyle]} />
+        <Reanimated.View pointerEvents="none" style={[styles.playerSliderThumb, useDarkTrack && styles.darkThumb, thumbAnimatedStyle]} />
       </View>
     </GestureDetector>
   );
 });
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   playerSlider: {
     width: "100%",
     height: PLAYER_SLIDER_TOUCH_HEIGHT,
@@ -250,7 +256,7 @@ const styles = StyleSheet.create({
     width: "100%",
     height: 4,
     borderRadius: 999,
-    backgroundColor: PLAYER_SLIDER_MAXIMUM_TRACK_COLOR,
+    backgroundColor: Colors.inactive,
     overflow: "hidden",
   },
   playerSliderFill: {
@@ -259,7 +265,7 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     borderRadius: 999,
-    backgroundColor: PLAYER_SLIDER_MINIMUM_TRACK_COLOR,
+    backgroundColor: Colors.text,
   },
   playerSliderThumb: {
     position: "absolute",
@@ -268,9 +274,13 @@ const styles = StyleSheet.create({
     width: PLAYER_SLIDER_THUMB_SIZE,
     height: PLAYER_SLIDER_THUMB_SIZE,
     borderRadius: PLAYER_SLIDER_THUMB_SIZE / 2,
-    backgroundColor: PLAYER_SLIDER_THUMB_COLOR,
+    backgroundColor: Colors.text,
   },
   playerSliderBuffer: {
-    backgroundColor: "rgba(247,250,255,0.16)",
+    backgroundColor: Colors.darkMode ? "rgba(247,250,255,0.16)" : Colors.subtext,
   },
-});
+  darkTrack: { backgroundColor: PLAYER_SLIDER_MAXIMUM_TRACK_COLOR },
+  darkFill: { backgroundColor: PLAYER_SLIDER_MINIMUM_TRACK_COLOR },
+  darkThumb: { backgroundColor: PLAYER_SLIDER_THUMB_COLOR },
+  darkBuffer: { backgroundColor: "rgba(247,250,255,0.16)" },
+}));

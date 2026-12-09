@@ -1,3 +1,4 @@
+const withAppearanceMocks = require("./appearance-test-mocks.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const test = require("node:test");
@@ -11,11 +12,11 @@ function load(file, dependencies = {}, globals = {}) {
   const module = { exports: {} };
   vm.runInNewContext(compiled, {
     module, exports: module.exports, ...globals,
-    require: function resolveTestDependency(name) {
+    require: withAppearanceMocks(function resolveTestDependency(name) {
       if (name.startsWith("@expo/vector-icons/")) return { __esModule: true, default: resolveTestDependency("@expo/vector-icons")[name.split("/").pop()] };
       if (name in dependencies) return dependencies[name];
       throw new Error(`Unexpected dependency: ${name}`);
-    },
+    }),
   });
   return module.exports;
 }

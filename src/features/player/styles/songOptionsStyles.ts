@@ -1,14 +1,12 @@
-import Colors from "@/constants/colors";
+import { createThemedStyles } from "@/contexts/AppearanceContext";
 import { IS_ANDROID } from "@/constants/platform";
 import { StyleSheet } from "react-native";
 
-export const SHEET_BACKGROUND = "#1E1E1E";
-export const HANDLE_COLOR = "#6D6D6D";
 
-export const styles = StyleSheet.create({
+export const useStyles = createThemedStyles(Colors => StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: IS_ANDROID ? "transparent" : SHEET_BACKGROUND,
+    backgroundColor: IS_ANDROID ? "transparent" : Colors.darkMode ? "#1E1E1E" : Colors.surface,
     justifyContent: IS_ANDROID ? "flex-end" : "flex-start",
   },
   modalRoot: {
@@ -30,7 +28,7 @@ export const styles = StyleSheet.create({
           flex: 1,
         }),
     overflow: "hidden",
-    backgroundColor: SHEET_BACKGROUND,
+    backgroundColor: Colors.darkMode ? "#1E1E1E" : Colors.surface,
   },
 
   // Grabber used by SheetWrap (sub-views)
@@ -57,7 +55,7 @@ export const styles = StyleSheet.create({
     height: 4,
     borderRadius: 8,
     marginBottom: 12,
-    backgroundColor: HANDLE_COLOR,
+    backgroundColor: Colors.controlBorder,
   },
   songHeader: {
     flexDirection: "row",
@@ -67,7 +65,7 @@ export const styles = StyleSheet.create({
     width: 46,
     height: 46,
     borderRadius: 6,
-    backgroundColor: "#2A2A2A",
+    backgroundColor: Colors.darkMode ? "#2A2A2A" : Colors.surface,
   },
   artworkFallback: {
     alignItems: "center",
@@ -79,21 +77,21 @@ export const styles = StyleSheet.create({
     marginLeft: 12,
   },
   songTitle: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 15,
     lineHeight: 20,
     fontFamily: "Inter_500Medium",
   },
   songSubtitle: {
     marginTop: 2,
-    color: "#BDBDBD",
+    color: Colors.darkMode ? "#BDBDBD" : Colors.subtext,
     fontSize: 12,
     lineHeight: 17,
     fontFamily: "Inter_400Regular",
   },
   divider: {
     height: StyleSheet.hairlineWidth,
-    backgroundColor: "rgba(255,255,255,0.12)",
+    backgroundColor: Colors.darkMode ? "rgba(255,255,255,0.12)" : Colors.surfaceLight,
   },
   menu: {
     flex: 1,
@@ -117,7 +115,7 @@ export const styles = StyleSheet.create({
   },
   menuText: {
     flex: 1,
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 15,
     lineHeight: 20,
     fontFamily: "Inter_400Regular",
@@ -136,7 +134,7 @@ export const styles = StyleSheet.create({
     gap: 4,
   },
   subHeaderTitle: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 16,
     fontFamily: "Inter_600SemiBold",
     flex: 1,
@@ -160,14 +158,14 @@ export const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 4,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: "rgba(255,255,255,0.07)",
+    borderBottomColor: Colors.darkMode ? "rgba(255,255,255,0.07)" : Colors.cardBorder,
   },
   playlistThumb: {
     width: 48,
     height: 48,
     borderRadius: 6,
     marginRight: 14,
-    backgroundColor: "#2A2A2A",
+    backgroundColor: Colors.darkMode ? "#2A2A2A" : Colors.surface,
   },
   playlistThumbFallback: {
     alignItems: "center",
@@ -178,13 +176,13 @@ export const styles = StyleSheet.create({
     minWidth: 0,
   },
   playlistName: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 15,
     lineHeight: 20,
     fontFamily: "Inter_500Medium",
   },
   playlistCount: {
-    color: "#888",
+    color: Colors.darkMode ? "#888" : Colors.subtext,
     fontSize: 12,
     fontFamily: "Inter_400Regular",
     marginTop: 2,
@@ -200,10 +198,10 @@ export const styles = StyleSheet.create({
   creditRow: {
     paddingVertical: 13,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: "rgba(255,255,255,0.08)",
+    borderBottomColor: Colors.cardBorder,
   },
   creditLabel: {
-    color: "#888",
+    color: Colors.darkMode ? "#888" : Colors.subtext,
     fontSize: 11,
     fontFamily: "Inter_500Medium",
     textTransform: "uppercase",
@@ -211,7 +209,7 @@ export const styles = StyleSheet.create({
     marginBottom: 3,
   },
   creditValue: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 15,
     fontFamily: "Inter_400Regular",
   },
@@ -223,7 +221,7 @@ export const styles = StyleSheet.create({
     paddingHorizontal: 24,
   },
   codeTitle: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 15,
     fontFamily: "Inter_500Medium",
     textAlign: "center",
@@ -236,7 +234,7 @@ export const styles = StyleSheet.create({
     letterSpacing: 0.4,
   },
   codeHint: {
-    color: "#666",
+    color: Colors.darkMode ? "#666" : Colors.subtext,
     fontSize: 12,
     fontFamily: "Inter_400Regular",
   },
@@ -250,13 +248,13 @@ export const styles = StyleSheet.create({
     paddingHorizontal: 24,
   },
   emptyMsg: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 16,
     fontFamily: "Inter_500Medium",
     textAlign: "center",
   },
   emptyHint: {
-    color: "#888",
+    color: Colors.darkMode ? "#888" : Colors.subtext,
     fontSize: 13,
     fontFamily: "Inter_400Regular",
     textAlign: "center",
@@ -266,11 +264,11 @@ export const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingVertical: 10,
     borderRadius: 999,
-    backgroundColor: Colors.primary,
+    backgroundColor: Colors.primaryFill,
   },
   closeButtonText: {
     color: Colors.black,
     fontSize: 14,
     fontFamily: "Inter_700Bold",
   },
-});
+}));

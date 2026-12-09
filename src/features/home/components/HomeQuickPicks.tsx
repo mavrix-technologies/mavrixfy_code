@@ -1,6 +1,6 @@
 import { homeDisplayText } from "./homeDisplayText";
 import EqualizerBars from "@/components/EqualizerBars";
-import Colors from "@/constants/colors";
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import { triggerImpact } from "@/lib/haptics";
 import { type Song } from "@/lib/musicData";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -18,6 +18,7 @@ import {
 } from "react-native";
 
 import { usePlaybackRowState } from "@/services/audio/PlaybackEngine";
+import { HomeRefreshOutline } from "./HomeRefreshOutline";
 
 function chunkArray<T>(arr: readonly T[], size: number): T[][] {
   const result: T[][] = [];
@@ -33,13 +34,17 @@ const QuickPickItem = memo(function QuickPickItem({
   onPress,
   onOptionsPress,
   width,
+  index,
 }: {
   song: Song;
   accentColor: string;
   onPress: (song: Song) => void;
   onOptionsPress: (song: Song) => void;
   width: number;
+  index: number;
 }) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const { isActive, isPlaying } = usePlaybackRowState(song?.id);
 
   const handlePress = useCallback(() => {
@@ -59,15 +64,18 @@ const QuickPickItem = memo(function QuickPickItem({
         ]}
         onPress={handlePress}
       >
-        <MusicArtwork
-          uri={song.coverUrl}
-          size={48}
-          recyclingKey={song.id}
-          style={styles.quickPickCover}
-          contentFit="cover"
-          cachePolicy="memory-disk"
-          transition={0}
-        />
+        <View>
+          <MusicArtwork
+            uri={song.coverUrl}
+            size={48}
+            recyclingKey={song.id}
+            style={styles.quickPickCover}
+            contentFit="cover"
+            cachePolicy="memory-disk"
+            transition={0}
+          />
+          <HomeRefreshOutline itemId={song.id} index={index} radius={styles.quickPickCover.borderRadius} />
+        </View>
         <View style={styles.quickPickInfo}>
           <View style={styles.quickPickTitleRow}>
             {isActive && (
@@ -102,7 +110,7 @@ const QuickPickItem = memo(function QuickPickItem({
         <Ionicons
           name="ellipsis-vertical"
           size={18}
-          color="rgba(255, 255, 255, 0.70)"
+          color={Colors.darkMode ? "rgba(255, 255, 255, 0.70)" : Colors.subtext}
         />
       </Pressable>
     </View>
@@ -116,6 +124,8 @@ export const HomeQuickPicks = memo(function HomeQuickPicks({
   songs: Song[];
   playSong: (song: Song, queue?: Song[]) => void;
 }) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const router = useRouter();
   const { width: windowWidth } = useWindowDimensions();
   const columnWidth = useMemo(() => Math.round(Math.min(windowWidth * 0.85, 340)), [windowWidth]);
@@ -148,9 +158,9 @@ export const HomeQuickPicks = memo(function HomeQuickPicks({
   const chunks = useMemo(() => chunkArray(songs, 4), [songs]);
 
   const renderColumn = useCallback(
-    ({ item }: { item: Song[] }) => (
+    ({ item, index }: { item: Song[]; index: number }) => (
       <View style={{ width: columnWidth, gap: 8 }}>
-        {item.map((song) => (
+        {item.map((song, row) => (
           <QuickPickItem
             key={song.id}
             song={song}
@@ -158,6 +168,7 @@ export const HomeQuickPicks = memo(function HomeQuickPicks({
             onPress={handleSongPress}
             onOptionsPress={handleOptionsPress}
             width={columnWidth}
+            index={index * 4 + row}
           />
         ))}
       </View>
@@ -207,7 +218,7 @@ export const HomeQuickPicks = memo(function HomeQuickPicks({
   );
 });
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   container: {
     marginTop: 40,
     marginBottom: 18,
@@ -220,7 +231,7 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 18.5,
     fontFamily: "Inter_700Bold",
-    color: "#FFFFFF",
+    color: Colors.text,
     letterSpacing: -0.2,
   },
   listContent: {
@@ -249,7 +260,7 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 6,
-    backgroundColor: "#1C2128",
+    backgroundColor: Colors.darkMode ? "#1C2128" : Colors.surfaceLight,
   },
 
   quickPickInfo: {
@@ -264,7 +275,7 @@ const styles = StyleSheet.create({
   quickPickTitle: {
     fontSize: 13.5,
     fontFamily: "Inter_600SemiBold",
-    color: "#FFFFFF",
+    color: Colors.text,
     flex: 1,
   },
   quickPickTitleActive: {
@@ -274,11 +285,11 @@ const styles = StyleSheet.create({
   quickPickArtist: {
     fontSize: 11.5,
     fontFamily: "Inter_400Regular",
-    color: "rgba(255, 255, 255, 0.65)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.65)" : Colors.subtext,
     marginTop: 1.5,
   },
   quickPickMore: {
     padding: 6,
   },
-});
+}));
 

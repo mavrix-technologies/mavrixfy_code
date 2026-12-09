@@ -2,7 +2,7 @@ import { MusicArtwork } from "@/components/MusicArtwork";
 import type { Song } from "@/lib/musicData";
 import { memo } from "react";
 import { View } from "react-native";
-import { styles } from "../styles/playerScreenStyles";
+import { useStyles } from "../styles/playerScreenStyles";
 
 export type ArtworkQueueItem = { song: Song; artworkKey: string };
 
@@ -16,6 +16,7 @@ export const StableArtworkImage = memo(function StableArtworkImage({ uri, recycl
   onLoad?: () => void;
   onError?: () => void;
 }) {
+  const styles = useStyles();
   return (
     <View style={styles.albumArtLayer}>
       <MusicArtwork uri={uri} size={size} recyclingKey={recyclingKey}

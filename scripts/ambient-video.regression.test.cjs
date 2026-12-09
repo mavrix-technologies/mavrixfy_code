@@ -1,3 +1,4 @@
+const withAppearanceMocks = require("./appearance-test-mocks.cjs");
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -29,7 +30,7 @@ function fixture() {
     compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.React}
   }).outputText+'\nexports.NativeVisual = NativeVisual;';
   vm.runInNewContext(code,{module,exports:module.exports,React:react,__DEV__:false,
-    require:name=>{if(!(name in dependencies))throw Error(name);return dependencies[name];}});
+    require:withAppearanceMocks(name=>{if(!(name in dependencies))throw Error(name);return dependencies[name];})});
   const props={videoId:'abcdefghijk',active:true,quality:'high',initialOffsetMs:0,
     song:{id:'youtube_abcdefghijk',title:'Test Song',artist:'Test Artist',duration:180,artistRefs:[]},
     stream:{url:'https://example.test/video',headers:{}}};
@@ -88,7 +89,7 @@ test('player recommendations deduplicate YouTube songs and retain cache across o
   };
   vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/features/player/hooks/useArtistDiscovery.ts','utf8'),{
     compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}
-  }).outputText,{module,exports:module.exports,require:name=>{if(!(name in deps))throw Error(name);return deps[name];}});
+  }).outputText,{module,exports:module.exports,require:withAppearanceMocks(name=>{if(!(name in deps))throw Error(name);return deps[name];})});
   const render=song=>module.exports.useArtistDiscovery({enabled:true,screenSong:song,playingQueue:[],activeQueueIndex:0,playSong(){}});
   render(original);
   const client=new QueryClient(),first=new QueryObserver(client,options),unsubscribe=first.subscribe(()=>{});
@@ -151,7 +152,7 @@ test('background uses only the current YouTube audio ID, ignoring alternate visu
   const module={exports:{}};
   vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/features/player/hooks/useBackgroundVisualVideo.ts','utf8'),{
     compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}
-  }).outputText,{module,exports:module.exports,require:()=>({})});
+  }).outputText,{module,exports:module.exports,require:withAppearanceMocks(()=>({}))});
   const id=module.exports.getBackgroundSongVideoId;
   assert.equal(id({id:'youtube_abcdefghijk',source:'youtube',youtubeVideoId:'abcdefghijk',youtubeVisualVideoId:'otherid1234'}),'abcdefghijk');
   assert.equal(id({id:'youtube_abcdefghijk'}),'abcdefghijk');
@@ -165,13 +166,14 @@ test('the visible backdrop runs independently of song play/pause',()=>{
   class Value { constructor(value){this.value=value;} interpolate(){return 1;} setValue(value){this.value=value;} stopAnimation(){} }
   const module={exports:{}};
   const deps={react,'@/lib/nativeAnimated':{View:'AnimatedView',Value,timing:()=>({}),parallel:()=>({start(){},stop(){}})},
-    '@/lib/colorExtractor':{ARTWORK_AMBIENT_GRADIENT_LOCATIONS:[0,.4,.75,1],ARTWORK_AMBIENT_TRANSITION_DURATION_MS:850,
-      getArtworkAmbientGradientStops:()=>['a','b','c','#000']},'react-native':{StyleSheet:{absoluteFillObject:{fill:true}}},
+    '@/constants/colors':require('../src/constants/colors.ts'),
+    '@/lib/colorMath':require('../src/lib/colorMath.ts'),
+    '@/lib/colorExtractor':{ARTWORK_AMBIENT_GRADIENT_LOCATIONS:[0,.4,.75,1],ARTWORK_AMBIENT_TRANSITION_DURATION_MS:850},'react-native':{StyleSheet:{absoluteFillObject:{fill:true}}},
     'expo-linear-gradient':{LinearGradient:'Gradient'},
     '../styles/playerScreenStyles':{styles:{}},'./BackgroundYoutubeVideo':{BackgroundYoutubeVideo:'Video'}};
   vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/features/player/components/PlayerAmbientBackdrop.tsx','utf8'),{
     compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.React,esModuleInterop:true}
-  }).outputText,{module,exports:module.exports,require:name=>deps[name]});
+  }).outputText,{module,exports:module.exports,require:withAppearanceMocks(name=>deps[name])});
   const props={shouldRender:true,backgroundVideoId:'abcdefghijk',screenHeight:800,screenWidth:390,
     isLowEnd:false,quality:'high',isScreenFocused:true,playerIsPlaying:false,fullscreenLyricsVisible:false,
     trackScrollX:{interpolate:()=>1},activeQueueIndex:0,trackPageWidth:390,
@@ -181,8 +183,8 @@ test('the visible backdrop runs independently of song play/pause',()=>{
   const nodes=[];const visit=node=>{if(!node||typeof node!=='object')return;nodes.push(node);for(const child of node.props?.children||[])visit(child);};visit(tree);
   const video=nodes.find(node=>node.type==='Video');
   assert.equal(video.props.active,true);assert.equal(video.props.videoId,'abcdefghijk');
-  assert.ok(nodes.some(node=>node.type==='Gradient'&&node.props.colors[0]==='a'));
-  assert.ok(nodes.some(node=>node.type==='Gradient'&&node.props.style.height===320));
+  assert.ok(nodes.some(node=>node.type==='Gradient'&&node.props.colors[0]==='#FBD3D2'));
+  assert.ok(nodes.some(node=>node.type==='Gradient'&&node.props.locations.includes(0.28)));
   assert.equal(nodes.some(node=>node.type==='Image'),false);
   nodes.length=0; visit(module.exports.PlayerAmbientBackdrop({...props,shouldRender:false}));
   assert.equal(nodes.some(node=>node.type==='Image'),false, 'colour ambient has no artwork image layer');
@@ -205,7 +207,7 @@ test('artist details are immediately cached across player reopen and keyed to th
   };
   vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/features/player/hooks/useArtistDiscovery.ts', 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  }).outputText, { module, exports: module.exports, require: name => dependencies[name] });
+  }).outputText, { module, exports: module.exports, require: withAppearanceMocks(name => dependencies[name]) });
   const render = (id, artist) => {
     module.exports.useArtistDiscovery({ enabled: true, screenSong: { id: 'song', artist, artistRefs: [{ id }] }, playingQueue: [], activeQueueIndex: 0, playSong() {} });
     return options.get('playerArtistDetails');
@@ -245,7 +247,7 @@ test('collapse retains the decoded backdrop until the player actually returns to
   };
   vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/features/player/hooks/useBackgroundVisualVideo.ts', 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  }).outputText, { module, exports: module.exports, __DEV__: false, require: name => dependencies[name] });
+  }).outputText, { module, exports: module.exports, __DEV__: false, require: withAppearanceMocks(name => dependencies[name]) });
   const navigation = { isFocused: () => true, addListener: () => () => {} };
   const render = () => { cursor = 0; const result = module.exports.useBackgroundVisualVideo({
     screenSong: { id: 'youtube_abcdefghijk', source: 'youtube' }, navigation,
@@ -254,4 +256,116 @@ test('collapse retains the decoded backdrop until the player actually returns to
   assert.equal(render().shouldRenderBackgroundVideo, true);
   listener('collapsing'); assert.equal(render().shouldRenderBackgroundVideo, true);
   listener('mini'); assert.equal(render().shouldRenderBackgroundVideo, false);
+});
+
+test('non-YouTube songs enable background video fetch and pipe-credited official titles match', async () => {
+  const slots = [], effects = []; let cursor = 0;
+  const react = {
+    useState(initial) { const i = cursor++; if (!(i in slots)) slots[i] = typeof initial === 'function' ? initial() : initial;
+      return [slots[i], next => { slots[i] = typeof next === 'function' ? next(slots[i]) : next; }]; },
+    useEffect(fn, deps) { const i = cursor++; if (!(i in slots)) { slots[i] = deps; effects.push(fn); } },
+  };
+  const module = { exports: {} };
+  const dependencies = {
+    react, '@/lib/devicePerformance': { getDevicePerformanceProfile: async () => ({ isLowEndDevice: false }) },
+    '@/lib/appActivity': { useAppIsActive: () => true },
+    '@/lib/playerUIState': { playerUIStateStore: { current: 'expanded', subscribe: () => () => {} } },
+    '@/lib/storage': { getSettings: async () => ({ ambientBackdropEnabled: true, videoBackgroundQuality: 'auto' }), subscribeSettings: () => () => {} },
+  };
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/features/player/hooks/useBackgroundVisualVideo.ts', 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, { module, exports: module.exports, __DEV__: false, require: withAppearanceMocks(name => dependencies[name]) });
+  const navigation = { isFocused: () => true, addListener: () => () => {} };
+  const render = () => { cursor = 0; const result = module.exports.useBackgroundVisualVideo({
+    screenSong: { id: 'saavn_123', source: 'jiosaavn', title: 'Kesariya', artist: 'Arijit Singh' }, navigation,
+  }); effects.splice(0).forEach(fn => fn()); return result; };
+  render(); await Promise.resolve();
+  assert.equal(render().shouldRenderBackgroundVideo, true);
+
+  const omvModule = { exports: {} };
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/services/youtube/officialMusicVideo.ts', 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, { module: omvModule, exports: omvModule.exports });
+  const matched = omvModule.exports.selectOfficialMusicVideo(
+    [{ videoId: 'BddP6PYo2gs', title: 'Kesariya - Brahmastra | Ranbir Kapoor | Alia Bhatt', durationSeconds: 268, musicVideoType: 'MUSIC_VIDEO_TYPE_OMV', artists: [{ name: 'Arijit Singh' }] }],
+    { title: 'Kesariya (From "Brahmastra")', artist: 'Pritam, Arijit Singh', durationSeconds: 268, artistChannelIds: [] }
+  );
+  assert.equal(matched, 'BddP6PYo2gs');
+});
+
+test('ambient video re-syncs to progressbar on readyToPlay and on progressbar seek jumps', () => {
+  let cursor = 0, effects = [], plays = 0, posMs = 45000;
+  const slots = [];
+  const statusListeners = [];
+  const progressListeners = new Set();
+  const same = (a, b) => a && b && a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
+  const react = {
+    memo: fn => fn,
+    createElement: (type, props, ...children) => ({ type, props: { ...props, children } }),
+    useRef: value => slots[cursor++] ??= { current: value },
+    useState: value => [slots[cursor++] ??= (typeof value === 'function' ? value() : value), () => {}],
+    useCallback: fn => { cursor++; return fn; },
+    useEffect: (fn, deps) => {
+      const i = cursor++;
+      if (!slots[i] || !same(slots[i].deps, deps)) {
+        const old = slots[i];
+        slots[i] = { deps };
+        effects.push(() => { old?.cleanup?.(); slots[i].cleanup = fn(); });
+      }
+    },
+  };
+  const player = {
+    currentTime: 0,
+    duration: 180,
+    seekBy(seconds) { this.currentTime += seconds; },
+    play: () => plays++,
+    pause: () => {},
+    addListener: (_event, cb) => { statusListeners.push(cb); return { remove() {} }; },
+  };
+  const dependencies = {
+    react,
+    'react-native': { StyleSheet: { absoluteFillObject: {} } },
+    '@/lib/nativeAnimated': { Value: class {}, View: 'AnimatedView', timing: () => ({ start() {}, stop() {} }) },
+    '@/services/audio/playbackProgressStore': {
+      getPlaybackProgressSnapshot: () => ({ positionMillis: posMs }),
+      subscribePlaybackProgress: fn => { progressListeners.add(fn); return () => progressListeners.delete(fn); },
+    },
+    '@/services/youtube/YouTubeMusic': { resolveYouTubeVideoStream() {}, resolveOfficialYouTubeMusicVideo() {} },
+    '@/lib/logger': { logger: { warn() {} } },
+    '@tanstack/react-query': { useQuery: () => ({}) },
+    'expo-video': {
+      VideoView: 'VideoView',
+      useVideoPlayer: (_source, setup) => { cursor++; if (!player.initialized) { setup(player); player.initialized = true; } return player; },
+    },
+  };
+  const module = { exports: {} };
+  const code = ts.transpileModule(fs.readFileSync('src/features/player/components/BackgroundYoutubeVideo.tsx', 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React },
+  }).outputText + '\nexports.NativeVisual = NativeVisual;';
+  vm.runInNewContext(code, {
+    module, exports: module.exports, React: react, __DEV__: false, setTimeout, clearTimeout,
+    require: withAppearanceMocks(name => dependencies[name]),
+  });
+
+  const props = {
+    videoId: 'abcdefghijk', active: true, quality: 'high', initialOffsetMs: 0,
+    song: { id: 'youtube_abcdefghijk', title: 'Song', artist: 'Artist', duration: 180, artistRefs: [] },
+    stream: { url: 'https://example.test/video', headers: {} },
+  };
+  cursor = 0; effects = [];
+  module.exports.NativeVisual(props);
+  effects.forEach(fn => fn());
+
+  // Simulate Android dropping pre-ready seek so currentTime is still 0 when readyToPlay arrives
+  player.currentTime = 0;
+  statusListeners.forEach(cb => cb({ status: 'readyToPlay' }));
+  assert.equal(player.currentTime, 45);
+  const playsAfterReady = plays;
+
+  // Simulate user scrubbing progressbar from 45s -> 110s
+  posMs = 110000;
+  progressListeners.forEach(fn => fn());
+  assert.equal(player.currentTime, 110);
+  assert.equal(plays, playsAfterReady);
+  slots.forEach(s => s?.cleanup?.());
 });

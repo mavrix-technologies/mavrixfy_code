@@ -1,7 +1,7 @@
-import Colors from "@/constants/colors";
+import { createThemedStyles } from "@/contexts/AppearanceContext";
 import { StyleSheet } from "react-native";
 
-export const styles = StyleSheet.create({
+export const useStyles = createThemedStyles(Colors => StyleSheet.create({
   // ── Layout ──────────────────────────────────────────────────────────────────
   container: {
     flex: 1,
@@ -37,7 +37,7 @@ export const styles = StyleSheet.create({
   inactiveSearchText: {
     flex: 1,
     minWidth: 0,
-    color: "rgba(255, 255, 255, 0.60)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.60)" : Colors.subtext,
     fontSize: 15,
     fontFamily: "Inter_400Regular",
     letterSpacing: -0.1,
@@ -56,8 +56,8 @@ export const styles = StyleSheet.create({
     borderBottomColor: "transparent",
   },
   activeSearchHeaderElevated: {
-    borderBottomColor: "rgba(255, 255, 255, 0.08)",
-    backgroundColor: "rgba(11, 15, 20, 0.96)",
+    borderBottomColor: Colors.cardBorder,
+    backgroundColor: Colors.darkMode ? "rgba(11, 15, 20, 0.96)" : Colors.surface,
   },
   activeSearchBarRow: {
     flexDirection: "row",
@@ -116,7 +116,7 @@ export const styles = StyleSheet.create({
     paddingVertical: 6,
     gap: 14,
   },
-  recentRowPressed: { backgroundColor: "rgba(255,255,255,0.05)" },
+  recentRowPressed: { backgroundColor: Colors.darkMode ? "rgba(255,255,255,0.05)" : Colors.surfaceLight },
   recentThumb: {
     width: 56,
     height: 56,
@@ -189,7 +189,7 @@ export const styles = StyleSheet.create({
   },
   browseCardPressed: { opacity: 0.85 },
   browseCardTitle: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 15,
     fontFamily: "Inter_700Bold",
   },
@@ -228,18 +228,18 @@ export const styles = StyleSheet.create({
     marginBottom: 10,
   },
   topResultCard: {
-    backgroundColor: "rgba(255, 255, 255, 0.07)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.07)" : Colors.surfaceLight,
     borderRadius: 12,
     padding: 14,
     flexDirection: "row",
     alignItems: "center",
     position: "relative",
     borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.05)",
+    borderColor: Colors.darkMode ? "rgba(255, 255, 255, 0.05)" : Colors.cardBorder,
   },
   topResultCardPressed: {
     opacity: 0.85,
-    backgroundColor: "rgba(255, 255, 255, 0.12)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.12)" : Colors.surfaceLight,
   },
   topResultImage: {
     width: 64,
@@ -256,7 +256,7 @@ export const styles = StyleSheet.create({
     marginRight: 10,
   },
   topResultTitle: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 16,
     fontFamily: "Inter_700Bold",
     marginBottom: 6,
@@ -267,13 +267,13 @@ export const styles = StyleSheet.create({
     gap: 6,
   },
   topResultBadge: {
-    backgroundColor: "rgba(255, 255, 255, 0.14)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.14)" : Colors.surfaceLight,
     paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: 4,
   },
   topResultBadgeText: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 11,
     fontFamily: "Inter_600SemiBold",
   },
@@ -371,7 +371,7 @@ export const styles = StyleSheet.create({
     minWidth: 140,
     paddingHorizontal: 22,
     borderRadius: 24,
-    backgroundColor: "rgba(38, 225, 154, 0.16)",
+    backgroundColor: Colors.darkMode ? "rgba(38, 225, 154, 0.16)" : Colors.primarySoft,
     borderWidth: 1,
     borderColor: "rgba(38, 225, 154, 0.35)",
     alignItems: "center",
@@ -381,7 +381,7 @@ export const styles = StyleSheet.create({
     opacity: 0.75,
   },
   retryButtonText: {
-    color: "#26e19a",
+    color: Colors.primary,
     fontSize: 14,
     fontFamily: "Inter_700Bold",
   },
@@ -487,11 +487,11 @@ export const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingVertical: 10,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: "rgba(255,255,255,0.06)",
+    borderBottomColor: Colors.darkMode ? "rgba(255,255,255,0.06)" : Colors.cardBorder,
   },
   suggestionInsertButton: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   suggestionRowPressed: {
-    backgroundColor: "rgba(255,255,255,0.07)",
+    backgroundColor: Colors.darkMode ? "rgba(255,255,255,0.07)" : Colors.surfaceLight,
   },
   suggestionIcon: {
     marginRight: 14,
@@ -530,4 +530,4 @@ export const styles = StyleSheet.create({
     fontSize: 12.5,
     fontFamily: "Inter_400Regular",
   },
-});
+}));

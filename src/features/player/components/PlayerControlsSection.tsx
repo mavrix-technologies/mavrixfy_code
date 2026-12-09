@@ -1,3 +1,4 @@
+import { useAppColors } from "@/contexts/AppearanceContext";
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { PlaybackInfo } from "./PlaybackInfo";
@@ -11,7 +12,7 @@ import type { Song } from "@/lib/musicData";
 import { usePlaybackProgressStore } from "@/services/audio/playbackProgressStore";
 import { usePlaybackPlayState } from "@/services/audio/PlaybackEngine";
 import { unescapeHtml } from "@/utils/stringUtils";
-import { styles } from "../styles/playerScreenStyles";
+import { useStyles } from "../styles/playerScreenStyles";
 import type { ArtworkQueueItem } from "./PlayerArtworkViews";
 import {
 PlayerPlayButton,
@@ -55,6 +56,7 @@ export interface PlayerControlsSectionProps {
   onSkip: (direction: "prev" | "next") => void;
   onTogglePlay: () => void;
   onToggleRepeat: () => void;
+  onVideoBackdrop?: boolean;
 }
 
 interface SyncedSongTitleProps {
@@ -68,7 +70,6 @@ interface SyncedSongTitleProps {
   isShortScreen: boolean;
   isVeryShortScreen: boolean;
   interactionReady: boolean;
-  fadeColor?: string;
 }
 
 const SyncedSongTitle = React.memo(function SyncedSongTitle({
@@ -82,8 +83,8 @@ const SyncedSongTitle = React.memo(function SyncedSongTitle({
   isShortScreen,
   isVeryShortScreen,
   interactionReady,
-  fadeColor = "rgba(8, 10, 16, 0.98)",
 }: SyncedSongTitleProps) {
+  const styles = useStyles();
   const titleFontSize = isVeryShortScreen ? 20 : isShortScreen ? 22 : 24;
   const titleLineHeight = isVeryShortScreen ? 24 : isShortScreen ? 26 : 29;
   const artistFontSize = isVeryShortScreen ? 12 : isShortScreen ? 13 : 13.5;
@@ -148,9 +149,6 @@ const SyncedSongTitle = React.memo(function SyncedSongTitle({
                     ]}
                     velocity={14}
                     paused={!interactionReady}
-                    showFade
-                    fadeColor={fadeColor}
-                    fadeWidth={22}
                     startDelay={1500}
                     endDelay={1200}
                   />
@@ -168,9 +166,6 @@ const SyncedSongTitle = React.memo(function SyncedSongTitle({
                     ]}
                     velocity={11}
                     paused={!interactionReady}
-                    showFade
-                    fadeColor={fadeColor}
-                    fadeWidth={20}
                     startDelay={1700}
                     endDelay={1200}
                   />
@@ -230,9 +225,6 @@ const SyncedSongTitle = React.memo(function SyncedSongTitle({
         ]}
         velocity={14}
         paused={!interactionReady}
-        showFade
-        fadeColor={fadeColor}
-        fadeWidth={22}
         startDelay={1500}
         endDelay={1200}
       />
@@ -249,9 +241,6 @@ const SyncedSongTitle = React.memo(function SyncedSongTitle({
         ]}
         velocity={11}
         paused={!interactionReady}
-        showFade
-        fadeColor={fadeColor}
-        fadeWidth={20}
         startDelay={1700}
         endDelay={1200}
       />
@@ -294,14 +283,17 @@ export const PlayerControlsSection = React.memo(function PlayerControlsSection({
   onSkip,
   onTogglePlay,
   onToggleRepeat,
+  onVideoBackdrop = false,
 }: PlayerControlsSectionProps) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   return (
     <View style={{ flexGrow: 0 }}>
       <View
         style={[
           styles.songBlock,
           {
-            marginTop: isVeryShortScreen ? 12 : isShortScreen ? 15 : 18,
+            marginTop: isVeryShortScreen ? 6 : isShortScreen ? 8 : 10,
             marginHorizontal: isShortScreen ? 12 : 14,
           },
         ]}
@@ -316,7 +308,7 @@ export const PlayerControlsSection = React.memo(function PlayerControlsSection({
           <MaterialIcons
             name="queue-music"
             size={songDetailIconSize}
-            color="rgba(255, 255, 255, 0.75)"
+            color={onVideoBackdrop ? "rgba(255, 255, 255, 0.85)" : Colors.darkMode ? "rgba(255, 255, 255, 0.75)" : Colors.subtext}
           />
         </SmoothControlButton>
 
@@ -339,7 +331,7 @@ export const PlayerControlsSection = React.memo(function PlayerControlsSection({
           iconSize={songDetailIconSize + 1}
           style={styles.songDetailCleanActionBtn}
           activeColor={selectedControlIconColor}
-          inactiveColor="rgba(255, 255, 255, 0.75)"
+          inactiveColor={onVideoBackdrop ? "rgba(255, 255, 255, 0.82)" : Colors.subtext}
           hitSlop={14}
           accessibilityLabel={
             liked ? "Remove from Liked Songs" : "Add to Liked Songs"
@@ -352,6 +344,7 @@ export const PlayerControlsSection = React.memo(function PlayerControlsSection({
           key={screenSong.id}
           totalSongSec={screenSong.duration}
           isShortScreen={isShortScreen}
+          onDarkBackground={onVideoBackdrop}
           seekTo={onSeekTo}
           onSeekingChange={onSeekingChange}
         />
@@ -360,10 +353,12 @@ export const PlayerControlsSection = React.memo(function PlayerControlsSection({
           style={[
             styles.controlsRow,
             {
-              marginTop: isShortScreen ? 2 : 4,
+              marginTop: onVideoBackdrop
+                ? (isShortScreen ? -4 : -2)
+                : (isShortScreen ? 2 : 4),
               marginHorizontal: (isShortScreen ? 16 : 20)
                 - (playerIconBtnStyle.width - shuffleRepeatIconSize) / 2,
-              marginBottom: isShortScreen ? 2 : 4,
+              marginBottom: 0,
               gap: controlsRowGap,
             },
           ]}
@@ -373,6 +368,9 @@ export const PlayerControlsSection = React.memo(function PlayerControlsSection({
               styles.roundIconButton,
               playerIconBtnStyle,
             ]}
+            accessibilityRole="button"
+            accessibilityLabel={playerIsShuffled ? "Shuffle on" : "Shuffle off"}
+            accessibilityState={{ selected: playerIsShuffled }}
             onPress={onToggleShuffle}
           >
               <MaterialCommunityIcons
@@ -397,7 +395,7 @@ export const PlayerControlsSection = React.memo(function PlayerControlsSection({
             buttonSize={playButtonSize}
             iconSize={playIconSize}
             active={playbackActive}
-            onAccentColor="#060A0F"
+            onAccentColor={Colors.onPrimaryFill}
             onPress={onTogglePlay}
           />
 
@@ -417,6 +415,9 @@ export const PlayerControlsSection = React.memo(function PlayerControlsSection({
               styles.roundIconButton,
               playerIconBtnStyle,
             ]}
+            accessibilityRole="button"
+            accessibilityLabel={`Repeat: ${playerRepeatMode}`}
+            accessibilityState={{ selected: playerRepeatMode !== "off" }}
             onPress={onToggleRepeat}
           >
             <MaterialCommunityIcons
@@ -426,9 +427,20 @@ export const PlayerControlsSection = React.memo(function PlayerControlsSection({
             />
           </SmoothControlButton>
         </View>
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16 }}>
-          <PlaybackInfo />
-          <AudioOutputPicker />
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            paddingHorizontal: isShortScreen ? 16 : 20,
+            marginTop: onVideoBackdrop
+              ? (isShortScreen ? 4 : 8)
+              : (isShortScreen ? 10 : 14),
+            paddingBottom: isShortScreen ? 4 : 6,
+          }}
+        >
+          <PlaybackInfo color={onVideoBackdrop ? "rgba(255, 255, 255, 0.78)" : undefined} />
+          <AudioOutputPicker compact color={onVideoBackdrop ? "#FFFFFF" : undefined} />
         </View>
       </View>
     </View>

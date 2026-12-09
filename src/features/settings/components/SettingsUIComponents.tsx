@@ -1,6 +1,9 @@
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
+import { triggerImpact } from "@/lib/haptics";
 import Ionicons from "@expo/vector-icons/Ionicons";
+import { ImpactFeedbackStyle } from "expo-haptics";
 import React from "react";
-import { ActivityIndicator,Pressable,StyleSheet,Text,View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 
 export function SegmentPicker<T extends string | number>({
   options,
@@ -13,6 +16,8 @@ export function SegmentPicker<T extends string | number>({
   loadingValue?: T | null;
   onChange: (value: T) => void;
 }) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   return (
     <View style={styles.segmentTrack}>
       {options.map((opt) => {
@@ -22,16 +27,22 @@ export function SegmentPicker<T extends string | number>({
           <Pressable
             key={String(opt.value)}
             disabled={Boolean(loadingValue)}
+            accessibilityRole="button"
+            accessibilityLabel={opt.label}
+            accessibilityState={{ selected, disabled: Boolean(loadingValue) }}
             style={[styles.segmentTab, selected && styles.segmentTabSelected]}
-            onPress={() => onChange(opt.value)}
+            onPress={() => {
+              void triggerImpact(ImpactFeedbackStyle.Light);
+              onChange(opt.value);
+            }}
           >
             {isLoading ? (
-              <ActivityIndicator size="small" color="#FFFFFF" style={{ transform: [{ scale: 0.75 }] }} />
+              <ActivityIndicator size="small" color={Colors.text} style={{ transform: [{ scale: 0.75 }] }} />
             ) : opt.icon ? (
               <Ionicons
                 name={opt.icon}
                 size={18}
-                color={selected ? "#FFFFFF" : "rgba(255, 255, 255, 0.45)"}
+                color={selected ? Colors.text : Colors.subtext}
               />
             ) : (
               <Text
@@ -69,10 +80,19 @@ export function SimpleRow({
   danger = false,
   isLast = false,
 }: SimpleRowProps) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   return (
     <Pressable
       disabled={!onPress}
-      onPress={onPress}
+      onPress={
+        onPress
+          ? () => {
+              void triggerImpact(ImpactFeedbackStyle.Light);
+              onPress();
+            }
+          : undefined
+      }
       accessibilityRole={onPress ? "button" : undefined}
       accessibilityLabel={title}
       style={({ pressed }) => [
@@ -84,7 +104,7 @@ export function SimpleRow({
       <Ionicons
         name={icon}
         size={22}
-        color={danger ? "#FF5252" : "rgba(255, 255, 255, 0.7)"}
+        color={danger ? Colors.error : Colors.subtext}
         style={styles.rowIcon}
       />
       <Text style={[styles.rowTitle, danger && styles.rowTitleDanger]}>
@@ -97,7 +117,7 @@ export function SimpleRow({
             <Ionicons
               name="chevron-forward"
               size={18}
-              color="rgba(255, 255, 255, 0.25)"
+              color={Colors.darkMode ? "rgba(255, 255, 255, 0.25)" : Colors.subtext}
             />
           ) : null)}
       </View>
@@ -105,7 +125,7 @@ export function SimpleRow({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   row: {
     flexDirection: "row",
     alignItems: "center",
@@ -115,22 +135,22 @@ const styles = StyleSheet.create({
   },
   rowDivider: {
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: "rgba(255, 255, 255, 0.07)",
+    borderBottomColor: Colors.darkMode ? "rgba(255, 255, 255, 0.07)" : Colors.cardBorder,
   },
   rowActive: {
-    backgroundColor: "rgba(255, 255, 255, 0.03)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.03)" : Colors.surfaceLight,
   },
   rowIcon: {
     marginRight: 14,
   },
   rowTitle: {
     flex: 1,
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 15.5,
     fontFamily: "Inter_500Medium",
   },
   rowTitleDanger: {
-    color: "#FF5252",
+    color: Colors.darkMode ? "#FF5252" : Colors.error,
   },
   rowRight: {
     flexDirection: "row",
@@ -140,15 +160,15 @@ const styles = StyleSheet.create({
   },
   rowValue: {
     flexShrink: 1,
-    color: "rgba(255, 255, 255, 0.45)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.45)" : Colors.subtext,
     fontSize: 14.5,
     fontFamily: "Inter_400Regular",
   },
   segmentTrack: {
     flexDirection: "row",
-    backgroundColor: "rgba(0, 0, 0, 0.35)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.08)" : "rgba(15, 23, 42, 0.06)",
     borderRadius: 10,
-    padding: 3.5,
+    padding: 3,
   },
   segmentTab: {
     flex: 1,
@@ -158,16 +178,17 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   segmentTabSelected: {
-    backgroundColor: "rgba(255, 255, 255, 0.15)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.16)" : "#FFFFFF",
+    boxShadow: Colors.darkMode ? "0px 1px 3px rgba(0, 0, 0, 0.2)" : "0px 1px 3px rgba(0, 0, 0, 0.08)",
   },
   segmentTabText: {
     textAlign: "center",
-    color: "rgba(255, 255, 255, 0.45)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.45)" : Colors.subtext,
     fontSize: 13.5,
     fontFamily: "Inter_500Medium",
   },
   segmentTabTextSelected: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontFamily: "Inter_600SemiBold",
   },
-});
+}));

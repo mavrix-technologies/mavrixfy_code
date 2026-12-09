@@ -33,7 +33,7 @@ import DraggableFlatList, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import AdMobBanner from "@/components/AdMobBanner";
-import Colors from "@/constants/colors";
+import { useAppColors } from "@/contexts/AppearanceContext";
 import { usePlayerActions } from "@/contexts/PlayerContext";
 import { triggerImpact } from "@/lib/haptics";
 import { type Song } from "@/lib/musicData";
@@ -44,7 +44,7 @@ import {
 } from "@/services/audio/PlaybackEngine";
 import { resolveQueueDragMove } from "@/services/audio/queueDrag";
 
-import { QUEUE_ROW_HEIGHT, s } from "./styles/queueBottomSheetStyles";
+import { QUEUE_ROW_HEIGHT, useS } from "./styles/queueBottomSheetStyles";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 type QueueItem = {
@@ -69,6 +69,8 @@ const QueueRow = React.memo(
     onDrag,
     isDragging,
   }: QueueRowProps) => {
+  const Colors = useAppColors();
+  const s = useS();
     const handlePress = useCallback(() => {
       if (isDragging) return;
       onPress(item);
@@ -115,7 +117,7 @@ const QueueRow = React.memo(
           <Ionicons
             name="menu"
             size={22}
-            color={isDragging ? Colors.primary : "#8E8E93"}
+            color={isDragging ? Colors.primary : Colors.subtext}
           />
         </Pressable>
       </View>
@@ -132,6 +134,8 @@ type QueueHeaderProps = {
   onTimer: () => void;
 };
 const QueueHeader = React.memo(({ upcomingQueueLength, isShuffled, sleepTimer, onShuffle, onTimer }: QueueHeaderProps) => {
+  const Colors = useAppColors();
+  const s = useS();
   return (
     <View style={s.queueHeader}>
       <View style={s.handleTitleRow}>
@@ -149,7 +153,7 @@ const QueueHeader = React.memo(({ upcomingQueueLength, isShuffled, sleepTimer, o
             accessibilityLabel="Shuffle queue"
             accessibilityState={{ selected: isShuffled }}
           >
-            <Ionicons name="shuffle" size={22} color={isShuffled ? Colors.primary : "#FFFFFF"} />
+            <Ionicons name="shuffle" size={22} color={isShuffled ? Colors.primary : Colors.text} />
             <Text style={[s.headerButtonLabel, isShuffled && s.headerButtonLabelActive]} numberOfLines={1}>Shuffle</Text>
           </Pressable>
           <Pressable
@@ -158,7 +162,7 @@ const QueueHeader = React.memo(({ upcomingQueueLength, isShuffled, sleepTimer, o
             accessibilityRole="button"
             accessibilityLabel={sleepTimer ? `Sleep timer: ${sleepTimer.label}` : "Sleep timer"}
           >
-            <Ionicons name="timer-outline" size={22} color={sleepTimer ? Colors.primary : "#FFFFFF"} />
+            <Ionicons name="timer-outline" size={22} color={sleepTimer ? Colors.primary : Colors.text} />
             <Text style={[s.headerButtonLabel, sleepTimer && s.headerButtonLabelActive]} numberOfLines={1}>
               {sleepTimer?.label ?? "Timer"}
             </Text>
@@ -179,6 +183,8 @@ const QueueNowPlaying = React.memo(
     nowPlaying,
     onPress,
   }: QueueNowPlayingProps) => {
+  const Colors = useAppColors();
+  const s = useS();
     const { isPlaying } = usePlaybackPlayState();
     const { togglePlay } = usePlayerActions();
     if (!nowPlaying) return null;
@@ -251,6 +257,8 @@ type QueueContentProps = {
 
 /** Playback subscriptions and list allocations exist only while the sheet is visible. */
 export const QueueContent = React.memo(({ interactionReady, onClose, onReady, nativeScreen = false, onOpenPlayer }: QueueContentProps) => {
+  const Colors = useAppColors();
+  const s = useS();
   const insets = useSafeAreaInsets();
   const [timerOpen, setTimerOpen] = useState(false);
   const handleTimerBack = useCallback(() => setTimerOpen(false), []);
@@ -430,7 +438,7 @@ export const QueueContent = React.memo(({ interactionReady, onClose, onReady, na
         windowSize={7}
         ListEmptyComponent={
           <View style={s.emptyState}>
-            <Ionicons name="list" size={40} color="#4A4A4A" />
+            <Ionicons name="list" size={40} color={Colors.darkMode ? "#4A4A4A" : Colors.subtext} />
             <Text style={s.emptyTitle}>Queue is empty</Text>
             <Text style={s.emptySubtitle}>
               Add songs to your queue to see them here
@@ -455,6 +463,7 @@ type QueueSheetState = {
 
 /** Keep native layout ready; release the list only after a current close completes. */
 const QueueBottomSheet = ({ onSheetChange, ref }: Props) => {
+  const s = useS();
   const sheetRef = useRef<BottomSheet>(null);
   const contentReady = useRef(false);
   const revision = useRef(0);
@@ -535,7 +544,7 @@ const QueueBottomSheet = ({ onSheetChange, ref }: Props) => {
   ), []);
   const renderHandle = useCallback(() => (
     <View style={s.handleContainer}><View style={s.handle} /></View>
-  ), []);
+  ), [s.handle, s.handleContainer]);
 
   return (
     <BottomSheet

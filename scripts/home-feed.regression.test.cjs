@@ -1,3 +1,4 @@
+const withAppearanceMocks = require("./appearance-test-mocks.cjs");
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -34,11 +35,12 @@ function harness(file, dependencies, globals = {}) {
   const module = { exports: {} };
   vm.runInNewContext(ts.transpileModule(fs.readFileSync(file, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
-  }).outputText, { module, exports: module.exports, ...globals, require(name) {
+  }).outputText, { module, exports: module.exports, ...globals, require: withAppearanceMocks(function(name) {
+    if (name === "@/lib/colorMath") return require("../src/lib/colorMath.ts");
     if (name === 'react') return react;
     if (!(name in imports)) throw new Error(`Unexpected import ${name}`);
     return imports[name];
-  } });
+  }) });
   return {
     exports: module.exports,
     render(fn) {
@@ -53,6 +55,90 @@ function harness(file, dependencies, globals = {}) {
 const flush = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); };
 function deferred() { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; }
 const category = { id: 'trending', title: 'Trending', results: [{ id: 'playlist' }] };
+
+test('Home applies AI choices to real catalog rows and keeps history and unranked candidates', () => {
+  const { buildHomeCuration, applyHomeCuration } = harness('src/features/home/hooks/homeCuration.ts', {
+    './useHomeSectionData': { HOME_CATEGORY_TITLES: {} },
+  }).exports;
+  const firstSong = { id: 'song-1', title: 'First', artist: 'Artist', audioUrl: 'https://example.test/private-stream' };
+  const secondSong = { id: 'song-2', title: 'Second', artist: 'Band' };
+  const thirdSong = { id: 'song-3', title: 'Third', artist: 'Singer' };
+  const recent = { id: 'recently-played', type: 'recently-played' };
+  const artists = { id: 'artists', type: 'artists' };
+  const quickPicks = { id: 'youtube-quick-picks', type: 'youtube-quick-picks' };
+  const chart = { id: 'top-chart', type: 'youtube-section', section: {
+    title: 'Trending India', category: 'trending', songs: [firstSong, secondSong, thirdSong], playlists: [],
+  } };
+  const content = {
+    rows: [quickPicks, recent, chart, artists],
+    quickPicks: [firstSong, secondSong],
+    artists: [{ id: 'one', name: 'One' }, { id: 'two', name: 'Two' }],
+    publicPlaylists: [],
+  };
+  const { body, groupIds } = buildHomeCuration('All', content);
+  assert.equal(JSON.parse(body).category, 'All');
+  assert.doesNotMatch(body, /private-stream|recently-played|song-1/);
+  assert.equal(buildHomeCuration('Recently Played', content).body, null);
+  assert.equal(applyHomeCuration(content, groupIds, null), content);
+  const curated = applyHomeCuration(content, groupIds, [
+    { group: 1, picks: [1, 1, -1, 32, '0'] },
+    { group: 2, picks: [1] },
+    { group: 0, picks: [1] },
+  ]);
+  assert.equal(curated.rows.map(row => row.id).join(','), 'top-chart,recently-played,artists,youtube-quick-picks');
+  assert.equal(curated.rows[1], recent);
+  assert.equal(curated.rows[0].section.songs.map(song => song.id).join(','), 'song-2,song-1,song-3');
+  assert.equal(curated.rows[0].section.songs[1], firstSong);
+  assert.equal(curated.quickPicks[0], secondSong);
+  assert.equal(curated.artists[0].id, 'two');
+  assert.equal(curated.suggestedIds.has('song-2'), true);
+  assert.equal(curated.suggestedIds.has('song-3'), false);
+});
+
+test('the Home Worker caches one validated ranking per input and enforces a separate budget', async t => {
+  const { DatabaseSync } = require('node:sqlite');
+  const { default: worker, HomeFeedCurator } = await import('../workers/mavrixfy-ai/src/index.js');
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  const curator = new HomeFeedCurator({ storage: { sql: { exec(query, ...values) {
+    const statement = db.prepare(query);
+    if (query.startsWith('SELECT')) return { toArray: () => statement.all(...values) };
+    statement.run(...values);
+  } } } }, { GEMINI_HOME_API_KEY: 'home-test-key', GEMINI_API_KEY: 'chat-test-key', AI_HOME_DAILY_TOTAL: '1' });
+
+  let providerCalls = 0;
+  t.mock.method(globalThis, 'fetch', async (_url, request) => {
+    providerCalls++;
+    assert.equal(request.headers['x-goog-api-key'], 'home-test-key');
+    const payload = JSON.parse(request.body);
+    const input = JSON.parse(payload.contents[0].parts[0].text);
+    assert.equal(input.category, 'Trending');
+    assert.equal(input.groups[0].title, 'Current India chart');
+    assert.equal(input.userId, undefined);
+    return Response.json({ candidates: [{ content: { parts: [{
+      text: '{"ranks":[{"group":0,"picks":[1,1,99,0]},{"group":9,"picks":[0]}]}',
+    }] } }] });
+  });
+  const env = {
+    AI_HOME_LIMITER: { limit: async () => ({ success: true }) },
+    AI_HOME_CURATOR: { idFromName: key => key, get: () => ({
+      fetch: (url, init) => curator.fetch(new Request(url, init)),
+    }) },
+  };
+  const post = body => worker.fetch(new Request('https://example.test/api/home/curate', {
+    method: 'POST', body: JSON.stringify(body),
+  }), env);
+  const input = { category: 'Trending', userId: 'local-account',
+    groups: [{ title: 'Current India chart', kind: 'songs', items: ['First Song', 'Second Song'] }] };
+  assert.equal((await post({ ...input, category: 'Recently Played' })).status, 400);
+  for (const response of await Promise.all([post(input), post(input)])) {
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ranks: [{ group: 0, picks: [1, 0] }] });
+  }
+  assert.equal((await post({ ...input, category: 'Songs' })).status, 503);
+  assert.equal((await post(input)).status, 200);
+  assert.equal(providerCalls, 1);
+});
 
 function feedFixture({ online = true, snapshot = null, official } = {}) {
   const mode = { online, snapshot, requests: [], recent: [], clears: 0, reconnect() {}, focus() {}, invalidate() {} };
@@ -189,22 +275,24 @@ test('leaving festival mode resumes a cancelled ambient extraction for the curre
   const jsx = (type, props) => ({ type, props });
   const h = harness('src/features/home/components/HomeAmbientBackdrop.tsx', react => ({
     'react/jsx-runtime': { jsx, jsxs: jsx },
-    '@/constants/colors': { __esModule: true, default: { background: '#000' } },
-    '@/lib/colorExtractor': { extractArtworkColors: url => { calls.push(url); return url === 'a' ? Promise.resolve({ accent: 'a' }) : pendingB.promise; },
-      getArtworkAmbientGradientStops: color => [color, color, color, color], colorWithAlpha: color => color,
+    '@/constants/colors': require('../src/constants/colors.ts'),
+    '../constants/aiFlowColors': require('../src/features/home/constants/aiFlowColors.ts'),
+    '@/lib/colorExtractor': { extractArtworkColors: url => { calls.push(url); return url === 'a' ? Promise.resolve({ accent: '#080' }) : pendingB.promise; },
+      colorWithAlpha: color => color,
       ARTWORK_AMBIENT_GRADIENT_LOCATIONS: [0, 0.2, 0.6, 1], ARTWORK_AMBIENT_TRANSITION_DURATION_MS: 200 },
     '@/services/audio/PlaybackEngine': { usePlaybackNowPlaying: () => ({ currentSong: { coverUrl: cover } }) },
     'expo-linear-gradient': { LinearGradient: 'Gradient' },
     'react-native': { StyleSheet: { create: value => value } },
     'react-native-reanimated': { __esModule: true, default: { View: 'Animated' }, Easing: { bezier() {} },
+      useReducedMotion: () => false, interpolate: () => 0,
       useSharedValue: value => react.useRef({ value }).current, useAnimatedStyle: fn => fn(), withTiming: value => value },
   }));
   const render = () => h.render(m => m.HomeAmbientBackdrop({ themeConfig: { enabled: festival } }));
   render(); await flush(); render();
   cover = 'b'; render(); festival = true; render(); festival = false; render();
   assert.deepEqual(calls, ['a', 'b', 'b'], 'the previous artwork cache cannot suppress a cancelled current extraction');
-  pendingB.resolve({ accent: 'b' }); await flush();
-  assert.ok(JSON.stringify(render()).includes('"b"'), 'the current artwork colors replace the previous cached colors');
+  pendingB.resolve({ accent: '#00f' }); await flush();
+  assert.ok(JSON.stringify(render()).includes('"#D7D8FB"'), 'the current artwork colors replace the previous cached colors');
 });
 
 function showcaseFixture({ raw = null, storageError = false } = {}) {

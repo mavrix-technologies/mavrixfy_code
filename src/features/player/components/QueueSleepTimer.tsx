@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import Colors from "@/constants/colors";
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import { usePlayerActions } from "@/contexts/PlayerContext";
 import {
   formatSleepTimerDuration,
@@ -17,12 +17,16 @@ const HOURS = Array.from({ length: 24 }, (_, value) => value);
 const MINUTES = Array.from({ length: 60 }, (_, value) => value);
 
 /** A page inside the queue sheet; it never opens another modal or route. */
-export default function QueueSleepTimer({ onBack, embedded = false, primaryColor = "#FFFFFF", secondaryColor = "#A0A0A0" }: {
+export default function QueueSleepTimer({ onBack, embedded = false, primaryColor: primaryColorProp, secondaryColor: secondaryColorProp }: {
   onBack: () => void;
   embedded?: boolean;
   primaryColor?: string;
   secondaryColor?: string;
 }) {
+  const Colors = useAppColors();
+  const styles = useStyles();
+  const primaryColor = primaryColorProp ?? Colors.text;
+  const secondaryColor = secondaryColorProp ?? Colors.subtext;
   const { sleepTimer, setSleepTimer, clearSleepTimer } = usePlayerActions();
   const insets = useSafeAreaInsets();
   const [duration, setDuration] = useState(() => sleepTimer?.endsAt
@@ -44,7 +48,7 @@ export default function QueueSleepTimer({ onBack, embedded = false, primaryColor
     <View style={embedded && styles.timerFooter}>
           <Pressable onPress={() => applyTimer("end-of-stack")}
             style={({ pressed }) => [styles.option, embedded && styles.embeddedOption, pressed && styles.pressed]} accessibilityRole="button">
-            <Ionicons name="list-outline" size={22} color={embedded ? primaryColor : "#FFFFFF"} />
+            <Ionicons name="list-outline" size={22} color={embedded ? primaryColor : Colors.text} />
             <Text style={[styles.optionText, embedded && { color: primaryColor }]}>End of queue</Text>
             {sleepTimer?.mode === "end-of-stack" && <Ionicons name="checkmark" size={22} color={embedded ? primaryColor : Colors.primary} />}
           </Pressable>
@@ -64,7 +68,7 @@ export default function QueueSleepTimer({ onBack, embedded = false, primaryColor
     <View style={[styles.page, embedded ? styles.embeddedPage : styles.modalPage]}>
       {!embedded && <View style={styles.header}>
         <Pressable onPress={onBack} style={styles.back} accessibilityRole="button" accessibilityLabel="Back to queue">
-          <Ionicons name="chevron-back" size={23} color="#FFFFFF" />
+          <Ionicons name="chevron-back" size={23} color={Colors.text} />
           <Text style={styles.backText}>Back</Text>
         </Pressable>
         <Text style={styles.title}>Sleep timer</Text>
@@ -79,16 +83,16 @@ export default function QueueSleepTimer({ onBack, embedded = false, primaryColor
               <Text style={[styles.unit, embedded && { color: secondaryColor }]}>Hours</Text>
               <Picker selectedValue={hours} onValueChange={(value: number) => setDuration(previous => value * 60 + previous % 60)}
                 style={[styles.picker, embedded && [styles.embeddedPicker, { color: primaryColor }]]} itemStyle={[styles.pickerItem, embedded && [styles.embeddedPickerItem, { color: primaryColor }]]} mode={embedded ? "dialog" : "dropdown"}
-                dropdownIconColor={embedded ? primaryColor : "#FFFFFF"} accessibilityLabel="Timer hours">
-                {HOURS.map(value => <Picker.Item key={value} label={String(value)} value={value} color={embedded ? primaryColor : "#FFFFFF"} style={embedded ? styles.embeddedAndroidItem : styles.androidItem} />)}
+                dropdownIconColor={embedded ? primaryColor : Colors.text} accessibilityLabel="Timer hours">
+                {HOURS.map(value => <Picker.Item key={value} label={String(value)} value={value} color={embedded ? primaryColor : Colors.text} style={embedded ? styles.embeddedAndroidItem : styles.androidItem} />)}
               </Picker>
             </View>
             <View style={styles.column}>
               <Text style={[styles.unit, embedded && { color: secondaryColor }]}>Minutes</Text>
               <Picker selectedValue={minutes} onValueChange={(value: number) => setDuration(previous => Math.floor(previous / 60) * 60 + value)}
                 style={[styles.picker, embedded && [styles.embeddedPicker, { color: primaryColor }]]} itemStyle={[styles.pickerItem, embedded && [styles.embeddedPickerItem, { color: primaryColor }]]} mode={embedded ? "dialog" : "dropdown"}
-                dropdownIconColor={embedded ? primaryColor : "#FFFFFF"} accessibilityLabel="Timer minutes">
-                {MINUTES.map(value => <Picker.Item key={value} label={String(value).padStart(2, "0")} value={value} color={embedded ? primaryColor : "#FFFFFF"} style={embedded ? styles.embeddedAndroidItem : styles.androidItem} />)}
+                dropdownIconColor={embedded ? primaryColor : Colors.text} accessibilityLabel="Timer minutes">
+                {MINUTES.map(value => <Picker.Item key={value} label={String(value).padStart(2, "0")} value={value} color={embedded ? primaryColor : Colors.text} style={embedded ? styles.embeddedAndroidItem : styles.androidItem} />)}
               </Picker>
             </View>
           </View>
@@ -109,10 +113,10 @@ export default function QueueSleepTimer({ onBack, embedded = false, primaryColor
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   page: { flex: 1 },
   scroll: { flex: 1, minHeight: 0 },
-  modalPage: { ...StyleSheet.absoluteFillObject, backgroundColor: "#1A1A1A" },
+  modalPage: { ...StyleSheet.absoluteFillObject, backgroundColor: Colors.darkMode ? "#1A1A1A" : Colors.surface },
   embeddedPage: { backgroundColor: "transparent", minHeight: 0, paddingBottom: 12 },
   embeddedContent: { flexGrow: 1, justifyContent: "center", paddingHorizontal: 0, paddingBottom: 12, gap: 12 },
   pickerArea: { justifyContent: "center", paddingVertical: 8 },
@@ -122,27 +126,27 @@ const styles = StyleSheet.create({
   embeddedAndroidItem: { backgroundColor: "transparent", fontSize: 18 },
   header: { paddingHorizontal: 18, paddingBottom: 24 },
   back: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", minHeight: 44, gap: 4, marginLeft: -6 },
-  backText: { color: "#FFFFFF", fontSize: 15, fontFamily: "Inter_500Medium" },
-  title: { color: "#FFFFFF", fontSize: 25, lineHeight: 32, fontFamily: "Inter_700Bold", marginTop: 8 },
+  backText: { color: Colors.text, fontSize: 15, fontFamily: "Inter_500Medium" },
+  title: { color: Colors.text, fontSize: 25, lineHeight: 32, fontFamily: "Inter_700Bold", marginTop: 8 },
   content: { paddingHorizontal: 24, gap: 24 },
-  subtitle: { color: "#A0A0A0", fontSize: 14, fontFamily: "Inter_400Regular" },
-  pickers: { flexDirection: "row", gap: 12, borderRadius: 18, padding: 12, backgroundColor: "#252525" },
+  subtitle: { color: Colors.darkMode ? "#A0A0A0" : Colors.subtext, fontSize: 14, fontFamily: "Inter_400Regular" },
+  pickers: { flexDirection: "row", gap: 12, borderRadius: 18, padding: 12, backgroundColor: Colors.darkMode ? "#252525" : Colors.surface },
   column: { flex: 1, minWidth: 0 },
-  unit: { color: "#A0A0A0", fontSize: 12, fontFamily: "Inter_500Medium", textAlign: "center", marginBottom: 4 },
-  picker: { width: "100%", height: Platform.OS === "ios" ? 216 : 56, color: "#FFFFFF" },
-  pickerItem: { color: "#FFFFFF", fontSize: 24 },
-  androidItem: { color: "#FFFFFF", backgroundColor: "#252525", fontSize: 18 },
-  start: { minHeight: 52, borderRadius: 26, justifyContent: "center", alignItems: "center", paddingHorizontal: 16, backgroundColor: Colors.primary },
+  unit: { color: Colors.darkMode ? "#A0A0A0" : Colors.subtext, fontSize: 12, fontFamily: "Inter_500Medium", textAlign: "center", marginBottom: 4 },
+  picker: { width: "100%", height: Platform.OS === "ios" ? 216 : 56, color: Colors.text },
+  pickerItem: { color: Colors.text, fontSize: 24 },
+  androidItem: { color: Colors.text, backgroundColor: Colors.darkMode ? "#252525" : Colors.surface, fontSize: 18 },
+  start: { minHeight: 52, borderRadius: 26, justifyContent: "center", alignItems: "center", paddingHorizontal: 16, backgroundColor: Colors.primaryFill },
   timerFooter: { flexShrink: 0, paddingTop: 8, flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 12 },
   embeddedStart: { minHeight: 44, maxWidth: "100%", flexShrink: 1, borderRadius: 22, paddingHorizontal: 16, marginLeft: "auto" },
   startText: { color: "#000000", fontSize: 15, fontFamily: "Inter_700Bold", textAlign: "center" },
-  option: { flexDirection: "row", alignItems: "center", minHeight: 54, gap: 12, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: "#393939" },
+  option: { flexDirection: "row", alignItems: "center", minHeight: 54, gap: 12, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Colors.darkMode ? "#393939" : Colors.cardBorder },
   embeddedOption: { flexGrow: 1, flexShrink: 1, flexBasis: 140, minWidth: 0, minHeight: 44, gap: 8, paddingVertical: 8, borderBottomWidth: 0 },
-  optionText: { flex: 1, color: "#FFFFFF", fontSize: 15, fontFamily: "Inter_500Medium" },
+  optionText: { flex: 1, color: Colors.text, fontSize: 15, fontFamily: "Inter_500Medium" },
   activeTimer: { flexDirection: "row", alignItems: "center", gap: 12 },
-  status: { flex: 1, color: "#A0A0A0", fontSize: 13, fontFamily: "Inter_400Regular" },
+  status: { flex: 1, color: Colors.darkMode ? "#A0A0A0" : Colors.subtext, fontSize: 13, fontFamily: "Inter_400Regular" },
   turnOff: { minHeight: 40, justifyContent: "center", paddingHorizontal: 8 },
   turnOffText: { color: Colors.primary, fontSize: 14, fontFamily: "Inter_600SemiBold" },
   disabled: { opacity: 0.4 },
   pressed: { opacity: 0.7 },
-});
+}));

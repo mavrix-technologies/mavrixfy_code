@@ -1,4 +1,4 @@
-import Colors from "@/constants/colors";
+import { useAppColors } from "@/contexts/AppearanceContext";
 import { extractArtworkColors,type ArtworkPalette } from "@/lib/colorExtractor";
 import { triggerImpact } from "@/lib/haptics";
 import { showGlobalToast } from "@/utils/globalToast";
@@ -22,10 +22,12 @@ import { SpotifyShareActions } from "./share/SpotifyShareActions";
 import {
 buildShareMessage,
 DEFAULT_CARD_PALETTES,
-styles,
+useStyles,
 } from "./share/shareModalStyles";
 
 export const ShareModal = memo(function ShareModal() {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const [data, setData] = useState<ShareSheetData | null>(null);
   const [selectedBgColor, setSelectedBgColor] = useState<string>(DEFAULT_CARD_PALETTES[0]);
   const [palette, setPalette] = useState<ArtworkPalette | null>(null);
@@ -190,7 +192,7 @@ export const ShareModal = memo(function ShareModal() {
     } catch {
       // user dismissed system share
     }
-  }, [data]);
+  }, [Colors, data]);
 
   if (!data) return null;
 
@@ -222,7 +224,7 @@ export const ShareModal = memo(function ShareModal() {
               accessibilityLabel="Close share modal"
               accessibilityRole="button"
             >
-              <Ionicons name="close" size={20} color="#FFFFFF" />
+              <Ionicons name="close" size={20} color={Colors.text} />
             </Pressable>
           </View>
 

@@ -5,7 +5,7 @@
  * Supports offline playback
  */
 
-import Colors from '@/constants/colors';
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import { useDownloads,useSongDownload } from '@/contexts/DownloadContext';
 import { formatBytes } from '@/lib/downloads/storagePolicy';
 import { triggerImpact } from '@/lib/haptics';
@@ -31,11 +31,14 @@ interface DownloadButtonProps {
 export default function DownloadButton({
   song,
   size = 24,
-  color = Colors.text,
+  color: colorProp,
   onDownloadDeleted,
   style,
   showLabel = false,
 }: DownloadButtonProps) {
+  const Colors = useAppColors();
+  const styles = useStyles();
+  const color = colorProp ?? Colors.text;
   const { downloadSong, removeDownload } = useDownloads();
   const [isPreparing, setIsPreparing] = useState(false);
   const download = useSongDownload(song.id);
@@ -167,7 +170,7 @@ export default function DownloadButton({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   button: {
     padding: 8,
     justifyContent: 'center',
@@ -187,7 +190,7 @@ const styles = StyleSheet.create({
   },
   rowText: {
     flex: 1,
-    color: '#FFFFFF',
+    color: Colors.text,
     fontSize: 15,
     lineHeight: 20,
     fontFamily: 'Inter_400Regular',
@@ -210,12 +213,12 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     height: 2,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    backgroundColor: Colors.darkMode ? 'rgba(255, 255, 255, 0.2)' : Colors.cardBorderStrong,
     borderRadius: 1,
   },
   progressFill: {
     height: '100%',
-    backgroundColor: Colors.primary,
+    backgroundColor: Colors.primaryFill,
     borderRadius: 1,
   },
-});
+}));

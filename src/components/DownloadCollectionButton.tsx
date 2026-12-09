@@ -6,7 +6,7 @@
  * All done: green filled icon, tap → confirm remove all.
  */
 
-import Colors from "@/constants/colors";
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import { useDownloadsSafe } from "@/contexts/DownloadContext";
 import { saveCollectionMetadata } from "@/lib/downloads/collectionMetadata";
 import { onQueueEvent } from "@/lib/downloads/downloadManager";
@@ -42,6 +42,7 @@ interface CircleProgressProps {
 }
 
 function CircleProgress({ size, progress, strokeWidth = 2.5 }: CircleProgressProps) {
+  const Colors = useAppColors();
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
   const pct = Math.max(0, Math.min(100, progress));
@@ -52,7 +53,7 @@ function CircleProgress({ size, progress, strokeWidth = 2.5 }: CircleProgressPro
     <Svg width={size} height={size}>
       <Circle
         cx={center} cy={center} r={radius}
-        stroke="rgba(38,225,154,0.18)"
+        stroke={Colors.primary}
         strokeWidth={strokeWidth}
         fill="none"
       />
@@ -96,6 +97,8 @@ export default function DownloadCollectionButton({
   style,
   compact = false,
 }: Props) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const ctx = useDownloadsSafe();
   const [, setStatusVersion] = useState(0);
   const songIds = useMemo(() => new Set(songs.map((song) => song.id)), [songs]);
@@ -332,7 +335,7 @@ export default function DownloadCollectionButton({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   btn: {
     flexDirection: "row",
     alignItems: "center",
@@ -366,7 +369,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
   },
   pauseBar: {
-    backgroundColor: Colors.primary,
+    backgroundColor: Colors.primaryFill,
     borderRadius: 2,
   },
   compactCount: {
@@ -377,4 +380,4 @@ const styles = StyleSheet.create({
     position: "absolute",
     bottom: -10,
   },
-});
+}));

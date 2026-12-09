@@ -1,3 +1,4 @@
+const withAppearanceMocks = require("./appearance-test-mocks.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
@@ -81,15 +82,15 @@ function fixture({ platform = "ios" } = {}) {
   vm.runInNewContext(compile("src/services/audio/queueDrag.ts"), { module: helper, exports: helper.exports });
   vm.runInNewContext(compile("src/components/styles/queueBottomSheetStyles.ts"), {
     module: styles, exports: styles.exports,
-    require: function resolveTestDependency(name) {
+    require: withAppearanceMocks(function resolveTestDependency(name) {
       if (name === "react-native") return { StyleSheet: { create: value => value, hairlineWidth: 1 } };
-      if (name.endsWith("colors")) return { __esModule: true, default: { primary: "green" } };
+      if (name.endsWith("colors")) return require("../src/constants/colors.ts");
       throw new Error(`Unexpected style dependency: ${name}`);
-    },
+    }),
   });
   vm.runInNewContext(compile("src/components/QueueBottomSheet.tsx"), {
     module: compiled, exports: compiled.exports,
-    require: function resolveTestDependency(name) {
+    require: withAppearanceMocks(function resolveTestDependency(name) {
       if (name.startsWith("@expo/vector-icons/")) return { __esModule: true, default: resolveTestDependency("@expo/vector-icons")[name.split("/").pop()] };
       if (name === "react") return { ...react, default: react };
       if (name === "react/jsx-runtime") return { jsx, jsxs: jsx };
@@ -114,10 +115,10 @@ function fixture({ platform = "ios" } = {}) {
       if (name.endsWith("queueBottomSheetStyles")) return styles.exports;
       if (name.endsWith("haptics")) return { triggerImpact() {} };
       if (name.endsWith("playerUIState")) return { expandPlayer: () => { playerOpens++; } };
-      if (name.endsWith("colors")) return { default: {} };
+      if (name.endsWith("colors")) return require("../src/constants/colors.ts");
       if (name.endsWith("AdMobBanner")) return { __esModule: true, default: "AdMobBanner" };
       throw new Error(`Unexpected dependency: ${name}`);
-    },
+    }),
   });
   function renderShell() {
     scope = slots.shell;
@@ -152,11 +153,16 @@ function fixture({ platform = "ios" } = {}) {
     native, finishOpen: () => native.openCompletions.at(-1)(), finishClose: () => native.closeCompletions.at(-1)(),
     backListeners,
     shuffleCalls: () => shuffleCalls, toggleCalls: () => toggleCalls, playerOpens: () => playerOpens,
-    queueReads: () => queueReads, playStateReads: () => playStateReads, styles: styles.exports };
+    queueReads: () => queueReads, playStateReads: () => playStateReads, styles: { s: styles.exports.useS() } };
 }
 
 test("queue list owns native scrolling with controls outside the drag viewport", () => {
-  const { sheet, list, children } = fixture().render();
+  const f = fixture();
+  const { sheet, list, children } = f.render();
+  const { surface } = require("../src/constants/colors.ts").default;
+  assert.equal(sheet.props.backgroundStyle.backgroundColor, surface);
+  assert.equal(f.styles.s.handleContainer.backgroundColor, surface);
+  assert.equal(f.styles.s.rowLayer.backgroundColor, surface);
   assert.equal(sheet.props.enableContentPanningGesture, false);
   assert.equal(sheet.props.enablePanDownToClose, true);
   assert.equal(sheet.props.footerComponent, undefined);

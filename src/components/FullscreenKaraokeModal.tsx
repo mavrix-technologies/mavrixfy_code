@@ -313,6 +313,7 @@ const SpotifyModalBottomBar = memo(function SpotifyModalBottomBar({
       {/* Middle: Progress Scrubber Slider */}
       <View style={styles.spotifyBottomSliderWrap}>
         <PlayerSlider
+          onDarkBackground
           value={displaySeconds}
           minimumValue={0}
           maximumValue={totalDuration}

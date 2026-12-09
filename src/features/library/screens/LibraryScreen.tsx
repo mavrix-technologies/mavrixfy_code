@@ -7,7 +7,7 @@ useAppTopHeaderScrollElevation,
 import { NavSearchIcon } from "@/components/OfficialNavIcons";
 import OfflineBanner from "@/components/OfflineBanner";
 import SongRowSkeleton from "@/components/SongRowSkeleton";
-import Colors from "@/constants/colors";
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import { useNetwork } from "@/contexts/NetworkContext";
 import { useLikedSongs } from "@/contexts/PlayerContext";
 import { type FollowedArtist } from "@/lib/followedArtists";
@@ -46,7 +46,10 @@ function isCreateTileItem(item: LibraryListItem): item is CreateTileItem {
   return (item as CreateTileItem).isCreateTile === true;
 }
 
-const LibraryEmptyState = React.memo(({ onAddPress }: { onAddPress: () => void }) => (
+const LibraryEmptyState = React.memo(({ onAddPress }: { onAddPress: () => void }) => {
+  const Colors = useAppColors();
+  const styles = useStyles();
+  return (
   <View style={styles.emptyState}>
     <Ionicons name="albums-outline" size={40} color={Colors.subtext} />
     <Text style={styles.emptyTitle}>No playlists yet</Text>
@@ -56,21 +59,26 @@ const LibraryEmptyState = React.memo(({ onAddPress }: { onAddPress: () => void }
       </Text>
     </View>
   </View>
-));
+);
+});
 LibraryEmptyState.displayName = "LibraryEmptyState";
 
 const LibraryTopActions = React.memo(function LibraryTopActions({ onSearch, onCreate }: {
   onSearch: () => void; onCreate: () => void;
 }) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   return <View style={styles.topHeaderActions}>
-    <AppTopHeaderIconButton customIcon={<NavSearchIcon size={20} color="#F8FBF9" />}
+    <AppTopHeaderIconButton variant="glass" customIcon={<NavSearchIcon size={20} color={Colors.darkMode ? "#F8FBF9" : Colors.text} />}
       accessibilityLabel="Search library" onPress={onSearch} haptic={false} />
-    <AppTopHeaderIconButton iconName="add" accessibilityLabel="Create playlist" onPress={onCreate}
-      iconSize={26} iconColor="#F8FBF9" variant="default" haptic={true} />
+    <AppTopHeaderIconButton variant="glass" iconName="add" accessibilityLabel="Create playlist" onPress={onCreate}
+      iconSize={26} iconColor={Colors.darkMode ? "#F8FBF9" : Colors.text} haptic={true} />
   </View>;
 });
 
 export function LibraryScreen() {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const { isOnline } = useNetwork();
   const { likedSongsCount } = useLikedSongs();
@@ -355,7 +363,7 @@ export function LibraryScreen() {
 
 export default LibraryScreen;
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.background,
@@ -400,7 +408,7 @@ const styles = StyleSheet.create({
   emptyButton: {
     marginTop: 12,
     borderRadius: 24,
-    backgroundColor: Colors.primary,
+    backgroundColor: Colors.primaryFill,
     paddingHorizontal: 24,
     paddingVertical: 12,
   },
@@ -409,4 +417,4 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontFamily: "Inter_700Bold",
   },
-});
+}));

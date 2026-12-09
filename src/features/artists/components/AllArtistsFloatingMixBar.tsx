@@ -1,4 +1,4 @@
-import Colors from "@/constants/colors";
+import { createThemedStyles } from "@/contexts/AppearanceContext";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { memo } from "react";
 import {
@@ -19,6 +19,7 @@ export const AllArtistsFloatingMixBar = memo(function AllArtistsFloatingMixBar({
   count,
   onPress,
 }: AllArtistsFloatingMixBarProps) {
+  const styles = useStyles();
   if (count === 0) return null;
 
   return (
@@ -40,7 +41,7 @@ export const AllArtistsFloatingMixBar = memo(function AllArtistsFloatingMixBar({
   );
 });
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   floatingBar: {
     position: "absolute",
     left: 20,
@@ -51,7 +52,7 @@ const styles = StyleSheet.create({
   floatingMixBtn: {
     height: 52,
     borderRadius: 26,
-    backgroundColor: Colors.primary,
+    backgroundColor: Colors.primaryFill,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
@@ -66,4 +67,4 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontFamily: "Inter_700Bold",
   },
-});
+}));

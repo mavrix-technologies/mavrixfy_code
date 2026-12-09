@@ -1,15 +1,13 @@
-import Colors from "@/constants/colors";
+import { createThemedStyles } from "@/contexts/AppearanceContext";
 import { StyleSheet } from "react-native";
 
-export const SHEET_BG = "#1A1A1A";
-export const HANDLE_COLOR = "#4A4A4A";
 export const QUEUE_ROW_HEIGHT = 60;
 
-export const s = StyleSheet.create({
+export const useS = createThemedStyles(Colors => StyleSheet.create({
   // Sheet
   sheetLayer: { zIndex: 999 },
   sheetBg: {
-    backgroundColor: SHEET_BG,
+    backgroundColor: Colors.darkMode ? "#1A1A1A" : Colors.surface,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
   },
@@ -24,7 +22,7 @@ export const s = StyleSheet.create({
   handleContainer: {
     paddingTop: 10,
     paddingBottom: 14,
-    backgroundColor: SHEET_BG,
+    backgroundColor: Colors.darkMode ? "#1A1A1A" : Colors.surface,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
   },
@@ -33,7 +31,7 @@ export const s = StyleSheet.create({
     width: 40,
     height: 4,
     borderRadius: 8,
-    backgroundColor: HANDLE_COLOR,
+    backgroundColor: Colors.controlBorder,
   },
   queueHeader: {
     paddingHorizontal: 18,
@@ -62,13 +60,13 @@ export const s = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 2,
-    backgroundColor: "rgba(255,255,255,0.08)",
+    backgroundColor: Colors.darkMode ? "rgba(255,255,255,0.08)" : Colors.surfaceLight,
   },
   headerButtonActive: {
-    backgroundColor: "rgba(29,185,84,0.14)",
+    backgroundColor: Colors.darkMode ? "rgba(29,185,84,0.14)" : Colors.primarySoft,
   },
   headerButtonLabel: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 10,
     lineHeight: 12,
     fontFamily: "Inter_500Medium",
@@ -78,13 +76,13 @@ export const s = StyleSheet.create({
     color: Colors.primary,
   },
   handleTitle: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 21,
     fontFamily: "Inter_700Bold",
     lineHeight: 26,
   },
   handleSubtitle: {
-    color: "#8A8A8A",
+    color: Colors.darkMode ? "#8A8A8A" : Colors.subtext,
     fontSize: 12,
     fontFamily: "Inter_400Regular",
   },
@@ -96,7 +94,7 @@ export const s = StyleSheet.create({
     paddingBottom: 2,
   },
   nowLabel: {
-    color: "#8A8A8A",
+    color: Colors.darkMode ? "#8A8A8A" : Colors.subtext,
     fontSize: 11,
     lineHeight: 16,
     fontFamily: "Inter_600SemiBold",
@@ -108,13 +106,13 @@ export const s = StyleSheet.create({
     padding: 12,
     gap: 12,
     borderRadius: 16,
-    backgroundColor: "#252525",
+    backgroundColor: Colors.darkMode ? "#252525" : Colors.surfaceLight,
   },
   nowArtwork: {
     width: 52,
     height: 52,
     borderRadius: 8,
-    backgroundColor: "#2A2A2A",
+    backgroundColor: Colors.darkMode ? "#2A2A2A" : Colors.surface,
     flexShrink: 0,
   },
   nowTextWrap: {
@@ -122,13 +120,13 @@ export const s = StyleSheet.create({
     minWidth: 0,
   },
   nowTitle: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 15,
     fontFamily: "Inter_600SemiBold",
     lineHeight: 20,
   },
   nowArtist: {
-    color: "#B0B0B0",
+    color: Colors.darkMode ? "#B0B0B0" : Colors.subtext,
     fontSize: 12,
     fontFamily: "Inter_400Regular",
     lineHeight: 16,
@@ -138,7 +136,7 @@ export const s = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: "rgba(29,185,84,0.12)",
+    backgroundColor: Colors.darkMode ? "rgba(29,185,84,0.12)" : Colors.primarySoft,
     borderWidth: 0,
     borderColor: "transparent",
     alignItems: "center",
@@ -156,21 +154,21 @@ export const s = StyleSheet.create({
     paddingHorizontal: 18,
   },
   sectionTitle: {
-    color: "#8A8A8A",
+    color: Colors.darkMode ? "#8A8A8A" : Colors.subtext,
     fontSize: 11,
     fontFamily: "Inter_700Bold",
     textTransform: "uppercase",
     letterSpacing: 1.0,
   },
   reorderHint: {
-    color: "#8A8A8A",
+    color: Colors.darkMode ? "#8A8A8A" : Colors.subtext,
     fontSize: 11,
     fontFamily: "Inter_400Regular",
   },
 
   // Queue row
   rowLayer: {
-    backgroundColor: SHEET_BG,
+    backgroundColor: Colors.darkMode ? "#1A1A1A" : Colors.surface,
   },
   row: {
     flexDirection: "row",
@@ -199,20 +197,20 @@ export const s = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: 6,
-    backgroundColor: "#2A2A2A",
+    backgroundColor: Colors.darkMode ? "#2A2A2A" : Colors.surfaceLight,
   },
   textWrap: {
     flex: 1,
     minWidth: 0,
   },
   title: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 14,
     fontFamily: "Inter_500Medium",
     lineHeight: 18,
   },
   artist: {
-    color: "#8A8A8A",
+    color: Colors.darkMode ? "#8A8A8A" : Colors.subtext,
     fontSize: 12,
     fontFamily: "Inter_400Regular",
     lineHeight: 16,
@@ -243,16 +241,16 @@ export const s = StyleSheet.create({
     gap: 10,
   },
   emptyTitle: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 18,
     fontFamily: "Inter_700Bold",
   },
   emptySubtitle: {
-    color: "#8A8A8A",
+    color: Colors.darkMode ? "#8A8A8A" : Colors.subtext,
     fontSize: 14,
     fontFamily: "Inter_400Regular",
     textAlign: "center",
     lineHeight: 20,
   },
 
-});
+}));

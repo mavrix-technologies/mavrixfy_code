@@ -1,4 +1,4 @@
-import Colors from "@/constants/colors";
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Image } from "expo-image";
 import { Pressable,StyleSheet,Text,View } from "react-native";
@@ -14,13 +14,15 @@ export function ProfileAccountHeader({
   isAuthenticated,
   onSignInPress,
 }: ProfileAccountHeaderProps) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   return (
     <View style={styles.profileHeader}>
       <View style={styles.avatar}>
         {user?.picture ? (
           <Image source={{ uri: user.picture }} style={styles.avatarImage} contentFit="cover" />
         ) : (
-          <Ionicons name="person" size={28} color="rgba(255, 255, 255, 0.4)" />
+          <Ionicons name="person" size={28} color={Colors.darkMode ? "rgba(255, 255, 255, 0.4)" : Colors.subtext} />
         )}
       </View>
       <View style={styles.profileInfo}>
@@ -46,20 +48,20 @@ export function ProfileAccountHeader({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   profileHeader: {
     flexDirection: "row",
     alignItems: "center",
     padding: 16,
     marginBottom: 6,
     borderRadius: 16,
-    backgroundColor: "rgba(255, 255, 255, 0.04)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.04)" : Colors.surfaceLight,
   },
   avatar: {
     width: 56,
     height: 56,
     borderRadius: 28,
-    backgroundColor: "rgba(255, 255, 255, 0.07)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.07)" : Colors.surfaceLight,
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",
@@ -70,7 +72,7 @@ const styles = StyleSheet.create({
     height: "100%",
   },
   profileName: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 17,
     fontFamily: "Inter_700Bold",
   },
@@ -79,7 +81,7 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   profileEmail: {
-    color: "rgba(255, 255, 255, 0.5)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.5)" : Colors.subtext,
     fontSize: 12.5,
     marginTop: 3,
     fontFamily: "Inter_400Regular",
@@ -89,11 +91,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 13,
     paddingVertical: 8,
     borderRadius: 22,
-    backgroundColor: Colors.primary,
+    backgroundColor: Colors.primaryFill,
   },
   signInButtonText: {
     color: "#000000",
     fontSize: 12.5,
     fontFamily: "Inter_700Bold",
   },
-});
+}));

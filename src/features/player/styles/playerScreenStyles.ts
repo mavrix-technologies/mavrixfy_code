@@ -1,4 +1,4 @@
-import Colors from "@/constants/colors";
+import { createThemedStyles } from "@/contexts/AppearanceContext";
 import {
 PLAYER_SLIDER_MAXIMUM_TRACK_COLOR,
 PLAYER_SLIDER_MINIMUM_TRACK_COLOR,
@@ -7,12 +7,12 @@ PLAYER_SLIDER_THUMB_SIZE,
 PLAYER_SLIDER_TOUCH_HEIGHT,
 } from "@/lib/sliderUtils";
 import { StyleSheet } from "react-native";
-import { playerArtistStyles } from "./playerArtistStyles";
+import { makePlayerArtistStyles } from "./playerArtistStyles";
 
-export const styles = StyleSheet.create({
+export const useStyles = createThemedStyles(Colors => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#000000",
+    backgroundColor: Colors.darkMode ? "#000000" : Colors.background,
   },
   playerSheetFrame: {
     borderTopLeftRadius: 24,
@@ -114,12 +114,12 @@ export const styles = StyleSheet.create({
     bottom: 0,
   },
   headerSongTitle: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontFamily: "Inter_700Bold",
     textAlign: "center",
   },
   headerSongArtist: {
-    color: "rgba(255, 255, 255, 0.65)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.65)" : Colors.subtext,
     fontSize: 11,
     fontFamily: "Inter_500Medium",
     textAlign: "center",
@@ -134,7 +134,7 @@ export const styles = StyleSheet.create({
     textTransform: "uppercase",
   },
   headerAlbum: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 13,
     fontFamily: "Inter_600SemiBold",
   },
@@ -187,7 +187,7 @@ export const styles = StyleSheet.create({
   albumArtLayer: {
     width: "100%",
     height: "100%",
-    backgroundColor: "rgba(10,14,20,0.92)",
+    backgroundColor: Colors.darkMode ? "rgba(10,14,20,0.92)" : "rgba(15, 19, 28, 0.08)",
   },
   albumArtParallax: {
     width: "100%",
@@ -202,19 +202,19 @@ export const styles = StyleSheet.create({
     height: "100%",
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#000000",
+    backgroundColor: Colors.darkMode ? "#000000" : Colors.surface,
     overflow: "hidden",
   },
   youtubeDetailPlayer: {
     width: "100%",
     height: "100%",
-    backgroundColor: "#000000",
+    backgroundColor: Colors.darkMode ? "#000000" : Colors.surface,
     overflow: "hidden",
   },
   youtubeDetailIframe: {
     width: "100%",
     height: "100%",
-    backgroundColor: "#000000",
+    backgroundColor: Colors.darkMode ? "#000000" : Colors.surface,
   },
   youtubeDetailShade: {
     ...StyleSheet.absoluteFillObject,
@@ -227,27 +227,27 @@ export const styles = StyleSheet.create({
     backgroundColor: "rgba(0,0,0,0.16)",
   },
   adCardContainer: {
-    backgroundColor: "#11141a",
+    backgroundColor: Colors.darkMode ? "#11141a" : Colors.surface,
     overflow: "hidden",
     position: "relative",
   },
   adCardMedia: {
     width: "100%",
     height: "100%",
-    backgroundColor: "#000000",
+    backgroundColor: Colors.darkMode ? "#000000" : Colors.surface,
   },
   adCardOverlay: {
     position: "absolute",
     bottom: 0,
     left: 0,
     right: 0,
-    backgroundColor: "rgba(17, 20, 26, 0.82)",
+    backgroundColor: Colors.darkMode ? "rgba(17, 20, 26, 0.82)" : Colors.surface,
     padding: 10,
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
     borderTopWidth: 0.5,
-    borderColor: "rgba(255, 255, 255, 0.08)",
+    borderColor: Colors.cardBorder,
   },
   adCardTextWrap: {
     flex: 1,
@@ -259,26 +259,26 @@ export const styles = StyleSheet.create({
     gap: 4,
   },
   adCardBadge: {
-    backgroundColor: "rgba(255, 255, 255, 0.12)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.12)" : Colors.surfaceLight,
     borderWidth: 0.5,
-    borderColor: "rgba(255, 255, 255, 0.20)",
+    borderColor: Colors.darkMode ? "rgba(255, 255, 255, 0.20)" : Colors.cardBorderStrong,
     borderRadius: 3,
     paddingHorizontal: 4,
     paddingVertical: 1,
   },
   adCardBadgeText: {
-    color: "rgba(255, 255, 255, 0.90)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.90)" : Colors.text,
     fontSize: 7.5,
     fontFamily: "Inter_700Bold",
   },
   adCardHeadline: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 12,
     fontFamily: "Inter_600SemiBold",
     flexShrink: 1,
   },
   adCardBody: {
-    color: "rgba(255, 255, 255, 0.5)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.5)" : Colors.subtext,
     fontSize: 10,
     fontFamily: "Inter_400Regular",
   },
@@ -325,12 +325,12 @@ export const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: 8,
-    backgroundColor: "rgba(255, 255, 255, 0.08)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.08)" : Colors.surfaceLight,
   },
   songTextWrap: {
     flex: 1,
     minWidth: 0,
-    height: 58,
+    height: 48,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 0,
@@ -356,9 +356,9 @@ export const styles = StyleSheet.create({
   songDetailActionButton: {
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "rgba(255,255,255,0.05)",
+    backgroundColor: Colors.darkMode ? "rgba(255,255,255,0.05)" : Colors.surfaceLight,
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.08)",
+    borderColor: Colors.cardBorder,
     overflow: "hidden",
   },
   songDetailCleanActionBtn: {
@@ -372,7 +372,7 @@ export const styles = StyleSheet.create({
     transform: [{ translateY: 3 }],
   },
   songTitle: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 24,
     lineHeight: 29,
     fontFamily: "Inter_700Bold",
@@ -386,7 +386,7 @@ export const styles = StyleSheet.create({
   },
   songArtist: {
     marginTop: 3,
-    color: "rgba(255, 255, 255, 0.68)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.68)" : Colors.subtext,
     fontSize: 13.5,
     lineHeight: 18,
     fontFamily: "Inter_500Medium",
@@ -410,7 +410,7 @@ export const styles = StyleSheet.create({
   },
 
   spotifyProgressWrap: {
-    marginTop: 4,
+    marginTop: -8,
     marginHorizontal: 20,
     paddingHorizontal: 0,
     paddingVertical: 0,
@@ -453,12 +453,12 @@ export const styles = StyleSheet.create({
     backgroundColor: PLAYER_SLIDER_THUMB_COLOR,
   },
   spotifyTimeRow: {
-    marginTop: -8,
+    marginTop: -14,
     flexDirection: "row",
     justifyContent: "space-between",
   },
   spotifyTimeText: {
-    color: "rgba(247,250,255,0.62)",
+    color: Colors.darkMode ? "rgba(247,250,255,0.62)" : Colors.subtext,
     fontSize: 11,
     lineHeight: 14,
     fontFamily: "Inter_500Medium",
@@ -573,7 +573,7 @@ export const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    backgroundColor: Colors.primary,
+    backgroundColor: Colors.primaryFill,
     borderWidth: 1,
     borderColor: Colors.primary,
   },
@@ -610,5 +610,5 @@ export const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.cardBorder,
   },
-  ...playerArtistStyles,
-});
+  ...makePlayerArtistStyles(Colors),
+}));

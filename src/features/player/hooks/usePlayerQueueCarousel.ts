@@ -86,15 +86,30 @@ export function usePlayerQueueSwipe({
     const songChanged = currentSongId !== prevListSongIdRef.current;
     prevListSongIdRef.current = currentSongId;
 
-    // If the carousel was already positioned here by manual user flick, do NOT bounce back
-    if (userScrolledToIndexRef.current === activeQueueIndex) {
+    // If user manually flicked the carousel, wait until activeQueueIndex catches up and avoid bouncing back
+    if (userScrolledToIndexRef.current !== null) {
+      if (userScrolledToIndexRef.current === activeQueueIndex) {
+        userScrolledToIndexRef.current = null;
+        hasAlignedListRef.current = true;
+        return;
+      }
+      if (!songChanged) {
+        return;
+      }
       userScrolledToIndexRef.current = null;
-      hasAlignedListRef.current = true;
-      return;
     }
 
     const targetOffset = activeQueueIndex * pageWidth;
     const shouldAnimate = hasAlignedListRef.current && songChanged;
+
+    if (!shouldAnimate) {
+      scrollX.setValue(targetOffset);
+    }
+
+    if (!hasAlignedListRef.current && targetOffset === 0) {
+      hasAlignedListRef.current = true;
+      return;
+    }
 
     try {
       listRef.current.scrollToOffset({
@@ -105,7 +120,7 @@ export function usePlayerQueueSwipe({
     } catch {
       // Ignore scroll errors
     }
-  }, [activeQueueIndex, pageWidth, currentSongId, playingQueue.length]);
+  }, [activeQueueIndex, pageWidth, currentSongId, playingQueue.length, scrollX]);
 
   return {
     scrollX,

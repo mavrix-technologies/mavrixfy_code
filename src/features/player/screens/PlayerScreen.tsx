@@ -1,3 +1,4 @@
+import { useAppColors } from "@/contexts/AppearanceContext";
 import { FullscreenKaraokeModal } from "@/components/FullscreenKaraokeModal";
 import { useAppIsActive, useAppIsBackgrounded } from "@/lib/appActivity";
 import { playerUIStateStore, readMiniPlayerOrigin } from "@/lib/playerUIState";
@@ -6,18 +7,18 @@ import { usePlaybackNowPlaying, usePlaybackPlayState } from "@/services/audio/Pl
 import { usePlayerActions } from "@/contexts/PlayerContextDefs";
 import { useArtworkPalette } from "@/lib/colorExtractor";
 import type { Song } from "@/lib/musicData";
-import { getPlaybackProgressSnapshot,usePlaybackProgressStore } from "@/services/audio/playbackProgressStore";
+import { getPlaybackProgressSnapshot, usePlaybackProgressStore } from "@/services/audio/playbackProgressStore";
 import { globalQueueSheetRef } from "@/lib/queueRef";
 import { globalAddSongsSheetRef } from "@/lib/addSongsSheetRef";
-import React,{ memo,useCallback,useEffect,useMemo,useRef,useState } from "react";
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-View,
-BackHandler,
-useWindowDimensions,
-type LayoutChangeEvent,
-type NativeScrollEvent,
-type NativeSyntheticEvent,
-type ViewInstance,
+  View,
+  BackHandler,
+  useWindowDimensions,
+  type LayoutChangeEvent,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  type ViewInstance,
 } from "react-native";
 import BottomSheet, { BottomSheetScrollView, useGestureEventsHandlersDefault, type GestureEventsHandlersHookType } from "@gorhom/bottom-sheet";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -36,7 +37,7 @@ import { useLegacyPlayerViewState } from "../hooks/useLegacyPlayerViewState";
 import { useStandByMode } from "../hooks/useStandByMode";
 import { usePlayerArtworkMeasurement } from "../hooks/usePlayerArtworkMeasurement";
 import { StandByOverlay } from "../components/StandByOverlay";
-import { styles } from "../styles/playerScreenStyles";
+import { useStyles } from "../styles/playerScreenStyles";
 
 type LegacyPlayerProps = {
   interactionReady: boolean;
@@ -52,12 +53,33 @@ type LegacyPlayerProps = {
 
 const LegacyPlayerScreenView = memo(function LegacyPlayerScreenView({ interactionReady, viewport, onEnterStandBy, onClose,
   transitionArtworkRef, onArtworkLayout, artworkVisibility, onArtworkReady, scrollY }: LegacyPlayerProps) {
+  const styles = useStyles();
   const s = useLegacyPlayerViewState(interactionReady, viewport);
 
   const [videoFrameSongId, setVideoFrameSongId] = useState<string | null>(null);
+  const [hadVideoSession, setHadVideoSession] = useState(false);
+  const [unavailableSongId, setUnavailableSongId] = useState<string | null>(null);
+  const [wasBackgroundActive, setWasBackgroundActive] = useState(s.shouldRenderBackgroundVideo);
+  if (wasBackgroundActive !== s.shouldRenderBackgroundVideo) {
+    setWasBackgroundActive(s.shouldRenderBackgroundVideo);
+    if (!s.shouldRenderBackgroundVideo) {
+      setVideoFrameSongId(null);
+      setHadVideoSession(false);
+      setUnavailableSongId(null);
+    }
+  }
   const videoVisible = s.shouldRenderBackgroundVideo && videoFrameSongId === s.screenSong?.id;
+  const backdropOnVideo = Boolean(
+    s.shouldRenderBackgroundVideo &&
+    (videoVisible || (hadVideoSession && unavailableSongId !== s.screenSong?.id))
+  );
   const handleVideoFirstFrame = useCallback(() => {
     setVideoFrameSongId(s.screenSong?.id || null);
+    setHadVideoSession(true);
+    setUnavailableSongId((prev) => (prev === s.screenSong?.id ? null : prev));
+  }, [s.screenSong?.id]);
+  const handleVideoUnavailable = useCallback(() => {
+    setUnavailableSongId(s.screenSong?.id || null);
   }, [s.screenSong?.id]);
   const ambientStartPositionMs = useMemo(
     () => getPlaybackProgressSnapshot().positionMillis,
@@ -90,7 +112,7 @@ const LegacyPlayerScreenView = memo(function LegacyPlayerScreenView({ interactio
   }
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, backdropOnVideo ? { backgroundColor: "#000000" } : null]}>
       <BottomSheetScrollView
         style={styles.playerScroll}
         contentContainerStyle={[styles.playerScrollContent, { paddingBottom: s.bottomContentPadding }]}
@@ -118,7 +140,10 @@ const LegacyPlayerScreenView = memo(function LegacyPlayerScreenView({ interactio
           trackPageWidth={s.trackSwipePageWidth}
           artworkPalette={s.artworkPalette}
           screenSong={s.screenSong}
+          videoVisible={backdropOnVideo}
+          progressLineY={s.progressLineY}
           onVideoFirstFrame={handleVideoFirstFrame}
+          onVideoUnavailable={handleVideoUnavailable}
         />
         <View
           style={[
@@ -126,71 +151,77 @@ const LegacyPlayerScreenView = memo(function LegacyPlayerScreenView({ interactio
             {
               height: Math.max(0, s.screenHeight - s.bottomContentPadding),
               paddingTop: s.topInset + s.topBarHeight,
-              paddingBottom: 6,
+              paddingBottom: 2,
             },
           ]}
         >
-            <View style={styles.playerPrimaryStack}>
-              <PlayerTrackCarousel
-                listRef={s.listRef}
-                artworkQueue={s.artworkQueue}
-                cardWidth={s.trackSwipeCardWidth}
-                cardGap={s.trackSwipeCardGap}
-                pageSnapInterval={s.trackSwipeSnapInterval}
-                sideInset={s.trackSwipeSideInset}
-                artworkSize={s.trackSwipeAreaHeight}
-                activeQueueIndex={s.activeQueueIndex}
-                scrollX={s.scrollX}
-                isProgressSeeking={s.isProgressSeeking}
-                videoVisible={videoVisible}
-                onTrackPress={s.handleTrackChange}
-                onScroll={s.handleScroll}
-                onMomentumScrollEnd={s.handleScrollFinished}
-                onScrollBeginDrag={s.handleScrollBeginDrag}
-                getItemLayout={s.trackSwipeGetItemLayout}
-                transitionArtworkRef={transitionArtworkRef}
-                onArtworkLayout={onArtworkLayout}
-                artworkVisibility={artworkVisibility}
-                onArtworkReady={onArtworkReady}
-              />
+          <View
+            style={[
+              styles.playerPrimaryStack,
+              { justifyContent: "space-evenly" },
+            ]}
+          >
+            <PlayerTrackCarousel
+              listRef={s.listRef}
+              artworkQueue={s.artworkQueue}
+              cardWidth={s.trackSwipeCardWidth}
+              cardGap={s.trackSwipeCardGap}
+              pageSnapInterval={s.trackSwipeSnapInterval}
+              sideInset={s.trackSwipeSideInset}
+              artworkSize={s.trackSwipeAreaHeight}
+              activeQueueIndex={s.activeQueueIndex}
+              scrollX={s.scrollX}
+              isProgressSeeking={s.isProgressSeeking}
+              videoVisible={videoVisible}
+              onTrackPress={s.handleTrackChange}
+              onScroll={s.handleScroll}
+              onMomentumScrollEnd={s.handleScrollFinished}
+              onScrollBeginDrag={s.handleScrollBeginDrag}
+              getItemLayout={s.trackSwipeGetItemLayout}
+              transitionArtworkRef={transitionArtworkRef}
+              onArtworkLayout={onArtworkLayout}
+              artworkVisibility={artworkVisibility}
+              onArtworkReady={onArtworkReady}
+            />
 
-              <PlayerControlsSection
-                screenSong={s.screenSong}
-                artworkQueue={s.artworkQueue}
-                activeQueueIndex={s.activeQueueIndex}
-                scrollX={s.scrollX}
-                pageSnapInterval={s.trackSwipeSnapInterval}
-                sheetTextColor={s.sheetTextColor}
-                sheetMutedTextColor={s.sheetMutedTextColor}
-                selectedControlIconColor={s.selectedControlIconColor}
-                sideControlIconColor={s.sideControlIconColor}
-                activeControlIconColor={s.activeControlIconColor}
-                songDetailActionBtnStyle={s.songDetailActionBtnStyle}
-                playerIconBtnStyle={s.playerIconBtnStyle}
-                prevNextBtnSizeStyle={s.prevNextBtnSizeStyle}
-                isShortScreen={s.isShortScreen}
-                isVeryShortScreen={s.isVeryShortScreen}
-                interactionReady={s.interactionReady}
-                liked={s.liked}
-                onToggleLike={() => s.toggleLike(s.screenSong!)}
-                onOpenQueue={() => router.navigate("/queue")}
-                onSeekTo={s.seekTo}
-                onSeekingChange={s.setIsProgressSeeking}
-                controlsRowGap={s.controlsRowGap}
-                shuffleRepeatIconSize={s.shuffleRepeatIconSize}
-                prevNextIconSize={s.prevNextIconSize}
-                playButtonSize={s.playButtonSize}
-                playIconSize={s.playIconSize}
-                songDetailIconSize={s.songDetailIconSize}
-                playerIsShuffled={s.playerIsShuffled}
-                playbackActive={s.playerIsPlaying}
-                playerRepeatMode={s.playerRepeatMode}
-                onToggleShuffle={s.toggleShuffle}
-                onSkip={s.handleSkip}
-                onTogglePlay={s.togglePlay}
-                onToggleRepeat={s.toggleRepeat}
-              />
-            </View>
+            <PlayerControlsSection
+              screenSong={s.screenSong}
+              artworkQueue={s.artworkQueue}
+              activeQueueIndex={s.activeQueueIndex}
+              scrollX={s.scrollX}
+              pageSnapInterval={s.trackSwipeSnapInterval}
+              sheetTextColor={backdropOnVideo ? "#FFFFFF" : s.sheetTextColor}
+              sheetMutedTextColor={backdropOnVideo ? "rgba(255, 255, 255, 0.82)" : s.sheetMutedTextColor}
+              selectedControlIconColor={s.selectedControlIconColor}
+              sideControlIconColor={backdropOnVideo ? "#FFFFFF" : s.sideControlIconColor}
+              activeControlIconColor={backdropOnVideo ? "#FFFFFF" : s.activeControlIconColor}
+              onVideoBackdrop={backdropOnVideo}
+              songDetailActionBtnStyle={s.songDetailActionBtnStyle}
+              playerIconBtnStyle={s.playerIconBtnStyle}
+              prevNextBtnSizeStyle={s.prevNextBtnSizeStyle}
+              isShortScreen={s.isShortScreen}
+              isVeryShortScreen={s.isVeryShortScreen}
+              interactionReady={s.interactionReady}
+              liked={s.liked}
+              onToggleLike={() => s.toggleLike(s.screenSong!)}
+              onOpenQueue={() => router.navigate("/queue")}
+              onSeekTo={s.seekTo}
+              onSeekingChange={s.setIsProgressSeeking}
+              controlsRowGap={s.controlsRowGap}
+              shuffleRepeatIconSize={s.shuffleRepeatIconSize}
+              prevNextIconSize={s.prevNextIconSize}
+              playButtonSize={s.playButtonSize}
+              playIconSize={s.playIconSize}
+              songDetailIconSize={s.songDetailIconSize}
+              playerIsShuffled={s.playerIsShuffled}
+              playbackActive={s.playerIsPlaying}
+              playerRepeatMode={s.playerRepeatMode}
+              onToggleShuffle={s.toggleShuffle}
+              onSkip={s.handleSkip}
+              onTogglePlay={s.togglePlay}
+              onToggleRepeat={s.toggleRepeat}
+            />
+          </View>
         </View>
 
         {s.screenSong && (
@@ -198,6 +229,7 @@ const LegacyPlayerScreenView = memo(function LegacyPlayerScreenView({ interactio
             screenSong={s.screenSong}
             playbackActive={s.playbackState.isPlaying}
             accentColor={s.artworkPalette.accent}
+            darkBackdrop={backdropOnVideo}
             onTogglePlay={s.togglePlay}
             onLyricSeek={s.handleLyricSeek}
             onToggleFullScreenLyrics={() => s.setFullscreenLyricsVisible(true)}
@@ -215,6 +247,7 @@ const LegacyPlayerScreenView = memo(function LegacyPlayerScreenView({ interactio
         isShortScreen={s.isShortScreen}
         scrollY={scrollY}
         sheetTextColor={s.sheetTextColor}
+        videoVisible={backdropOnVideo}
         albumName={s.screenSong.album || "Single"}
         songTitle={s.screenSong.title || ""}
         songArtist={s.screenSong.artist || ""}
@@ -264,6 +297,8 @@ function StandByKeepAwake() {
 const PLAYER_SNAP_POINTS = ["100%"];
 
 export const PlayerScreen = memo(function PlayerScreen() {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const foreground = useAppIsActive();
   const backgrounded = useAppIsBackgrounded();
   const focused = useIsFocused();
@@ -334,8 +369,10 @@ export const PlayerScreen = memo(function PlayerScreen() {
   const { contentRef, transitionArtworkRef, artwork, measureArtwork } = usePlayerArtworkMeasurement(playerViewport);
   const finishOpen = useCallback(() => {
     setOpenComplete(true);
-    measureArtwork();
-  }, [measureArtwork]);
+    if (!artwork) {
+      measureArtwork();
+    }
+  }, [artwork, measureArtwork]);
   const moving = Boolean(origin) && (!openComplete || closing);
   const handleMeasureArtwork = useCallback(() => {
     if (moving && artwork) return;
@@ -364,8 +401,7 @@ export const PlayerScreen = memo(function PlayerScreen() {
     if (!moving) {
       routeRef.current?.measureInWindow((x, y) => setRouteOffset(previous => previous?.x === x && previous.y === y ? previous : { x, y }));
     }
-    handleMeasureArtwork();
-  }, [handleMeasureArtwork, isStandByActive, moving]);
+  }, [isStandByActive, moving]);
 
 
   useEffect(() => {
@@ -395,63 +431,63 @@ export const PlayerScreen = memo(function PlayerScreen() {
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
-    <View ref={routeRef} collapsable={false} style={{ flex: 1 }} onLayout={onLayout}>
-      <StatusBar hidden={false} style="light" />
-      {standBy.isStandByActive && <StandByKeepAwake />}
-      <PlayerContainerTransition origin={origin} song={activeSong} viewport={playerViewport}
-        routeOffset={routeOffset} artwork={artwork} moving={moving} closing={closing}
-        artworkVisibility={artworkVisibility} destinationArtworkReady={destinationArtworkReady}
-        onOpenComplete={finishOpen} onCloseComplete={finishClose}>
-      <View ref={contentRef} collapsable={false} style={{ flex: 1 }} onLayout={handleMeasureArtwork}>
-      <BottomSheet index={0} snapPoints={PLAYER_SNAP_POINTS}
-        style={styles.playerSheetFrame}
-        animateOnMount={false} containerLayoutState={containerLayoutState}
-        enableDynamicSizing={false} enablePanDownToClose={false} enableOverDrag={false}
-        gestureEventsHandlersHook={useMorphGestureHandlers}
-        backgroundStyle={{ backgroundColor: "#000000", borderRadius: 0 }}
-        handleComponent={null}
-        onChange={handleMeasureArtwork}
-        onClose={closePlayer}>
-        <View pointerEvents={isStandByActive ? "none" : "auto"}
-          style={{ width: playerViewport.width, height: playerViewport.height }}>
-          {!backgrounded && <LegacyPlayerScreenView viewport={playerViewport}
-            interactionReady={focused && !isStandByActive && !moving} onEnterStandBy={standBy.enterStandBy} onClose={closePlayer}
-            transitionArtworkRef={transitionArtworkRef} onArtworkLayout={handleMeasureArtwork}
-            artworkVisibility={artworkVisibility} onArtworkReady={onArtworkReady} scrollY={scrollY} />}
-        </View>
-      </BottomSheet>
-      </View>
-      </PlayerContainerTransition>
+      <View ref={routeRef} collapsable={false} style={{ flex: 1 }} onLayout={onLayout}>
+        <StatusBar hidden={false} style={isStandByActive ? "light" : "auto"} />
+        {standBy.isStandByActive && <StandByKeepAwake />}
+        <PlayerContainerTransition origin={origin} song={activeSong} viewport={playerViewport}
+          routeOffset={routeOffset} artwork={artwork} moving={moving} closing={closing}
+          artworkVisibility={artworkVisibility} destinationArtworkReady={destinationArtworkReady}
+          onOpenComplete={finishOpen} onCloseComplete={finishClose}>
+          <View ref={contentRef} collapsable={false} style={{ flex: 1 }} onLayout={handleMeasureArtwork}>
+            <BottomSheet index={0} snapPoints={PLAYER_SNAP_POINTS}
+              style={styles.playerSheetFrame}
+              animateOnMount={false} containerLayoutState={containerLayoutState}
+              enableDynamicSizing={false} enablePanDownToClose={false} enableOverDrag={false}
+              gestureEventsHandlersHook={useMorphGestureHandlers}
+              backgroundStyle={{ backgroundColor: Colors.darkMode ? "#000000" : Colors.surface, borderRadius: 0 }}
+              handleComponent={null}
+              onChange={handleMeasureArtwork}
+              onClose={closePlayer}>
+              <View pointerEvents={isStandByActive ? "none" : "auto"}
+                style={{ width: playerViewport.width, height: playerViewport.height }}>
+                {!backgrounded && <LegacyPlayerScreenView viewport={playerViewport}
+                  interactionReady={focused && !isStandByActive && !moving} onEnterStandBy={standBy.enterStandBy} onClose={closePlayer}
+                  transitionArtworkRef={transitionArtworkRef} onArtworkLayout={handleMeasureArtwork}
+                  artworkVisibility={artworkVisibility} onArtworkReady={onArtworkReady} scrollY={scrollY} />}
+              </View>
+            </BottomSheet>
+          </View>
+        </PlayerContainerTransition>
 
-      <StandByOverlay
-        visible={standBy.isStandByActive}
-        rootViewport={viewport}
-        song={activeSong}
-        accentColor={artworkPalette?.accent}
-        ambientColor={artworkPalette?.rawDominant}
-        backgroundColor={artworkPalette?.background}
-        liked={activeSong ? isLiked(activeSong.id) : false}
-        queue={queue}
-        queueIndex={queueIndex}
-        isPlaying={isPlaying}
-        isShuffled={isShuffled}
-        repeatMode={repeatMode}
-        standByStyle={standBy.standByStyle}
-        controlsDimmed={standBy.controlsDimmed}
-        sleepTimerLabel={sleepTimer?.label}
-        onTogglePlay={togglePlay}
-        onSkipNext={nextSong}
-        onSkipPrev={prevSong}
-        onToggleShuffle={toggleShuffle}
-        onToggleRepeat={toggleRepeat}
-        onSeek={seekTo}
-        onSelectStyle={standBy.selectStyle}
-        onToggleLike={handleToggleLike}
-        onPlayQueueSong={handlePlayQueueSong}
-        onExitStandBy={standBy.exitStandBy}
-        onTouchActivity={standBy.handleTouch}
-      />
-    </View>
+        <StandByOverlay
+          visible={standBy.isStandByActive}
+          rootViewport={viewport}
+          song={activeSong}
+          accentColor={artworkPalette?.accent}
+          ambientColor={artworkPalette?.rawDominant}
+          backgroundColor={artworkPalette?.background}
+          liked={activeSong ? isLiked(activeSong.id) : false}
+          queue={queue}
+          queueIndex={queueIndex}
+          isPlaying={isPlaying}
+          isShuffled={isShuffled}
+          repeatMode={repeatMode}
+          standByStyle={standBy.standByStyle}
+          controlsDimmed={standBy.controlsDimmed}
+          sleepTimerLabel={sleepTimer?.label}
+          onTogglePlay={togglePlay}
+          onSkipNext={nextSong}
+          onSkipPrev={prevSong}
+          onToggleShuffle={toggleShuffle}
+          onToggleRepeat={toggleRepeat}
+          onSeek={seekTo}
+          onSelectStyle={standBy.selectStyle}
+          onToggleLike={handleToggleLike}
+          onPlayQueueSong={handlePlayQueueSong}
+          onExitStandBy={standBy.exitStandBy}
+          onTouchActivity={standBy.handleTouch}
+        />
+      </View>
     </GestureHandlerRootView>
   );
 });

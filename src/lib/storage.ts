@@ -17,6 +17,7 @@ const KEYS = {
   SETTINGS: "@mavrixfy_settings",
   PLAYER_STATE: "@mavrixfy_player_state",
   NEW_FEATURES_SEEN: "@mavrixfy_new_features_seen_v1",
+  AI_CHAT_HISTORY: "@mavrixfy_ai_chat_history_v1",
 } as const;
 
 // Memory cache for frequently accessed data
@@ -81,6 +82,7 @@ export interface AppSettings {
   normalizeVolume: boolean;
   originalSoundEnabled?: boolean;
   ambientBackdropEnabled: boolean;
+  aiPersonalizationEnabled?: boolean;
   preferredLanguages: string[];
 }
 
@@ -481,6 +483,7 @@ export async function getSettings(): Promise<AppSettings> {
     normalizeVolume: saved.normalizeVolume !== undefined ? Boolean(saved.normalizeVolume) : DEFAULT_SETTINGS.normalizeVolume,
     originalSoundEnabled: Boolean(saved.originalSoundEnabled),
     ambientBackdropEnabled: saved.ambientBackdropEnabled !== undefined ? Boolean(saved.ambientBackdropEnabled) : DEFAULT_SETTINGS.ambientBackdropEnabled,
+    aiPersonalizationEnabled: saved.aiPersonalizationEnabled === true,
     preferredLanguages: normalizePreferredLanguageList(saved.preferredLanguages),
 
   };
@@ -640,4 +643,38 @@ export function useMiniPlayerSecondaryControl(): MiniPlayerSecondaryControl {
   }, []);
 
   return control;
+}
+
+const MAX_AI_CHAT_MESSAGES = 40;
+
+export async function getAiChatHistory<T>(): Promise<T[]> {
+  try {
+    const raw = await AsyncStorage.getItem(accountStorageKey(KEYS.AI_CHAT_HISTORY));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as T[]) : [];
+  } catch (error) {
+    logger.error("Error reading AI chat history", error);
+    return [];
+  }
+}
+
+export async function saveAiChatHistory<T>(messages: readonly T[]): Promise<void> {
+  try {
+    const trimmed = messages.slice(-MAX_AI_CHAT_MESSAGES);
+    await AsyncStorage.setItem(
+      accountStorageKey(KEYS.AI_CHAT_HISTORY),
+      JSON.stringify(trimmed)
+    );
+  } catch (error) {
+    logger.error("Error saving AI chat history", error);
+  }
+}
+
+export async function clearAiChatHistory(): Promise<void> {
+  try {
+    await AsyncStorage.removeItem(accountStorageKey(KEYS.AI_CHAT_HISTORY));
+  } catch (error) {
+    logger.error("Error clearing AI chat history", error);
+  }
 }

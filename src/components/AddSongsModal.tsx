@@ -24,7 +24,7 @@ TextInput,
 View,
 } from "react-native";
 
-import Colors from "@/constants/colors";
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import { useLikedSongs,usePlayerBrowse } from "@/contexts/PlayerContext";
 import { getCatalogSongs,searchCatalog } from "@/lib/catalogService";
 import { triggerImpact } from "@/lib/haptics";
@@ -38,6 +38,8 @@ export type { AddSongsBottomSheetRef };
 
 const AddSongsBottomSheet = memo(
   forwardRef<AddSongsBottomSheetRef, object>((_, ref) => {
+  const Colors = useAppColors();
+  const s = useS();
     const sheetRef = useRef<BottomSheet>(null);
     const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const [isSheetMounted, setIsSheetMounted] = useState(false);
@@ -235,7 +237,7 @@ const AddSongsBottomSheet = memo(
             <Ionicons
               name={liked ? "checkmark" : "add"}
               size={20}
-              color={liked ? Colors.background : "#FFFFFF"}
+              color={liked ? Colors.onPrimaryFill : Colors.text}
             />
           </Pressable>
         </Pressable>
@@ -265,24 +267,24 @@ const AddSongsBottomSheet = memo(
           <View style={s.header}>
             <Text style={s.headerTitle}>Add songs</Text>
             <Pressable style={s.closeBtn} onPress={closeSheet} hitSlop={8}>
-              <Ionicons name="close" size={22} color="#FFFFFF" />
+              <Ionicons name="close" size={22} color={Colors.text} />
             </Pressable>
           </View>
 
           {/* Search Bar */}
           <View style={s.searchContainer}>
-            <Ionicons name="search" size={18} color="#8A8A8A" style={s.searchIcon} />
+            <Ionicons name="search" size={18} color={Colors.darkMode ? "#8A8A8A" : Colors.subtext} style={s.searchIcon} />
             <TextInput
               style={s.searchInput}
               placeholder="Search songs or artists..."
-              placeholderTextColor="#8A8A8A"
+              placeholderTextColor={Colors.darkMode ? "#8A8A8A" : Colors.subtext}
               value={searchQuery}
               onChangeText={handleSearchTextChange}
               autoCorrect={false}
             />
             {searchQuery ? (
               <Pressable onPress={() => handleSearchTextChange("")} hitSlop={6}>
-                <Ionicons name="close-circle" size={18} color="#8A8A8A" />
+                <Ionicons name="close-circle" size={18} color={Colors.darkMode ? "#8A8A8A" : Colors.subtext} />
               </Pressable>
             ) : null}
           </View>
@@ -295,7 +297,7 @@ const AddSongsBottomSheet = memo(
           {/* Song List */}
           {loading ? (
             <View style={s.centerContainer}>
-              <ActivityIndicator size="small" color="#26e19a" />
+              <ActivityIndicator size="small" color={Colors.primary} />
             </View>
           ) : songs.length === 0 ? (
             <View style={s.centerContainer}>
@@ -323,14 +325,14 @@ AddSongsBottomSheet.displayName = "AddSongsBottomSheet";
 
 export default AddSongsBottomSheet;
 
-const s = StyleSheet.create({
+const useS = createThemedStyles(Colors => StyleSheet.create({
   sheetBackground: {
-    backgroundColor: "#181C24",
+    backgroundColor: Colors.darkMode ? "#181C24" : Colors.surface,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
   },
   handleIndicator: {
-    backgroundColor: "rgba(255, 255, 255, 0.28)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.28)" : Colors.cardBorderStrong,
     width: 36,
     height: 4,
   },
@@ -346,7 +348,7 @@ const s = StyleSheet.create({
     marginBottom: 8,
   },
   headerTitle: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 18,
     fontFamily: "Inter_700Bold",
   },
@@ -354,7 +356,7 @@ const s = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: "rgba(255, 255, 255, 0.08)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.08)" : Colors.surfaceLight,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -367,19 +369,19 @@ const s = StyleSheet.create({
     height: 44,
     marginBottom: 16,
     borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.08)",
+    borderColor: Colors.cardBorder,
   },
   searchIcon: {
     marginRight: 8,
   },
   searchInput: {
     flex: 1,
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 14,
     fontFamily: "Inter_400Regular",
   },
   sectionHeader: {
-    color: "#A0AEC0",
+    color: Colors.darkMode ? "#A0AEC0" : Colors.subtext,
     fontSize: 13,
     fontFamily: "Inter_600SemiBold",
     marginBottom: 12,
@@ -394,13 +396,13 @@ const s = StyleSheet.create({
     alignItems: "center",
     paddingVertical: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: "rgba(255, 255, 255, 0.06)",
+    borderBottomColor: Colors.darkMode ? "rgba(255, 255, 255, 0.06)" : Colors.cardBorder,
   },
   artwork: {
     width: 48,
     height: 48,
     borderRadius: 6,
-    backgroundColor: "#242C38",
+    backgroundColor: Colors.darkMode ? "#242C38" : Colors.surface,
   },
   songMeta: {
     flex: 1,
@@ -408,13 +410,13 @@ const s = StyleSheet.create({
     marginRight: 8,
   },
   songTitle: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 15,
     fontFamily: "Inter_500Medium",
     marginBottom: 3,
   },
   songArtist: {
-    color: "#8A8A8A",
+    color: Colors.darkMode ? "#8A8A8A" : Colors.subtext,
     fontSize: 13,
     fontFamily: "Inter_400Regular",
   },
@@ -422,12 +424,12 @@ const s = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: "rgba(255, 255, 255, 0.12)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.12)" : Colors.surfaceLight,
     alignItems: "center",
     justifyContent: "center",
   },
   addBtnActive: {
-    backgroundColor: "#26e19a",
+    backgroundColor: Colors.primaryFill,
   },
   centerContainer: {
     flex: 1,
@@ -436,8 +438,8 @@ const s = StyleSheet.create({
     paddingVertical: 60,
   },
   emptyText: {
-    color: "#8A8A8A",
+    color: Colors.darkMode ? "#8A8A8A" : Colors.subtext,
     fontSize: 14,
     fontFamily: "Inter_400Regular",
   },
-});
+}));

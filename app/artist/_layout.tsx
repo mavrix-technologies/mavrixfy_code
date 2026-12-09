@@ -1,8 +1,9 @@
-import Colors from "@/constants/colors";
+import { useAppColors } from "@/contexts/AppearanceContext";
 import { ScreenWithNavigation } from "@/features/navigation/ScreenWithNavigation";
 import { Stack } from "expo-router";
 
 export default function ArtistLayout() {
+  const Colors = useAppColors();
   return (
     <ScreenWithNavigation>
       <Stack

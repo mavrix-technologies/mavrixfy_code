@@ -28,7 +28,7 @@ import { LiquidGlassView } from "@/components/LiquidGlassView";
 import OfflineBanner from "@/components/OfflineBanner";
 import OfflineScreen from "@/components/OfflineScreen";
 import { SearchHeaderField } from "@/components/SearchHeaderField";
-import Colors from "@/constants/colors";
+import { useAppColors } from "@/contexts/AppearanceContext";
 import {
   SearchBrowseSection,
   SearchRecentSection,
@@ -37,7 +37,7 @@ import { SearchResultsSection } from "../components/SearchResultsSection";
 import { MainTabSwipeSurface } from "@/features/navigation/MainTabSwipeSurface";
 import { useOptionalNavSwipe } from "@/features/navigation/navSwipeContext";
 import { useSearchEngine, type SearchSuggestionRow } from "../hooks/useSearchEngine";
-import { styles } from "../styles/searchStyles";
+import { useStyles } from "../styles/searchStyles";
 
 if (Platform.OS === "android" && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
@@ -176,6 +176,8 @@ function SearchSuggestionRowItem({
   onAlbumPress,
   onPlaylistPress,
 }: SearchSuggestionRowItemProps) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const index = item.label.toLowerCase().indexOf(query.trim().toLowerCase());
   const length = query.trim().length;
   const onPress = () => {
@@ -312,6 +314,8 @@ function SearchScreenHeader({
   onFocusSearch,
   onFilterSelect,
 }: SearchScreenHeaderProps) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   if (isSearchMode) {
     return (
       <View
@@ -376,10 +380,9 @@ function SearchScreenHeader({
           <LiquidGlassView
             style={styles.liquidGlassBar}
             intensity={55}
-            tint="systemMaterialDark"
             borderRadius={24}
           >
-            <Ionicons name="search" size={19} color="rgba(255, 255, 255, 0.70)" style={styles.searchIcon} />
+            <Ionicons name="search" size={19} color={Colors.darkMode ? "rgba(255, 255, 255, 0.70)" : Colors.subtext} style={styles.searchIcon} />
             <Text style={styles.inactiveSearchText} numberOfLines={1}>
               Search songs, artists, albums...
             </Text>
@@ -391,6 +394,7 @@ function SearchScreenHeader({
 }
 
 function SearchScreenView() {
+  const styles = useStyles();
   const params = useLocalSearchParams<{ q?: string | string[]; name?: string | string[] }>();
   const searchEngine = useSearchEngine(params);
   const inputRef = useRef<TextInputInstance>(null);

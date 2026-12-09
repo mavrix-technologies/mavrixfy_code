@@ -1,5 +1,5 @@
 import { displayArtworkUrl } from "@/lib/artworkDisplay";
-import Colors from "@/constants/colors";
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import type { ArtistCard } from "@/data/providers/ArtistProvider";
 import { triggerImpact } from "@/lib/haptics";
 import { getBestImageUrl } from "@/lib/musicData";
@@ -26,6 +26,7 @@ const ArtistItem = memo(function ArtistItem({
   artist: ArtistCard;
   onPress: (artist: ArtistCard) => void;
 }) {
+  const styles = useStyles();
   const handlePress = useCallback(() => {
     onPress(artist);
   }, [artist, onPress]);
@@ -65,6 +66,8 @@ export const HomeArtistsSection = memo(function HomeArtistsSection({
 }: {
   artists: ArtistCard[];
 }) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const router = useRouter();
 
   const handleArtistPress = useCallback(
@@ -143,7 +146,7 @@ export const HomeArtistsSection = memo(function HomeArtistsSection({
   );
 });
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   container: {
     marginVertical: 12,
   },
@@ -157,7 +160,7 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 20,
     fontFamily: "Inter_700Bold",
-    color: "#FFFFFF",
+    color: Colors.text,
     letterSpacing: -0.3,
   },
   viewAllBtn: {
@@ -189,20 +192,20 @@ const styles = StyleSheet.create({
     width: 96,
     height: 96,
     borderRadius: 48,
-    backgroundColor: "#161B22",
+    backgroundColor: Colors.darkMode ? "#161B22" : Colors.surface,
   },
   artistName: {
     fontSize: 13,
     fontFamily: "Inter_600SemiBold",
-    color: "#FFFFFF",
+    color: Colors.text,
     marginTop: 8,
     textAlign: "center",
   },
   artistRole: {
     fontSize: 11,
     fontFamily: "Inter_400Regular",
-    color: "rgba(255,255,255,0.6)",
+    color: Colors.darkMode ? "rgba(255,255,255,0.6)" : Colors.subtext,
     marginTop: 2,
     textAlign: "center",
   },
-});
+}));

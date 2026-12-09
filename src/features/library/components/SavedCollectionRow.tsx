@@ -1,4 +1,4 @@
-import Colors from "@/constants/colors";
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import { displayArtworkUrl } from "@/lib/artworkDisplay";
 import type { SavedCollection } from "@/lib/savedCollections";
 import { Image } from "expo-image";
@@ -12,10 +12,12 @@ export const SavedCollectionRow = memo(function SavedCollectionRow({
   collection: SavedCollection;
   onPress: (collection: SavedCollection) => void;
 }) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   return (
     <Pressable
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}
-      android_ripple={{ color: "rgba(255,255,255,0.06)" }}
+      android_ripple={{ color: Colors.subtext }}
       onPress={() => onPress(collection)}
       accessibilityRole="button"
       accessibilityLabel={`Open ${collection.title}`}
@@ -35,11 +37,11 @@ export const SavedCollectionRow = memo(function SavedCollectionRow({
   );
 });
 
-const styles = StyleSheet.create({
-  row: { minHeight: 72, flexDirection: "row", alignItems: "center", padding: 8, marginBottom: 8, borderRadius: 12, backgroundColor: "rgba(255,255,255,0.04)" },
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
+  row: { minHeight: 72, flexDirection: "row", alignItems: "center", padding: 8, marginBottom: 8, borderRadius: 12, backgroundColor: Colors.darkMode ? "rgba(255,255,255,0.04)" : Colors.surfaceLight },
   pressed: { opacity: 0.72 },
   artwork: { width: 56, height: 56, borderRadius: 10, backgroundColor: Colors.surfaceLight },
   info: { flex: 1, marginLeft: 14, gap: 3 },
   title: { color: Colors.text, fontSize: 15, fontFamily: "Inter_600SemiBold" },
   subtitle: { color: Colors.subtext, fontSize: 12, fontFamily: "Inter_400Regular" },
-});
+}));

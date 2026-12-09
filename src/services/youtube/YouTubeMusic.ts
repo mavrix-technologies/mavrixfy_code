@@ -16,6 +16,7 @@ export interface YouTubeStream {
   requestedQuality?: string;
   preferJioSaavn?: boolean;
   durationSeconds?: number;
+  isFallback?: boolean;
 }
 export interface YouTubeVideoStream extends YouTubeStream { height: number }
 // Transport contract retained for callers; implementation is shared TypeScript.
@@ -209,10 +210,12 @@ export async function relatedYouTubeSongs(song: Song, signal?: AbortSignal): Pro
   const id = song.youtubeVideoId || song.videoId || song.id.replace(/^youtube_/, "");
   return normalizeTracks(await invoke((module, requestId) => module.related(id, requestId), signal)).filter((item) => item.id !== song.id);
 }
+const YOUTUBE_EXTRACTION_FALLBACK_BUDGET_MS = 15_000;
 const streams = new Map<string, YouTubeStream>();
 const pending = new Map<string, Promise<YouTubeStream>>();
 const latest = new Map<string, Promise<YouTubeStream>>();
 const rejectedAlternates = new Map<string, number>();
+const rejectedYouTubeStreams = new Map<string, number>();
 // A signed URL can be bound to the old connection. This does not stop audio
 // already handed to the player or clear catalog/library caches.
 export function clearYouTubeConnectionStreams(): void {
@@ -220,12 +223,43 @@ export function clearYouTubeConnectionStreams(): void {
   pending.clear();
   latest.clear();
   rejectedAlternates.clear();
+  rejectedYouTubeStreams.clear();
   transport?.resetVerification?.();
 }
 export function peekYouTubeStream(song: Song, quality?: string, includeExpired = false): YouTubeStream | undefined {
   const stream = streams.get(song.id);
   // Error handling may identify an expired source; playback resolution never reuses it.
   return stream && (includeExpired || stream.expiresAt - Date.now() > 120000) && (!quality || stream.requestedQuality === quality) ? stream : undefined;
+}
+function invokeYouTubeStreamWithBudget(
+  videoId: string,
+  requestedQuality: string,
+  signal: AbortSignal | undefined
+): Promise<YouTubeStream> {
+  if (typeof AbortController !== "function") {
+    return invoke((module, id) => module.resolveStream(videoId, requestedQuality, id), signal);
+  }
+  const controller = new AbortController();
+  let timedOut = false;
+  const onParentAbort = () => controller.abort();
+  if (signal?.aborted) controller.abort();
+  else signal?.addEventListener("abort", onParentAbort, { once: true });
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, YOUTUBE_EXTRACTION_FALLBACK_BUDGET_MS);
+  (timer as { unref?: () => void }).unref?.();
+  return invoke((module, id) => module.resolveStream(videoId, requestedQuality, id), controller.signal)
+    .catch((err) => {
+      if (timedOut && !signal?.aborted) {
+        throw new Error("Mavrixfy Music stream timed out.");
+      }
+      throw err;
+    })
+    .finally(() => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onParentAbort);
+    });
 }
 export async function resolveYouTubeStream(
   song: Song,
@@ -241,21 +275,62 @@ export async function resolveYouTubeStream(
   const inFlight = pending.get(key);
   if (inFlight) { latest.set(song.id, inFlight); return inFlight; }
   const videoId = song.youtubeVideoId || song.videoId || song.id.replace(/^youtube_/, "");
+  let fallbackTriedThisCall = false;
+  const tryJioSaavnFallback = async (): Promise<YouTubeStream | null> => {
+    if (signal?.aborted) throw new Error("YouTube request cancelled");
+    if (fallbackTriedThisCall) return null;
+    fallbackTriedThisCall = true;
+    if (Date.now() - (rejectedAlternates.get(`${song.id}:JIOSAAVN`) || 0) < 60_000) return null;
+    try {
+      const mod = await import("../audio/preferredJioSaavnStream");
+      if (typeof mod.fallbackToJioSaavnStream !== "function") return null;
+      const fallback = await mod.fallbackToJioSaavnStream(song, videoId, requestedQuality, signal);
+      if (signal?.aborted) throw new Error("YouTube request cancelled");
+      return fallback;
+    } catch (err) {
+      if (signal?.aborted || (err instanceof Error && err.message === "YouTube request cancelled")) throw err;
+      return null;
+    }
+  };
   const promise = (async () => {
+    // If a YouTube stream for this song just failed in native playback, recover via JioSaavn first.
+    if (Date.now() - (rejectedYouTubeStreams.get(song.id) || 0) < 60_000) {
+      const recovery = await tryJioSaavnFallback();
+      if (recovery) return recovery;
+    }
     if (preferJioSaavn) {
       try {
         if (Date.now() - (rejectedAlternates.get(`${song.id}:JIOSAAVN`) || 0) < 60_000)
-          return invoke((module, id) => module.resolveStream(videoId, requestedQuality, id), signal);
-        const { preferredJioSaavnStream } = await import("../audio/preferredJioSaavnStream");
-        const alternate = await preferredJioSaavnStream(song, videoId, signal);
-        if (signal?.aborted) throw new Error("YouTube request cancelled");
-        if (alternate) return alternate;
+          return invokeYouTubeStreamWithBudget(videoId, requestedQuality, signal);
+        const mod = await import("../audio/preferredJioSaavnStream");
+        if (typeof (mod as { resolveBestJioSaavnStream?: unknown }).resolveBestJioSaavnStream === "function") {
+          fallbackTriedThisCall = true;
+          const unified = await (mod as {
+            resolveBestJioSaavnStream: (s: Song, v: string, q: string, sig?: AbortSignal) => Promise<YouTubeStream | null>;
+          }).resolveBestJioSaavnStream(song, videoId, requestedQuality, signal);
+          if (signal?.aborted) throw new Error("YouTube request cancelled");
+          if (unified) return unified;
+        } else {
+          const alternate = await mod.preferredJioSaavnStream(song, videoId, signal);
+          if (signal?.aborted) throw new Error("YouTube request cancelled");
+          if (alternate) return alternate;
+          // First priority JioSaavn: follow strict check with resilient official matcher before touching YouTube.
+          const saavnPrimary = await tryJioSaavnFallback();
+          if (saavnPrimary) return saavnPrimary;
+        }
       } catch (err) {
         if (signal?.aborted || (err instanceof Error && err.message === "YouTube request cancelled")) throw err;
         // Optional source availability must not prevent original playback.
       }
     }
-    return invoke((module, id) => module.resolveStream(videoId, requestedQuality, id), signal);
+    try {
+      return await invokeYouTubeStreamWithBudget(videoId, requestedQuality, signal);
+    } catch (ytError) {
+      if (signal?.aborted || (ytError instanceof Error && ytError.message === "YouTube request cancelled")) throw ytError;
+      const fallback = await tryJioSaavnFallback();
+      if (fallback) return fallback;
+      throw ytError;
+    }
   })().then((stream) => {
     if (!stream.url.startsWith("https://") || stream.expiresAt <= Date.now()) throw new Error("Audio stream expired");
     if (pending.get(key) !== promise) throw new Error("Audio stream request superseded");
@@ -279,7 +354,14 @@ export function invalidateYouTubeStream(song: Pick<Song, "id">, rejectProfile = 
   if (rejectProfile && previous?.clientProfile === "JIOSAAVN") {
     if (rejectedAlternates.size >= 60) rejectedAlternates.delete(rejectedAlternates.keys().next().value!);
     rejectedAlternates.set(`${song.id}:${previous.clientProfile}`, Date.now());
-  } else if (rejectProfile && previous) transport?.rejectStream(previous.resolutionId);
+  } else if (rejectProfile && previous) {
+    transport?.rejectStream(previous.resolutionId);
+    if (rejectedYouTubeStreams.size >= 60) rejectedYouTubeStreams.delete(rejectedYouTubeStreams.keys().next().value!);
+    rejectedYouTubeStreams.set(song.id, Date.now());
+    void import("../audio/preferredJioSaavnStream")
+      .then((mod) => mod.clearJioSaavnMissCacheForSong?.(song.id))
+      .catch(() => {});
+  }
   streams.delete(song.id);
   latest.delete(song.id);
   for (const key of pending.keys()) if (key.startsWith(`${song.id}:`)) pending.delete(key);

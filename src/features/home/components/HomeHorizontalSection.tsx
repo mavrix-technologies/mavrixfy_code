@@ -1,3 +1,4 @@
+import { createThemedStyles } from "@/contexts/AppearanceContext";
 import { homeDisplayText } from "./homeDisplayText";
 import { triggerImpact } from "@/lib/haptics";
 import type { JioSaavnImage } from "@/lib/musicData";
@@ -6,6 +7,7 @@ import { MusicArtwork } from "@/components/MusicArtwork";
 import { getBestImageUrl } from "@/lib/musicData";
 import { useRouter } from "expo-router";
 import { memo,useCallback } from "react";
+import { HomeRefreshOutline } from "./HomeRefreshOutline";
 import {
 FlatList,
 Pressable,
@@ -33,10 +35,13 @@ export interface HomeCardItem {
 const HorizontalCard = memo(function HorizontalCard({
   item,
   onPress,
+  index,
 }: {
   item: HomeCardItem;
   onPress: (item: HomeCardItem) => void;
+  index: number;
 }) {
+  const styles = useStyles();
   const handlePress = useCallback(() => {
     onPress(item);
   }, [item, onPress]);
@@ -51,15 +56,18 @@ const HorizontalCard = memo(function HorizontalCard({
       ]}
       onPress={handlePress}
     >
-      <MusicArtwork
-        uri={imageUrl}
-        size={CARD_WIDTH}
-        recyclingKey={item.id}
-        style={styles.cardImage}
-        contentFit="cover"
-        cachePolicy="memory-disk"
-        transition={0}
-      />
+      <View>
+        <MusicArtwork
+          uri={imageUrl}
+          size={CARD_WIDTH}
+          recyclingKey={item.id}
+          style={styles.cardImage}
+          contentFit="cover"
+          cachePolicy="memory-disk"
+          transition={0}
+        />
+        <HomeRefreshOutline itemId={item.id} index={index} radius={styles.cardImage.borderRadius} />
+      </View>
       <Text style={styles.cardTitle} numberOfLines={1}>
         {homeDisplayText(item.name, "Playlist")}
       </Text>
@@ -97,6 +105,7 @@ export const HomeHorizontalSection = memo(function HomeHorizontalSection({
   onItemPress?: (item: HomeCardItem) => void;
   onSongPress?: (item: HomeCardItem) => void;
 }) {
+  const styles = useStyles();
   const router = useRouter();
   const { width } = useWindowDimensions();
 
@@ -130,14 +139,14 @@ export const HomeHorizontalSection = memo(function HomeHorizontalSection({
   );
 
   const renderItem = useCallback(
-    ({ item }: { item: HomeCardItem }) => (
-      <HorizontalCard item={item} onPress={handleCardPress} />
+    ({ item, index }: { item: HomeCardItem; index: number }) => (
+      <HorizontalCard item={item} onPress={handleCardPress} index={index} />
     ),
     [handleCardPress]
   );
 
   const keyExtractor = useCallback((item: HomeCardItem) => `sec-${item.id}`, []);
-  const ItemSeparatorComponent = useCallback(() => <View style={styles.separator} />, []);
+  const ItemSeparatorComponent = useCallback(() => <View style={styles.separator} />, [styles]);
   const getItemLayout = useCallback(
     (_: ArrayLike<HomeCardItem> | null | undefined, index: number) => ({
       length: CARD_WIDTH + CARD_GAP,
@@ -177,7 +186,7 @@ export const HomeHorizontalSection = memo(function HomeHorizontalSection({
   );
 });
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   separator: {
     width: CARD_GAP,
   },
@@ -191,7 +200,7 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 22,
     fontFamily: "Inter_700Bold",
-    color: "#FFFFFF",
+    color: Colors.text,
     letterSpacing: -0.4,
   },
   listContent: {
@@ -208,19 +217,19 @@ const styles = StyleSheet.create({
     width: CARD_WIDTH,
     height: CARD_WIDTH,
     borderRadius: 16,
-    backgroundColor: "#161B22",
+    backgroundColor: Colors.darkMode ? "#161B22" : Colors.surface,
   },
   cardTitle: {
     fontSize: 14,
     fontFamily: "Inter_600SemiBold",
-    color: "#FFFFFF",
+    color: Colors.text,
     marginTop: 8,
     letterSpacing: -0.2,
   },
   cardSubtitle: {
     fontSize: 12,
     fontFamily: "Inter_400Regular",
-    color: "rgba(255, 255, 255, 0.60)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.60)" : Colors.subtext,
     marginTop: 3,
   },
-});
+}));

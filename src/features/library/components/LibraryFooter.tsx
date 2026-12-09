@@ -1,4 +1,4 @@
-import Colors from "@/constants/colors";
+import { createThemedStyles } from "@/contexts/AppearanceContext";
 import { memo } from "react";
 import { StyleSheet,Text,View } from "react-native";
 
@@ -12,6 +12,7 @@ export const LibraryFooter = memo(function LibraryFooter({
   totalTrackCount,
   playlistCount,
 }: LibraryFooterProps) {
+  const styles = useStyles();
   return (
     <View style={styles.footerSection}>
       <View style={styles.statsContainer}>
@@ -34,7 +35,7 @@ export const LibraryFooter = memo(function LibraryFooter({
   );
 });
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   footerSection: {
     marginTop: 20,
     paddingHorizontal: 20,
@@ -42,7 +43,7 @@ const styles = StyleSheet.create({
   },
   statsContainer: {
     flexDirection: "row",
-    backgroundColor: "rgba(255, 255, 255, 0.04)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.04)" : Colors.surfaceLight,
     borderRadius: 16,
     padding: 20,
     alignItems: "center",
@@ -69,7 +70,7 @@ const styles = StyleSheet.create({
   divider: {
     width: 1,
     height: 40,
-    backgroundColor: "rgba(255, 255, 255, 0.1)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.1)" : Colors.surfaceLight,
   },
   brandFooter: {
     marginTop: 24,
@@ -88,4 +89,4 @@ const styles = StyleSheet.create({
     marginTop: 2,
     fontFamily: "Inter_400Regular",
   },
-});
+}));

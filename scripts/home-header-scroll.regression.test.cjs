@@ -1,3 +1,4 @@
+const withAppearanceMocks = require("./appearance-test-mocks.cjs");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -7,15 +8,15 @@ const ts = require("typescript");
 function loadTs(filename, dependencies = {}) {
   const module = { exports: {} };
   const code = ts.transpileModule(fs.readFileSync(filename, "utf8"), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
   }).outputText;
   vm.runInNewContext(code, {
     module,
     exports: module.exports,
-    require(name) {
+    require: withAppearanceMocks(function (name) {
       if (!(name in dependencies)) throw new Error(`Unexpected runtime import: ${name}`);
       return dependencies[name];
-    },
+    }),
   });
   return module.exports;
 }
@@ -37,22 +38,24 @@ function loadHeader() {
   const imports = {
     react,
     "react/jsx-runtime": { jsx, jsxs: jsx },
-    "react-native": { Platform: { OS: "ios" }, View: "View", FlatList: "FlatList", StyleSheet: { create: value => value } },
+    "react-native": { Platform: { OS: "ios" }, View: "View", FlatList: "FlatList", Pressable: "Pressable", StyleSheet: { create: value => value } },
     "react-native-reanimated": {
       __esModule: true,
       default: { View: "AnimatedView" },
       useAnimatedStyle: fn => fn(),
       useDerivedValue: fn => ({ value: fn() }),
     },
-    "@/constants/colors": { __esModule: true, default: { background: "#0B0F14" } },
+    "@/components/LiquidGlassView": { LiquidGlassView: "LiquidGlassView" },
+    "@/constants/colors": require("../src/constants/colors.ts"),
+    "@/lib/colorMath": require("../src/lib/colorMath.ts"),
     "@/contexts/AuthContext": { useAuth: () => ({ user: null, isAuthenticated: false }) },
     "@/lib/colorExtractor": { colorWithAlpha: value => value },
     "@/lib/haptics": {},
     "expo-haptics": {},
     "expo-linear-gradient": { LinearGradient: "Gradient" },
-    "expo-router": { useRouter: () => ({ push() {} }) },
-    "../constants/homeNavConstants": { MAVRIXFY_MUSIC_CATEGORIES: [{ id: "All", label: "All" }], UNIFIED_HEADER_MENU_HEIGHT: 58, UNIFIED_HEADER_TOP_BAR_HEIGHT: 48 },
-    "./CategoryTabItem": { CategoryTabItem: "CategoryTabItem" },
+    "expo-router": { useRouter: () => ({ push() { } }) },
+    "../constants/homeNavConstants": { MAVRIXFY_MUSIC_CATEGORIES: [{ id: "All", label: "All" }], UNIFIED_HEADER_MENU_HEIGHT: 50, UNIFIED_HEADER_TOP_BAR_HEIGHT: 48 },
+    "./CategoryTabItem": { CategoryTabItem: "CategoryTabItem", HomeAiMenuPill: "HomeAiMenuPill" },
     "./HomeTopBarRow": { HomeTopBarRow: "HomeTopBarRow" },
   };
   const module = { exports: {} };
@@ -61,10 +64,10 @@ function loadHeader() {
   }).outputText;
   vm.runInNewContext(code, {
     module, exports: module.exports,
-    require(name) {
+    require: withAppearanceMocks(function (name) {
       if (!(name in imports)) throw new Error(`Unexpected header import: ${name}`);
       return imports[name];
-    },
+    }),
   });
   return module.exports.HomeUnifiedTopHeader;
 }
@@ -102,58 +105,116 @@ function findByTestId(tree, testID) {
 
 const Header = loadHeader();
 function render(y, noticeHeight = 72, topInset = 47) {
-  return Header({ topInset, scrollY: { value: y }, selectedCategory: "All", onSelectCategory() {},
-    announcement: noticeHeight ? { type: "Notice", props: {} } : undefined, announcementHeight: noticeHeight });
+  return Header({
+    topInset, scrollY: { value: y }, selectedCategory: "All", onSelectCategory() { },
+    announcement: noticeHeight ? { type: "Notice", props: {} } : undefined, announcementHeight: noticeHeight
+  });
 }
 
-test("notice scrolls away, categories dock below the safe area, and returning to top restores the header", () => {
-  // Swipe down the feed, beyond the collapse limit, then back to the top and into iOS overscroll.
+test("notice scrolls away, MAVRIXFY top row collapses, and pill menus dock safely below the status bar", () => {
+  // Single compact stack: 48px branding row + 50px pill menu row = 98px total header.
   for (const [y, expectedHeight, expectedTranslation] of [
-    [0, 225, 0], [36, 189, -36], [72, 153, -72], [96, 129, -96],
-    [120, 105, -120], [900, 105, -120], [36, 189, -36], [0, 225, 0], [-40, 225, 0],
+    [0, 217, 0], [36, 181, -36], [72, 145, -72], [96, 121, -96],
+    [120, 97, -120], [900, 97, -120], [36, 181, -36], [0, 217, 0], [-40, 217, 0],
   ]) {
     const tree = render(y);
     assert.equal(tree.props.style[1].height, expectedHeight, `header bounds at scroll ${y}`);
     const moving = children(tree).find(child => child.props.style?.transform);
     assert.equal(moving.props.style.transform[0].translateY, expectedTranslation || -0);
-    // Category row starts after safe area + notice + branding in the moving stack.
-    const categoryTop = 47 + 72 + 48 + expectedTranslation;
-    assert.ok(categoryTop >= 47, "categories must never move behind the status bar");
-    assert.equal(expectedHeight - categoryTop, 58, "category rail retains its full touch area");
+    const menuTop = 47 + 72 + 48 + expectedTranslation;
+    assert.ok(menuTop >= 47, "pill menus must never move behind the status bar");
+    assert.equal(expectedHeight - menuTop, 50, "pill menu rail retains its full 50px touch area");
   }
 });
 
-test("branding and category colors begin collapsing only after the notice leaves", () => {
+test("branding collapses after notice, Ask AI sits first in the menu rail, and the active pill uses green fill", () => {
   const before = render(36);
   assert.equal(find(before, "HomeTopBarRow").props.topBarAnimatedStyle.opacity, 1);
-  assert.equal(find(before, "FlatList").props.renderItem({ item: { id: "All" }, index: 0 }).props.scrollY.value, 0);
   const after = render(96);
   assert.ok(find(after, "HomeTopBarRow").props.topBarAnimatedStyle.opacity < 1);
-  assert.equal(find(after, "FlatList").props.renderItem({ item: { id: "All" }, index: 0 }).props.scrollY.value, 24);
+  assert.equal(find(before, "FlatList").props.ListHeaderComponent.type, "HomeAiMenuPill");
+
+  const jsx = (type, props) => ({ type, props });
+  const pillMod = loadTs("src/features/home/components/CategoryTabItem.tsx", {
+    react: { __esModule: true, default: { memo: fn => fn }, memo: fn => fn, useCallback: fn => fn, useEffect: () => { } },
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react-native": { Pressable: "Pressable", StyleSheet: { create: v => v, hairlineWidth: 0.5, absoluteFill: {} }, Text: "Text", View: "View" },
+    "expo-linear-gradient": { LinearGradient: "LinearGradient" },
+    "../constants/aiFlowColors": loadTs("src/features/home/constants/aiFlowColors.ts"),
+    "react-native-reanimated": {
+      __esModule: true,
+      default: { View: "Animated.View" },
+      Easing: { linear: fn => fn, inOut: () => fn => fn, ease: fn => fn },
+      useAnimatedStyle: fn => fn(),
+      useSharedValue: v => ({ value: v }),
+      withRepeat: v => v,
+      withTiming: v => v,
+    },
+    "@/components/LiquidGlassView": { LiquidGlassView: "LiquidGlassView" },
+    "@/constants/colors": require("../src/constants/colors.ts"),
+    "@/lib/colorMath": require("../src/lib/colorMath.ts"),
+    "@expo/vector-icons/Ionicons": { __esModule: true, default: "Ionicons" },
+  });
+  const aiPressable = pillMod.HomeAiMenuPill({ onPress() { } });
+  assert.equal(aiPressable.type, "Pressable");
+  const contentRow = aiPressable.props.children[1];
+  assert.equal(contentRow.type, "View");
+  assert.equal(contentRow.props.children[0].type, "Ionicons");
+  assert.equal(contentRow.props.children[0].props.name, "sparkles");
+  assert.equal(contentRow.props.children[1].props.children.trim(), "Ask AI");
+  const activeAll = pillMod.CategoryTabItem({ item: { id: "All", label: "All" }, active: true, onPress() { } });
+  assert.equal(activeAll.props.accessibilityState.selected, true);
 });
 
 test("disabled notices reserve no space; measured notices and varying device insets collapse completely", () => {
   for (const inset of [0, 24, 47, 59]) {
     for (const height of [0, 72, 115]) {
-      assert.equal(render(0, height, inset).props.style[1].height, inset + height + 106);
-      assert.equal(render(1000, height, inset).props.style[1].height, inset + 58);
+      assert.equal(render(0, height, inset).props.style[1].height, inset + height + 98);
+      assert.equal(render(1000, height, inset).props.style[1].height, inset + 50);
     }
   }
 });
 
 test("timed entrance and dismissal reclaim header space at every intermediate animation height", () => {
   for (const height of [0, 18, 36, 54, 72, 54, 36, 18, 0]) {
-    const tree = Header({ topInset: 47, scrollY: { value: 0 }, selectedCategory: "All", onSelectCategory() {},
-      announcement: { type: "Notice", props: {} }, announcementHeight: { value: height } });
-    assert.equal(tree.props.style[1].height, 47 + 106 + height);
+    const tree = Header({
+      topInset: 47, scrollY: { value: 0 }, selectedCategory: "All", onSelectCategory() { },
+      announcement: { type: "Notice", props: {} }, announcementHeight: { value: height }
+    });
+    assert.equal(tree.props.style[1].height, 47 + 98 + height);
     assert.equal(find(tree, "HomeTopBarRow").props.topBarAnimatedStyle.opacity, 1);
   }
 });
 
+test("bottom navigation uses native vector icons for active and inactive tabs", () => {
+  const jsx = (type, props) => ({ type, props });
+  const navTabConstants = loadTs("src/features/navigation/navTabConstants.ts");
+  const navItemMod = loadTs("src/features/navigation/NavTabItem.tsx", {
+    react: { __esModule: true, default: { memo: fn => fn }, memo: fn => fn, useCallback: fn => fn },
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react-native": { Pressable: "Pressable", Text: "Text", View: "View" },
+    "@/constants/platform": { IS_WEB: false },
+    "@/lib/haptics": {},
+    "expo-haptics": {},
+    "@expo/vector-icons/Ionicons": { __esModule: true, default: "Ionicons" },
+    "./layoutStyles": { useStyles: () => ({}) },
+    "./navTabConstants": navTabConstants,
+  });
+  const activeHome = navItemMod.TabIcon({ route: "index", isFocused: true, size: 24, color: "#FFFFFF" });
+  const inactiveSearch = navItemMod.TabIcon({ route: "search", isFocused: false, size: 24, color: "#999999" });
+  const activeImport = navItemMod.TabIcon({ route: "import-songs", isFocused: true, size: 24, color: "#FFFFFF" });
+  assert.equal(activeHome.type, "Ionicons");
+  assert.equal(activeHome.props.name, "home");
+  assert.equal(inactiveSearch.props.name, "search-outline");
+  assert.equal(activeImport.props.name, "cloud-upload");
+});
+
 function homeFixture(topInset, platform = "ios") {
   let cursor = 0, slots = [];
-  const mode = { visible: false, online: true, hasContent: true, artists: undefined, cachedArtists: [], storedArtists: [],
-    events: [], refreshCatalog: () => Promise.resolve() };
+  const mode = {
+    visible: false, online: true, hasContent: true, artists: undefined, cachedArtists: [], storedArtists: [],
+    events: [], haptics: [], announcements: [], refreshCatalog: () => Promise.resolve()
+  };
   const homeScrollRef = { current: null };
   const jsx = (type, props) => ({ type, props });
   const react = {
@@ -166,21 +227,25 @@ function homeFixture(topInset, platform = "ios") {
     useRef(initial) { const i = cursor++; return slots[i] || (slots[i] = { current: initial }); },
     useMemo: fn => fn(), useCallback: fn => fn, useEffect: fn => fn(),
   };
-  const noop = () => {};
+  const noop = () => { };
   const query = { data: undefined, refetch: async () => { mode.events.push("home"); } };
   const imports = {
     react,
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "@tanstack/react-query": { useQuery: () => ({ ...query, data: mode.artists, refetch: async () => { mode.events.push("artists"); } }) },
-    "@/data/providers/ArtistProvider": { getCachedFeaturedArtists: async () => mode.storedArtists,
-      clearFeaturedArtistsCache: async () => { mode.events.push("clear-artists"); } },
+    "@/data/providers/ArtistProvider": {
+      getCachedFeaturedArtists: async () => mode.storedArtists,
+      clearFeaturedArtistsCache: async () => { mode.events.push("clear-artists"); }
+    },
     "@/constants/colors": { __esModule: true, default: { background: "#0B0F14" } },
     "@/components/AdMobBanner": {}, "@/components/OfflineBanner": {}, "@/components/OfflineScreen": {},
     "@/contexts/NetworkContext": { useNetwork: () => ({ isOnline: mode.online, isChecking: false }) },
     "@/contexts/PlayerContext": { usePlayerRowActions: () => ({ playSong: noop }) },
     "@/lib/homeScrollRef": { globalHomeScrollRef: homeScrollRef },
+    "@/lib/haptics": { triggerImpact: async style => { mode.haptics.push(style); } },
+    "expo-haptics": { ImpactFeedbackStyle: { Light: "light", Soft: "soft" } },
     "react-native": {
-      AccessibilityInfo: { announceForAccessibility: noop },
+      AccessibilityInfo: { announceForAccessibility: text => { mode.announcements.push(text); } },
       FlatList: "FeedList",
       Platform: { OS: platform },
       View: "View",
@@ -188,30 +253,41 @@ function homeFixture(topInset, platform = "ios") {
       StyleSheet: { create: value => value },
       useWindowDimensions: () => ({ width: 390, height: 844 }),
     },
-    "react-native-reanimated": { __esModule: true, default: { FlatList: "Feed", ScrollView: "AnimatedScrollView", View: "AnimatedView" },
+    "react-native-reanimated": {
+      __esModule: true, default: { FlatList: "Feed", ScrollView: "AnimatedScrollView", View: "AnimatedView" },
       useAnimatedStyle: fn => fn(), useAnimatedScrollHandler: fn => fn,
       useSharedValue: initial => react.useRef({
         value: initial,
         get() { return this.value; },
         set(next) { this.value = typeof next === "function" ? next(this.value) : next; },
       }).current,
-      withTiming: value => value },
+      withTiming: value => value
+    },
     "react-native-safe-area-context": { useSafeAreaInsets: () => ({ top: topInset, bottom: 0 }) },
     "@/data/providers/QuickPicksProvider": { getQuickPicksForCategory: () => [] },
     "@/lib/miniPlayerBannerConfig": {
       getCachedMiniPlayerBannerConfig: () => ({ enabled: true, items: [{ text: "Offer", linkUrl: "https://example.com" }] }),
       subscribeToMiniPlayerBannerConfig: () => noop,
     },
-    "../components/HomeUnifiedTopHeader": { HomeUnifiedTopHeader: Header, UNIFIED_HEADER_TOTAL_HEIGHT: 106 },
+    "../components/HomeUnifiedTopHeader": { HomeUnifiedTopHeader: Header, UNIFIED_HEADER_TOTAL_HEIGHT: 98 },
     "../components/HomeAnnouncementBanner": { HomeAnnouncementBanner: "Notice" },
     "../hooks/useHomeAnnouncement": { useHomeAnnouncement: () => ({ visible: mode.visible, dismiss: () => { mode.visible = false; } }) },
     "../hooks/useFestivalTheme": { useFestivalTheme: () => undefined },
-    "../hooks/useHomeFeedData": { useHomeFeedData: () => ({ hasContent: mode.hasContent, quickPicksPool: [], quickPickSongs: [], publicPlaylists: [], featuredArtists: mode.cachedArtists,
-      handleRefresh: () => { mode.events.push("catalog"); return mode.refreshCatalog(); } }) },
+    "../hooks/useHomeFeedData": {
+      useHomeFeedData: () => ({
+        hasContent: mode.hasContent, quickPicksPool: [], quickPickSongs: [], publicPlaylists: [], featuredArtists: mode.cachedArtists,
+        handleRefresh: () => { mode.events.push("catalog"); return mode.refreshCatalog(); }
+      })
+    },
     "../hooks/useYouTubeHomeFeed": { useYouTubeHomeFeed: () => ({ ...query, explore: { ...query, refetch: async () => { mode.events.push("explore"); } } }) },
     "../hooks/useAppShowcasePrompt": { useAppShowcasePrompt: noop },
     "../hooks/useHomeSectionData": { useHomeSectionData: () => [], buildHomeSectionItems: () => [] },
     "../hooks/buildHomeSections": { buildHomeSections: () => [] },
+    "../hooks/homeCuration": loadTs("src/features/home/hooks/homeCuration.ts", {
+      "./useHomeSectionData": { HOME_CATEGORY_TITLES: {} },
+    }),
+    "../hooks/useHomeCuration": { useHomeCuration: () => undefined },
+    "../hooks/homeRefreshProgress": { HomeRefreshProgress: { Provider: "HomeRefreshProgress" }, useHomeRefreshActivity: () => ({ value: 0 }) },
     "../hooks/homePresentation": loadHomePresentation(),
     "../constants/homeNavConstants": {
       MAVRIXFY_MUSIC_CATEGORIES: [
@@ -233,15 +309,19 @@ function homeFixture(topInset, platform = "ios") {
   // These children do not participate in header measurement in this fixture.
   for (const name of ["FestivalHeaderBanner", "HomeAmbientBackdrop", "HomeArtistsSection", "HomeHorizontalSection", "homeDisplayText", "HomeQuickPicks", "HomeRecentlyPlayed", "HomeSkeletons", "HomeYouTubeContent"])
     imports[`../components/${name}`] = {};
-  imports['../components/HomeArtistsSection'] = {HomeArtistsSection:'Artists'};
+  imports['../components/HomeArtistsSection'] = { HomeArtistsSection: 'Artists' };
+  imports["../components/HomeAmbientBackdrop"] = { HomeAmbientBackdrop: "HomeAmbientBackdrop" };
+  imports["../components/HomeRefreshIndicator"] = { HomeRefreshIndicator: "HomeRefreshIndicator" };
   const module = { exports: {} };
   const code = ts.transpileModule(fs.readFileSync("src/features/home/screens/HomeScreen.tsx", "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
   }).outputText;
-  vm.runInNewContext(code, { module, exports: module.exports, require(name) {
-    if (!(name in imports)) throw new Error(`Unexpected Home import: ${name}`);
-    return imports[name];
-  } });
+  vm.runInNewContext(code, {
+    module, exports: module.exports, require: withAppearanceMocks(function (name) {
+      if (!(name in imports)) throw new Error(`Unexpected Home import: ${name}`);
+      return imports[name];
+    })
+  });
   return { mode, homeScrollRef, render() { cursor = 0; return module.exports.HomeScreen(); } };
 }
 
@@ -253,13 +333,13 @@ test("Home closes both the banner clip and feed spacer fully without painting a 
   f.mode.visible = true;
   home = f.render(); header = find(home, Header);
   assert.equal(header.props.announcement.props.style[1].height, 84);
-  assert.equal(Header(header.props).props.style[1].height, 47 + 106 + 84);
+  assert.equal(Header(header.props).props.style[1].height, 47 + 98 + 84);
   find(header.props.announcement, "Notice").props.onDismiss();
   home = f.render(); header = find(home, Header);
   assert.equal(header.props.announcement.props.style[1].height, 0, "closed banner must retain no safe-area wrapper height");
   assert.equal(find(home, "Feed").props.ListHeaderComponent.props.children[0].props.style.height, 0);
   const closedHeader = Header(header.props);
-  assert.equal(closedHeader.props.style[1].height, 47 + 106);
+  assert.equal(closedHeader.props.style[1].height, 47 + 98);
   assert.equal(children(closedHeader).at(-1).props.style[2].opacity, 0, "dismissal must reveal the normal ambient backdrop");
 });
 
@@ -272,10 +352,10 @@ test("measured compact and wrapped messages resize Home without subtracting or d
       f.mode.visible = true;
       home = f.render(); header = find(home, Header);
       assert.equal(header.props.announcement.props.style[1].height, contentHeight);
-      assert.equal(Header(header.props).props.style[1].height, inset + 106 + contentHeight);
+      assert.equal(Header(header.props).props.style[1].height, inset + 98 + contentHeight);
       const feed = find(home, "Feed");
       assert.equal(feed.props.contentContainerStyle[1].paddingTop + feed.props.ListHeaderComponent.props.children[0].props.style.height,
-        inset + 106 + contentHeight, "feed and visible header must agree on content height");
+        inset + 98 + contentHeight, "feed and visible header must agree on content height");
     }
   }
 });
@@ -302,15 +382,28 @@ test("pull-to-refresh loads feeds concurrently and coalesces repeated pulls", as
   const f = homeFixture(47);
   let finishCatalog;
   f.mode.refreshCatalog = () => new Promise(resolve => { finishCatalog = resolve; });
-  const refresh = find(f.render(), "Feed").props.refreshControl.props.onRefresh;
+  const initial = f.render();
+  assert.equal(find(initial, "HomeRefreshIndicator"), undefined);
+  const refresh = find(initial, "Feed").props.refreshControl.props.onRefresh;
+  assert.equal(find(initial, Header).props.onRefresh, refresh);
   const first = refresh(), repeated = refresh();
   assert.deepEqual(f.mode.events, ["clear", "catalog", "clear-artists", "home", "explore"], "all independent feeds start while catalog refresh is pending");
-  assert.equal(find(f.render(), "Feed").props.refreshControl.props.refreshing, true);
+  const pending = f.render();
+  const control = find(pending, "Feed").props.refreshControl;
+  assert.equal(control.props.refreshing, true);
+  assert.equal(control.props.tintColor, "transparent");
+  assert.ok(find(pending, "HomeRefreshIndicator"));
+  assert.equal(find(pending, Header).props.onRefresh, undefined);
   await Promise.resolve(); await Promise.resolve();
   assert.equal(f.mode.events.at(-1), "artists", "artists refresh without waiting for the catalog");
   finishCatalog(); await Promise.all([first, repeated]);
   assert.deepEqual(f.mode.events, ["clear", "catalog", "clear-artists", "home", "explore", "artists"]);
-  assert.equal(find(f.render(), "Feed").props.refreshControl.props.refreshing, false);
+  const refreshed = f.render();
+  assert.equal(find(refreshed, "Feed").props.refreshControl.props.refreshing, false);
+  assert.equal(find(refreshed, "HomeRefreshIndicator"), undefined);
+  assert.equal(find(refreshed, "HomeAmbientBackdrop").props.homeRefreshRevision, 1);
+  assert.deepEqual(f.mode.haptics, ["light", "soft"]);
+  assert.deepEqual(f.mode.announcements, ["Refreshing Home", "Home refreshed"]);
 });
 
 test("a catalog refresh failure does not block artist refresh or leave the spinner running", async () => {
@@ -330,26 +423,33 @@ test("web refresh skips disabled native queries and offline pull does no work", 
   assert.deepEqual(f.mode.events, ["catalog"]);
 });
 
+test("Android keeps the native pull gesture and puts the system spinner outside the feed", () => {
+  const f = homeFixture(0, "android");
+  const control = find(f.render(), "Feed").props.refreshControl;
+  assert.equal(control.props.enabled, true);
+  assert.ok(control.props.progressViewOffset < -64);
+});
+
 test("Home renders artist profiles and preserves saved cards when fresh discovery returns empty", () => {
   const f = homeFixture(47);
-  const saved = [{id:'youtube_artist_saved',name:'Saved',image:[]}];
+  const saved = [{ id: 'youtube_artist_saved', name: 'Saved', image: [] }];
   f.mode.cachedArtists = saved; f.mode.artists = [];
-  const row = find(f.render(),'Feed').props.renderItem({item:{id:'artists',type:'artists'}});
+  const row = find(f.render(), 'Feed').props.renderItem({ item: { id: 'artists', type: 'artists' } });
   const artists = row.type(row.props);
-  assert.equal(artists.type,'Artists');
-  assert.equal(artists.props.artists,saved);
+  assert.equal(artists.type, 'Artists');
+  assert.equal(artists.props.artists, saved);
 });
 
 test("offline Home uses disk-cached profiles instead of hiding them behind the offline screen", async () => {
   const f = homeFixture(47);
   f.mode.online = false; f.mode.hasContent = false;
-  f.mode.storedArtists = [{id:'youtube_artist_saved',name:'Saved',image:[]}];
+  f.mode.storedArtists = [{ id: 'youtube_artist_saved', name: 'Saved', image: [] }];
   f.render(); await Promise.resolve();
-  const feed = find(f.render(),'Feed');
+  const feed = find(f.render(), 'Feed');
   assert.ok(feed);
-  const row = feed.props.renderItem({item:{id:'artists',type:'artists'}});
-  assert.equal(row.type(row.props).props.artists,f.mode.storedArtists);
-  assert.equal(f.mode.events.length,0);
+  const row = feed.props.renderItem({ item: { id: 'artists', type: 'artists' } });
+  assert.equal(row.type(row.props).props.artists, f.mode.storedArtists);
+  assert.equal(f.mode.events.length, 0);
 });
 
 test("Home category horizontal swipe settles categories safely and keeps adjacent feeds windowed", () => {
@@ -379,11 +479,9 @@ test("Home category horizontal swipe settles categories safely and keeps adjacen
 
   const f = homeFixture(47);
   let home = f.render();
-  const pagerList = findByTestId(home, "home-category-pager");
-  assert.ok(pagerList, "Home renders a horizontal category pager");
-  assert.equal(pagerList.props.horizontal, true);
-  assert.equal(pagerList.props.pagingEnabled, true);
-  pagerList.props.onMomentumScrollEnd({ nativeEvent: { contentOffset: { x: 390 * 2 } } });
+  assert.equal(find(home, Header).props.selectedCategory, "All");
+  find(home, Header).props.onSelectCategory("Songs");
   home = f.render();
   assert.equal(find(home, Header).props.selectedCategory, "Songs");
+  assert.equal(findByTestId(home, "home-category-pager"), undefined, "Home uses a single vertical feed without a nested horizontal category pager");
 });

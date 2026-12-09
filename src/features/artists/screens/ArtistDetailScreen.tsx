@@ -9,7 +9,8 @@ import {
   CapsuleNavGroup,
   CircularBackButton,
 } from "@/components/navigation/CircularNavButton";
-import Colors from "@/constants/colors";
+import { useAppColors } from "@/contexts/AppearanceContext";
+import { resolveLightAmbientPalette } from "@/lib/colorMath";
 import { usePlayerActions } from "@/contexts/PlayerContext";
 import {
 getArtistDetails,
@@ -44,7 +45,7 @@ Text,
 View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { styles } from "../styles/artistDetailStyles";
+import { useStyles } from "../styles/artistDetailStyles";
 
 export function ArtistDetailScreen() {
   return useArtistScreenView();
@@ -53,6 +54,8 @@ export function ArtistDetailScreen() {
 export default ArtistDetailScreen;
 
 function useArtistScreenView() {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const params = useLocalSearchParams<{
     id?: string | string[];
     name?: string | string[];
@@ -109,8 +112,10 @@ function useArtistScreenView() {
 
   const palette = useArtworkPalette(coverUrl);
   const backgroundColor = useMemo(() => {
-    return palette.background || Colors.background;
-  }, [palette.background]);
+    return Colors.darkMode
+      ? palette.background || Colors.background
+      : resolveLightAmbientPalette(palette, Colors.background, Colors.surface).screenTint;
+  }, [Colors.background, Colors.darkMode, Colors.surface, palette]);
 
   const displayName = artist?.name || initName || "Artist";
 
@@ -381,7 +386,7 @@ function useArtistScreenView() {
         {item.year ? <Text style={styles.albumYear}>{item.year}</Text> : null}
       </Pressable>
     ),
-    [handleAlbumPress]
+    [handleAlbumPress, styles]
   );
 
   const renderSimilarArtist = useCallback(
@@ -406,7 +411,7 @@ function useArtistScreenView() {
         </Pressable>
       );
     },
-    [handleSimilarArtistPress]
+    [handleSimilarArtistPress, styles]
   );
 
   const isStickyVisibleRef = useRef(false);
@@ -467,7 +472,7 @@ function useArtistScreenView() {
           <CircularBackButton onPress={safeGoBack} />
         </View>
         <View style={styles.center}>
-          <ActivityIndicator size="large" color="#FFFFFF" />
+          <ActivityIndicator size="large" color={Colors.text} />
         </View>
       </View>
     );
@@ -480,7 +485,7 @@ function useArtistScreenView() {
           <CircularBackButton onPress={safeGoBack} />
         </View>
         <View style={styles.center}>
-          <Ionicons name="person-outline" size={42} color="rgba(255,255,255,0.4)" />
+          <Ionicons name="person-outline" size={42} color={Colors.darkMode ? "rgba(255,255,255,0.4)" : Colors.subtext} />
           <Text style={styles.errorText}>{error}</Text>
         </View>
       </View>
@@ -521,11 +526,11 @@ function useArtistScreenView() {
               {/* Gradient Vignette overlay for seamless Apple Music background transition */}
               <LinearGradient
                 colors={[
-                  "rgba(0,0,0,0.28)",
+                  Colors.darkMode ? "rgba(0,0,0,0.28)" : colorWithAlpha(backgroundColor, 0.52),
                   "transparent",
                   "transparent",
-                  colorWithAlpha(backgroundColor, 0.38),
-                  colorWithAlpha(backgroundColor, 0.88),
+                  colorWithAlpha(backgroundColor, Colors.darkMode ? 0.38 : 0.48),
+                  colorWithAlpha(backgroundColor, Colors.darkMode ? 0.88 : 0.88),
                   backgroundColor,
                 ]}
                 locations={[0, 0.25, 0.56, 0.8, 0.93, 1]}
@@ -575,7 +580,7 @@ function useArtistScreenView() {
                   </Text>
                 </View>
                 <View style={styles.latestReleaseAction}>
-                  <Ionicons name="add" size={18} color="#FFFFFF" />
+                  <Ionicons name="add" size={18} color={Colors.text} />
                 </View>
               </Pressable>
             ) : null}
@@ -584,7 +589,7 @@ function useArtistScreenView() {
             <View style={styles.sectionHeaderRow}>
               <Pressable style={styles.sectionTitleLink} onPress={handleShuffle}>
                 <Text style={styles.sectionTitle}>Top Songs</Text>
-                <Ionicons name="chevron-forward" size={18} color="rgba(255,255,255,0.45)" />
+                <Ionicons name="chevron-forward" size={18} color={Colors.darkMode ? "rgba(255,255,255,0.45)" : Colors.subtext} />
               </Pressable>
             </View>
           </>
@@ -606,7 +611,7 @@ function useArtistScreenView() {
                 disabled={loadingMore}
               >
                 {loadingMore ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
+                  <ActivityIndicator size="small" color={Colors.text} />
                 ) : (
                   <Text style={styles.loadMoreText}>Load More Songs</Text>
                 )}
@@ -699,7 +704,7 @@ function useArtistScreenView() {
         ]}
       >
         <Pressable onPress={safeGoBack} style={styles.stickyBackBtn}>
-          <Ionicons name="chevron-back" size={22} color="#FFFFFF" />
+          <Ionicons name="chevron-back" size={22} color={Colors.text} />
         </Pressable>
         <Text style={styles.stickyTitle} numberOfLines={1}>
           {displayName}
@@ -713,7 +718,7 @@ function useArtistScreenView() {
             <Ionicons
               name={isPlayingFromThisArtist && isPlaying ? "pause" : "play"}
               size={16}
-              color="#000000"
+              color={Colors.darkMode ? "#000000" : Colors.onPrimaryFill}
               style={!isPlayingFromThisArtist || !isPlaying ? { marginLeft: 2 } : undefined}
             />
           </Pressable>
@@ -721,7 +726,7 @@ function useArtistScreenView() {
             style={styles.stickyMoreBtn}
             onPress={() => setShowBioModal(true)}
           >
-            <Ionicons name="ellipsis-horizontal" size={18} color="#FFFFFF" />
+            <Ionicons name="ellipsis-horizontal" size={18} color={Colors.text} />
           </Pressable>
         </View>
       </Animated.View>

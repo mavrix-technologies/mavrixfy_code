@@ -1,5 +1,5 @@
 import { displayArtworkUrl } from "@/lib/artworkDisplay";
-import Colors from "@/constants/colors";
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import { type FollowedArtist } from "@/lib/followedArtists";
 import { Image } from "expo-image";
 import { memo } from "react";
@@ -11,10 +11,12 @@ interface ArtistRowProps {
 }
 
 export const ArtistRow = memo(function ArtistRow({ artist, onPress }: ArtistRowProps) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   return (
     <Pressable
       style={({ pressed }) => [styles.artistRow, pressed && styles.pressed]}
-      android_ripple={{ color: "rgba(255, 255, 255, 0.06)" }}
+      android_ripple={{ color: Colors.subtext }}
       onPress={() => onPress(artist)}
     >
       <Image
@@ -35,7 +37,7 @@ export const ArtistRow = memo(function ArtistRow({ artist, onPress }: ArtistRowP
   );
 });
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   artistRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -43,11 +45,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     marginBottom: 8,
     borderRadius: 12,
-    backgroundColor: "rgba(255, 255, 255, 0.04)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.04)" : Colors.surfaceLight,
   },
   pressed: {
     opacity: 0.7,
-    backgroundColor: "rgba(255, 255, 255, 0.08)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.08)" : Colors.surfaceLight,
   },
   artistAvatar: {
     width: 56,
@@ -73,4 +75,4 @@ const styles = StyleSheet.create({
     marginTop: 2,
     fontFamily: "Inter_400Regular",
   },
-});
+}));

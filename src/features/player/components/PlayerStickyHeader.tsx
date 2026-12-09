@@ -1,5 +1,7 @@
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import Animated, { Extrapolation, interpolate, useAnimatedStyle, type SharedValue } from "react-native-reanimated";
 import { getSolidHeaderColor } from "@/lib/colorExtractor";
+import { createChillLightAmbientColor } from "@/lib/colorMath";
 import { usePlaybackProgressStore } from "@/services/audio/playbackProgressStore";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import React, { memo, useMemo } from "react";
@@ -7,30 +9,31 @@ import { StyleSheet, Text, View } from "react-native";
 import { Pressable } from "react-native-gesture-handler";
 import { unescapeHtml } from "@/utils/stringUtils";
 
-// ─── White progress bar — pinned to the very bottom edge of the sticky header ───
-const LiveProgressBar = memo(function LiveProgressBar() {
+// ─── Playback progress bar — pinned to the very bottom edge of the sticky header ───
+const LiveProgressBar = memo(function LiveProgressBar({ darkBackdrop = false }: { darkBackdrop?: boolean }) {
+  const progressStyles = useProgressStyles();
   const { positionMillis, duration } = usePlaybackProgressStore();
   const progress = duration > 0 ? Math.min(1, positionMillis / duration) : 0;
 
   return (
-    <View style={progressStyles.track} pointerEvents="none">
-      <View style={[progressStyles.fill, { width: `${progress * 100}%` }]} />
+    <View style={[progressStyles.track, darkBackdrop ? { backgroundColor: "rgba(255, 255, 255, 0.15)" } : null]} pointerEvents="none">
+      <View style={[progressStyles.fill, darkBackdrop ? { backgroundColor: "#FFFFFF" } : null, { width: `${progress * 100}%` }]} />
     </View>
   );
 });
 
-const progressStyles = StyleSheet.create({
+const useProgressStyles = createThemedStyles(Colors => StyleSheet.create({
   track: {
     flex: 1,
-    backgroundColor: "rgba(255, 255, 255, 0.15)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.15)" : Colors.surfaceLight,
     overflow: "hidden",
   },
   fill: {
     height: "100%",
-    backgroundColor: "#FFFFFF",
+    backgroundColor: Colors.darkMode ? "#FFFFFF" : Colors.primary,
     minWidth: 4,
   },
-});
+}));
 
 // ─── Props ───────────────────────────────────────────────────────────────────
 export interface PlayerStickyHeaderProps {
@@ -39,6 +42,7 @@ export interface PlayerStickyHeaderProps {
   isShortScreen: boolean;
   scrollY: SharedValue<number>;
   sheetTextColor?: string;
+  videoVisible?: boolean;
   albumName: string;
   songTitle: string;
   songArtist: string;
@@ -59,7 +63,8 @@ export const PlayerStickyHeader = React.memo(function PlayerStickyHeader({
   topBarHeight,
   isShortScreen,
   scrollY,
-  sheetTextColor = "#FFFFFF",
+  sheetTextColor: sheetTextColorProp,
+  videoVisible = false,
   albumName,
   songTitle,
   songArtist,
@@ -72,10 +77,22 @@ export const PlayerStickyHeader = React.memo(function PlayerStickyHeader({
   onEnterStandBy,
   onTogglePlay,
 }: PlayerStickyHeaderProps) {
+  const Colors = useAppColors();
+  const localStyles = useLocalStyles();
+  const forceDarkHeader = Colors.darkMode || videoVisible;
+  const lightOnVideo = videoVisible;
+  const sheetTextColor = lightOnVideo ? "#FFFFFF" : (sheetTextColorProp ?? Colors.text);
+  const captionColor = lightOnVideo ? "rgba(255, 255, 255, 0.78)" : undefined;
+  const albumColor = lightOnVideo ? "#FFFFFF" : undefined;
   // Derive a 100% solid, fully opaque background color from the artwork color extractor
   const solidBgColor = useMemo(() => {
-    return getSolidHeaderColor(accentColor, backgroundColor);
-  }, [accentColor, backgroundColor]);
+    return forceDarkHeader
+      ? getSolidHeaderColor(accentColor, backgroundColor)
+      : createChillLightAmbientColor(accentColor ?? backgroundColor, Colors.background, {
+          chromaMix: 0.25,
+          tintLightness: 0.56,
+        });
+  }, [Colors.background, accentColor, backgroundColor, forceDarkHeader]);
 
   const backgroundStyle = useAnimatedStyle(() => ({
     opacity: interpolate(scrollY.value, [0, 45, 95], [0, 0.75, 1], Extrapolation.CLAMP),
@@ -123,11 +140,14 @@ export const PlayerStickyHeader = React.memo(function PlayerStickyHeader({
         {/* Hairline separator just above the progress bar */}
         <View
           pointerEvents="none"
-          style={localStyles.hairline}
+          style={[
+            localStyles.hairline,
+            forceDarkHeader && !Colors.darkMode ? { backgroundColor: "rgba(255, 255, 255, 0.12)" } : null,
+          ]}
         />
       </Animated.View>
 
-      {/* ── White progress bar — absolutely pinned to the very bottom edge ── */}
+      {/* ── Playback progress bar — absolutely pinned to the very bottom edge ── */}
       <Animated.View
         pointerEvents="none"
         style={[
@@ -135,7 +155,7 @@ export const PlayerStickyHeader = React.memo(function PlayerStickyHeader({
           backgroundStyle,
         ]}
       >
-        <LiveProgressBar />
+        <LiveProgressBar darkBackdrop={forceDarkHeader && !Colors.darkMode} />
       </Animated.View>
 
       {/* ── Top bar row — buttons always interactive ── */}
@@ -160,7 +180,7 @@ export const PlayerStickyHeader = React.memo(function PlayerStickyHeader({
           accessibilityRole="button"
           accessibilityLabel="Minimise player"
         >
-          <Ionicons name="chevron-down" size={28} color="#FFFFFF" />
+          <Ionicons name="chevron-down" size={28} color={sheetTextColor} />
         </Pressable>
         </View>
 
@@ -174,11 +194,11 @@ export const PlayerStickyHeader = React.memo(function PlayerStickyHeader({
               topTitleStyle,
             ]}
           >
-            <Text style={localStyles.caption} numberOfLines={1}>
+            <Text style={[localStyles.caption, captionColor ? { color: captionColor } : null]} numberOfLines={1}>
               PLAYING FROM ALBUM
             </Text>
             <Text
-              style={[localStyles.albumText, { fontSize: isShortScreen ? 12 : 13 }]}
+              style={[localStyles.albumText, { fontSize: isShortScreen ? 12 : 13 }, albumColor ? { color: albumColor } : null]}
               numberOfLines={1}
             >
               {unescapeHtml(albumName || "Single")}
@@ -195,12 +215,12 @@ export const PlayerStickyHeader = React.memo(function PlayerStickyHeader({
             ]}
           >
             <Text
-              style={[localStyles.songTitle, { fontSize: isShortScreen ? 12.5 : 13.5 }]}
+              style={[localStyles.songTitle, { fontSize: isShortScreen ? 12.5 : 13.5 }, forceDarkHeader && !Colors.darkMode ? { color: "#FFFFFF" } : null]}
               numberOfLines={1}
             >
               {unescapeHtml(songTitle || "")}
             </Text>
-            <Text style={localStyles.artistText} numberOfLines={1}>
+            <Text style={[localStyles.artistText, forceDarkHeader && !Colors.darkMode ? { color: "rgba(255, 255, 255, 0.72)" } : null]} numberOfLines={1}>
               {unescapeHtml(songArtist || "")}
             </Text>
           </Animated.View>
@@ -255,6 +275,7 @@ export const PlayerStickyHeader = React.memo(function PlayerStickyHeader({
             <Pressable
               style={({ pressed }) => [
                 localStyles.playBtn,
+                forceDarkHeader && !Colors.darkMode ? { backgroundColor: "#FFFFFF" } : null,
                 pressed && localStyles.playBtnPressed,
               ]}
               onPress={isScrolled ? onTogglePlay : undefined}
@@ -265,7 +286,7 @@ export const PlayerStickyHeader = React.memo(function PlayerStickyHeader({
               <Ionicons
                 name={isPlaying ? "pause" : "play"}
                 size={isShortScreen ? 19 : 21}
-                color="#000000"
+                color={forceDarkHeader ? "#000000" : Colors.onPrimaryFill}
                 style={!isPlaying ? { marginLeft: 2 } : undefined}
               />
             </Pressable>
@@ -280,7 +301,7 @@ export const PlayerStickyHeader = React.memo(function PlayerStickyHeader({
 PlayerStickyHeader.displayName = "PlayerStickyHeader";
 
 // ─── Styles ──────────────────────────────────────────────────────────────────
-const localStyles = StyleSheet.create({
+const useLocalStyles = createThemedStyles(Colors => StyleSheet.create({
   stickyHeaderContainer: {
     position: "absolute",
     left: 0,
@@ -302,7 +323,7 @@ const localStyles = StyleSheet.create({
     left: 0,
     right: 0,
     height: StyleSheet.hairlineWidth,
-    backgroundColor: "rgba(255, 255, 255, 0.12)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.12)" : Colors.surfaceLight,
   },
   topBar: {
     flexDirection: "row",
@@ -328,26 +349,26 @@ const localStyles = StyleSheet.create({
     right: 0,
   },
   caption: {
-    color: "rgba(255, 255, 255, 0.45)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.68)" : Colors.subtext,
     fontSize: 10,
     fontFamily: "Inter_600SemiBold",
     letterSpacing: 1.1,
     textAlign: "center",
   },
   albumText: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontFamily: "Inter_700Bold",
     textAlign: "center",
     letterSpacing: -0.1,
   },
   songTitle: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontFamily: "Inter_700Bold",
     textAlign: "center",
     letterSpacing: -0.2,
   },
   artistText: {
-    color: "rgba(255, 255, 255, 0.5)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.72)" : Colors.subtext,
     fontSize: 11,
     fontFamily: "Inter_400Regular",
     textAlign: "center",
@@ -379,14 +400,14 @@ const localStyles = StyleSheet.create({
   },
   iconBtnPressed: {
     opacity: 0.55,
-    backgroundColor: "rgba(255, 255, 255, 0.08)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.08)" : Colors.surfaceLight,
   },
   // White circle play/pause — shown when scrolled
   playBtn: {
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: Colors.darkMode ? "#FFFFFF" : Colors.primaryFill,
     alignItems: "center",
     justifyContent: "center",
     boxShadow: "0px 2px 4px rgba(0, 0, 0, 0.25)",
@@ -395,4 +416,4 @@ const localStyles = StyleSheet.create({
     opacity: 0.80,
     transform: [{ scale: 0.92 }],
   },
-});
+}));

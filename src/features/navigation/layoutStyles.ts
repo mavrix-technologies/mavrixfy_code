@@ -1,7 +1,7 @@
-import Colors from "@/constants/colors";
+import { createThemedStyles } from "@/contexts/AppearanceContext";
 import { StyleSheet } from "react-native";
 
-export const styles = StyleSheet.create({
+export const useStyles = createThemedStyles(Colors => StyleSheet.create({
   authRouteFallback: {
     flex: 1,
     alignItems: "center",
@@ -25,7 +25,7 @@ export const styles = StyleSheet.create({
     overflow: "hidden",
     borderRadius: 18,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "rgba(255,255,255,0.1)",
+    borderColor: Colors.darkMode ? "rgba(255,255,255,0.1)" : Colors.cardBorder,
     backgroundColor: Colors.surface,
     boxShadow: "none",
   },
@@ -38,7 +38,7 @@ export const styles = StyleSheet.create({
     left: 0,
     right: 0,
     height: StyleSheet.hairlineWidth,
-    backgroundColor: "rgba(255,255,255,0.22)",
+    backgroundColor: Colors.darkMode ? "rgba(255,255,255,0.22)" : Colors.cardBorderStrong,
   },
   iosMiniPlayerRow: {
     height: 55,
@@ -113,7 +113,7 @@ export const styles = StyleSheet.create({
   iosMiniPlayerMixHeroFallback: {
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "rgba(255,255,255,0.1)",
+    backgroundColor: Colors.darkMode ? "rgba(255,255,255,0.1)" : Colors.surfaceLight,
   },
   iosMiniPlayerMixEqOverlay: {
     position: "absolute",
@@ -134,7 +134,7 @@ export const styles = StyleSheet.create({
     borderRadius: 2,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "rgba(255,255,255,0.96)",
+    backgroundColor: Colors.darkMode ? "rgba(255,255,255,0.96)" : Colors.surface,
     transform: [{ scaleY: 0.4 }],
   },
   iosMiniPlayerMixGrid: {
@@ -150,7 +150,7 @@ export const styles = StyleSheet.create({
     overflow: "hidden",
     backgroundColor: Colors.background,
     borderWidth: 0.5,
-    borderColor: "rgba(255,255,255,0.08)",
+    borderColor: Colors.cardBorder,
   },
   iosMiniPlayerMixGridImage: {
     width: "100%",
@@ -160,7 +160,7 @@ export const styles = StyleSheet.create({
   iosMiniPlayerMixGridFallback: {
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "rgba(255,255,255,0.08)",
+    backgroundColor: Colors.darkMode ? "rgba(255,255,255,0.08)" : Colors.surfaceLight,
   },
   iosMiniPlayerMixGridMore: {
     alignItems: "center",
@@ -168,7 +168,7 @@ export const styles = StyleSheet.create({
     backgroundColor: "rgba(0,0,0,0.4)",
   },
   iosMiniPlayerMixGridMoreText: {
-    color: "rgba(255,255,255,0.88)",
+    color: Colors.darkMode ? "rgba(255,255,255,0.88)" : Colors.text,
     fontSize: 10,
     fontFamily: "Inter_700Bold",
   },
@@ -188,14 +188,14 @@ export const styles = StyleSheet.create({
     backgroundColor: "transparent",
   },
   iosMiniPlayerPrimaryButton: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: Colors.darkMode ? "#FFFFFF" : Colors.primaryFill,
     borderRadius: 21,
     borderWidth: 0,
   },
   iosMiniPlayerSecondaryButton: {
-    backgroundColor: "rgba(255,255,255,0.06)",
+    backgroundColor: Colors.darkMode ? "rgba(255,255,255,0.06)" : Colors.surfaceLight,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "rgba(255,255,255,0.12)",
+    borderColor: Colors.darkMode ? "rgba(255,255,255,0.12)" : Colors.cardBorder,
   },
   miniButtonPressed: {
     opacity: 0.9,
@@ -207,7 +207,7 @@ export const styles = StyleSheet.create({
     overflow: "hidden",
     marginRight: 6,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "rgba(255,255,255,0.14)",
+    borderColor: Colors.cardBorderStrong,
     backgroundColor: "transparent",
   },
   iosMiniPlayerSideActions: {
@@ -237,7 +237,7 @@ export const styles = StyleSheet.create({
     height: 1.5,
     borderRadius: 0,
     overflow: "hidden",
-    backgroundColor: "rgba(255,255,255,0.12)",
+    backgroundColor: Colors.darkMode ? "rgba(255,255,255,0.12)" : Colors.surfaceLight,
   },
   iosMiniPlayerProgressFill: {
     height: "100%",
@@ -271,11 +271,11 @@ export const styles = StyleSheet.create({
     borderTopLeftRadius: 16,
     borderTopRightRadius: 16,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: "rgba(255, 255, 255, 0.08)",
+    borderBottomColor: Colors.cardBorder,
     overflow: "hidden",
   },
   playerSectionIOS: {
-    borderBottomColor: "rgba(255, 255, 255, 0.08)",
+    borderBottomColor: Colors.cardBorder,
   },
   playerTopEdge: {
     position: "absolute",
@@ -283,7 +283,7 @@ export const styles = StyleSheet.create({
     left: 8,
     right: 8,
     height: 1,
-    backgroundColor: "rgba(255, 255, 255, 0.12)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.12)" : Colors.surfaceLight,
     opacity: 0.32,
   },
   playerCornerAccentLeft: {
@@ -295,7 +295,7 @@ export const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderLeftWidth: 1,
     borderTopLeftRadius: 10,
-    borderColor: "rgba(255, 255, 255, 0.14)",
+    borderColor: Colors.cardBorderStrong,
     opacity: 0.36,
   },
   playerCornerAccentRight: {
@@ -307,7 +307,7 @@ export const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderRightWidth: 1,
     borderTopRightRadius: 10,
-    borderColor: "rgba(255, 255, 255, 0.14)",
+    borderColor: Colors.cardBorderStrong,
     opacity: 0.36,
   },
   playerProgressTrack: {
@@ -318,11 +318,11 @@ export const styles = StyleSheet.create({
     height: 2,
     borderRadius: 0,
     overflow: "hidden",
-    backgroundColor: "rgba(223, 226, 235, 0.18)",
+    backgroundColor: Colors.darkMode ? "rgba(223, 226, 235, 0.18)" : Colors.cardBorderStrong,
   },
   playerProgressFill: {
     height: 2,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: Colors.text,
   },
 
   // Mix chip — compact black pill, right of song title
@@ -336,16 +336,16 @@ export const styles = StyleSheet.create({
     gap: 4,
     height: 30,
     borderRadius: 15,
-    backgroundColor: "#000",
+    backgroundColor: Colors.darkMode ? "#000" : Colors.surface,
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.18)",
+    borderColor: Colors.darkMode ? "rgba(255,255,255,0.18)" : Colors.cardBorderStrong,
     flexShrink: 0,
     marginRight: 6,
     overflow: "hidden",
     paddingHorizontal: 7,
   },
   mixChipDragging: {
-    borderColor: "rgba(255,255,255,0.42)",
+    borderColor: Colors.darkMode ? "rgba(255,255,255,0.42)" : Colors.cardBorderStrong,
   },
   mixChipDeleteReady: {
     borderColor: "rgba(255, 92, 92, 0.85)",
@@ -360,8 +360,8 @@ export const styles = StyleSheet.create({
     height: 18,
     borderRadius: 9,
     borderWidth: 1,
-    borderColor: "#000",
-    backgroundColor: "#1a1a1a",
+    borderColor: Colors.darkMode ? "#000" : Colors.cardBorder,
+    backgroundColor: Colors.darkMode ? "#1a1a1a" : Colors.surface,
   },
   mixTrashDock: {
     position: "absolute",
@@ -372,8 +372,8 @@ export const styles = StyleSheet.create({
     marginTop: -16,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.2)",
-    backgroundColor: "rgba(15,15,15,0.96)",
+    borderColor: Colors.darkMode ? "rgba(255,255,255,0.2)" : Colors.cardBorderStrong,
+    backgroundColor: Colors.darkMode ? "rgba(15,15,15,0.96)" : Colors.surface,
     alignItems: "center",
     justifyContent: "center",
     zIndex: 50,
@@ -416,7 +416,7 @@ export const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 9,
-    backgroundColor: "rgba(255,255,255,0.06)",
+    backgroundColor: Colors.darkMode ? "rgba(255,255,255,0.06)" : Colors.surfaceLight,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -458,7 +458,7 @@ export const styles = StyleSheet.create({
     backgroundColor: "transparent",
   },
   iconButtonPrimary: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: Colors.darkMode ? "#FFFFFF" : Colors.primaryFill,
     borderRadius: 18,
     borderWidth: 0,
   },
@@ -471,7 +471,7 @@ export const styles = StyleSheet.create({
     overflow: "hidden",
     position: "relative",
     borderTopWidth: 0,
-    borderTopColor: "rgba(255, 255, 255, 0.09)",
+    borderTopColor: Colors.darkMode ? "rgba(255, 255, 255, 0.09)" : Colors.cardBorder,
   },
   navContentIOS: {
     borderTopLeftRadius: 0,
@@ -523,15 +523,15 @@ export const styles = StyleSheet.create({
     includeFontPadding: false,
     fontFamily: "Inter_500Medium",
     textAlign: "center",
-    color: "rgba(255, 255, 255, 0.65)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.65)" : Colors.subtext,
     letterSpacing: -0.1,
   },
   navLabelIOS: {
     fontFamily: "Inter_600SemiBold",
-    color: "rgba(235, 235, 245, 0.65)",
+    color: Colors.darkMode ? "rgba(235, 235, 245, 0.65)" : Colors.subtext,
     letterSpacing: -0.1,
   },
   navLabelActive: {
     color: Colors.text,
   },
-});
+}));

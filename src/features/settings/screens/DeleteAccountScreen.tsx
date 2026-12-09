@@ -1,4 +1,6 @@
-import Colors from "@/constants/colors";
+import { LiquidGlassView } from "@/components/LiquidGlassView";
+import { NativeStackHeader } from "@/components/NativeStackHeader";
+import { createThemedStyles, useAppAppearance, useAppColors } from "@/contexts/AppearanceContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { getAppleMobileCredential } from "@/lib/appleAuth";
 import { getGoogleMobileIdToken } from "@/lib/googleAuth";
@@ -41,10 +43,12 @@ function getFriendlyDeleteError(message: string): string {
 }
 
 export function DeleteAccountScreen() {
+  const Colors = useAppColors();
+  const { scheme } = useAppAppearance();
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const { replace: routerReplace } = useRouter();
   const { user, firebaseUser, deleteAccount } = useAuth();
-  const topInset = Platform.OS === "web" ? 67 : insets.top;
   const bottomScrollPadding = Platform.OS === "web" ? 110 : Math.max(118, insets.bottom + 112);
   const [password, setPassword] = useState("");
   const [confirmationText, setConfirmationText] = useState("");
@@ -122,14 +126,8 @@ export function DeleteAccountScreen() {
   };
 
   return (
-    <View style={[styles.container, { paddingTop: topInset }]}>
-      <View style={styles.header}>
-        <Pressable onPress={safeGoBack} style={styles.backBtn}>
-          <Ionicons name="arrow-back" size={24} color={Colors.text} />
-        </Pressable>
-        <Text style={styles.headerTitle}>Delete Account</Text>
-        <View style={{ width: 40 }} />
-      </View>
+    <View style={styles.container}>
+      <NativeStackHeader title="Delete Account" />
 
       <ScrollView
         style={styles.scrollView}
@@ -143,25 +141,25 @@ export function DeleteAccountScreen() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.heroCard}>
+        <LiquidGlassView borderRadius={18} glassStyle="regular" intensity={40} style={styles.heroCard}>
           <View style={styles.heroIcon}>
-            <Ionicons name="warning-outline" size={28} color="#FF6B6B" />
+            <Ionicons name="warning-outline" size={28} color={Colors.error} />
           </View>
           <Text style={styles.heroTitle}>This action is permanent</Text>
           <Text style={styles.heroText}>
             Deleting your account removes your Mavrixfy profile, liked songs, playlists, and synced
             app data tied to {user?.email || "this account"}.
           </Text>
-        </View>
+        </LiquidGlassView>
 
-        <View style={styles.section}>
+        <LiquidGlassView borderRadius={18} glassStyle="regular" intensity={40} style={styles.section}>
           <Text style={styles.sectionTitle}>Before you continue</Text>
           <Text style={styles.listItem}>Your Firebase account will be permanently deleted.</Text>
           <Text style={styles.listItem}>Your Firestore profile, liked songs, and created playlists will be removed.</Text>
           <Text style={styles.listItem}>This action cannot be undone.</Text>
-        </View>
+        </LiquidGlassView>
 
-        <View style={styles.section}>
+        <LiquidGlassView borderRadius={18} glassStyle="regular" intensity={40} style={styles.section}>
           <Text style={styles.sectionTitle}>Confirm your identity</Text>
           <Text style={styles.helperText}>
             {isPasswordAccount
@@ -174,28 +172,36 @@ export function DeleteAccountScreen() {
           </Text>
 
           {isPasswordAccount ? (
-            <TextInput
-              style={styles.input}
-              placeholder="Current password"
-              placeholderTextColor={Colors.inactive}
-              value={password}
-              onChangeText={setPassword}
-              secureTextEntry
-              autoCapitalize="none"
-            />
+            <LiquidGlassView borderRadius={12} glassStyle="clear" intensity={30} style={styles.inputWrap}>
+              <TextInput
+                style={styles.input}
+                placeholder="Current password"
+                placeholderTextColor={Colors.inactive}
+                value={password}
+                onChangeText={setPassword}
+                secureTextEntry
+                autoCapitalize="none"
+                keyboardAppearance={scheme}
+                selectionColor={Colors.primary}
+              />
+            </LiquidGlassView>
           ) : null}
 
-          <TextInput
-            style={styles.input}
-            placeholder='Type "DELETE" to confirm'
-            placeholderTextColor={Colors.inactive}
-            value={confirmationText}
-            onChangeText={setConfirmationText}
-            autoCapitalize="characters"
-          />
-        </View>
+          <LiquidGlassView borderRadius={12} glassStyle="clear" intensity={30} style={styles.inputWrap}>
+            <TextInput
+              style={styles.input}
+              placeholder='Type "DELETE" to confirm'
+              placeholderTextColor={Colors.inactive}
+              value={confirmationText}
+              onChangeText={setConfirmationText}
+              autoCapitalize="characters"
+              keyboardAppearance={scheme}
+              selectionColor={Colors.primary}
+            />
+          </LiquidGlassView>
+        </LiquidGlassView>
 
-        <View style={styles.section}>
+        <LiquidGlassView borderRadius={18} glassStyle="regular" intensity={40} style={styles.section}>
           <Text style={styles.sectionTitle}>Legal</Text>
 
           <Pressable style={styles.linkRow} onPress={() => { void openPrivacyPolicy(); }}>
@@ -221,11 +227,13 @@ export function DeleteAccountScreen() {
             </View>
             <Ionicons name="open-outline" size={18} color={Colors.subtext} />
           </Pressable>
-        </View>
+        </LiquidGlassView>
 
-        <View style={styles.section}>
-          <Pressable style={styles.cancelBtn} onPress={safeGoBack} disabled={loading}>
-            <Text style={styles.cancelBtnText}>Cancel</Text>
+        <LiquidGlassView borderRadius={18} glassStyle="regular" intensity={40} style={styles.section}>
+          <Pressable style={styles.cancelBtnPressable} onPress={safeGoBack} disabled={loading}>
+            <LiquidGlassView borderRadius={12} glassStyle="clear" intensity={35} style={styles.cancelBtn}>
+              <Text style={styles.cancelBtnText}>Cancel</Text>
+            </LiquidGlassView>
           </Pressable>
 
           <Pressable
@@ -234,21 +242,21 @@ export function DeleteAccountScreen() {
             disabled={loading}
           >
             {loading ? (
-              <ActivityIndicator color={Colors.text} />
+              <ActivityIndicator color={Colors.onMedia} />
             ) : (
               <>
-                <Ionicons name="trash-outline" size={18} color={Colors.text} />
+                <Ionicons name="trash-outline" size={18} color={Colors.onMedia} />
                 <Text style={styles.deleteBtnText}>Delete Account</Text>
               </>
             )}
           </Pressable>
-        </View>
+        </LiquidGlassView>
       </ScrollView>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.background,
@@ -279,7 +287,6 @@ const styles = StyleSheet.create({
     marginTop: 8,
     padding: 20,
     borderRadius: 18,
-    backgroundColor: Colors.surface,
     borderWidth: 1,
     borderColor: "rgba(255, 107, 107, 0.22)",
   },
@@ -309,9 +316,6 @@ const styles = StyleSheet.create({
     marginTop: 16,
     padding: 18,
     borderRadius: 18,
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.cardBorder,
   },
   sectionTitle: {
     color: Colors.text,
@@ -333,15 +337,14 @@ const styles = StyleSheet.create({
     fontFamily: "Inter_400Regular",
     marginBottom: 12,
   },
-  input: {
-    backgroundColor: Colors.surfaceLight,
+  inputWrap: {
     borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Colors.cardBorder,
+    marginTop: 10,
+  },
+  input: {
     color: Colors.text,
     paddingHorizontal: 14,
     height: 48,
-    marginTop: 10,
     fontFamily: "Inter_400Regular",
   },
   linkRow: {
@@ -360,11 +363,12 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontFamily: "Inter_500Medium",
   },
+  cancelBtnPressable: {
+    borderRadius: 12,
+  },
   cancelBtn: {
     height: 48,
     borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Colors.cardBorderStrong,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -376,7 +380,7 @@ const styles = StyleSheet.create({
   deleteBtn: {
     height: 48,
     borderRadius: 12,
-    backgroundColor: "#B83A3A",
+    backgroundColor: Colors.darkMode ? "#B83A3A" : Colors.errorFill,
     alignItems: "center",
     justifyContent: "center",
     flexDirection: "row",
@@ -387,10 +391,10 @@ const styles = StyleSheet.create({
     opacity: 0.7,
   },
   deleteBtnText: {
-    color: Colors.text,
+    color: Colors.onMedia,
     fontSize: 15,
     fontFamily: "Inter_700Bold",
   },
-});
+}));
 
 export default DeleteAccountScreen;

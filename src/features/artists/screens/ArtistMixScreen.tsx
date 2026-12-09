@@ -1,7 +1,7 @@
 import SongRow from "@/components/SongRow";
 import { CircularShareButton } from "@/components/navigation/CircularNavButton";
 import { StandardTopHeader } from "@/components/navigation/StandardTopHeader";
-import Colors from "@/constants/colors";
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import { usePlayerActions } from "@/contexts/PlayerContext";
 import { getArtistDetails } from "@/data/providers/ArtistProvider";
 import { triggerImpact } from "@/lib/haptics";
@@ -13,6 +13,9 @@ import { usePlaybackNowPlaying,usePlaybackPlayState } from "@/services/audio/Pla
 import { shareArtistMix } from "@/utils/shareUtils";
 import { pickFirst } from "@/utils/stringUtils";
 import * as Haptics from "expo-haptics";
+import { useArtworkPalette } from "@/lib/colorExtractor";
+import { resolveLightAmbientPalette } from "@/lib/colorMath";
+import { LinearGradient } from "expo-linear-gradient";
 import { useLocalSearchParams } from "expo-router";
 import { useCallback,useEffect,useMemo,useState } from "react";
 import {
@@ -50,6 +53,8 @@ function interleave(allSongs: Song[], artistCount: number): Song[] {
 }
 
 export function ArtistMixScreen() {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const params = useLocalSearchParams<{
     ids?: string | string[];
     names?: string | string[];
@@ -64,6 +69,12 @@ export function ArtistMixScreen() {
   const ids = useMemo(() => pickFirst(params.ids).split(",").filter(Boolean), [params.ids]);
   const names = useMemo(() => pickFirst(params.names).split(",").filter(Boolean), [params.names]);
   const images = useMemo(() => pickFirst(params.images).split(",").filter(Boolean), [params.images]);
+  const palette = useArtworkPalette(images[0]);
+  const backgroundColor = useMemo(() => {
+    return Colors.darkMode
+      ? palette.background || Colors.background
+      : resolveLightAmbientPalette(palette, Colors.background, Colors.surface).screenTint;
+  }, [Colors.background, Colors.darkMode, Colors.surface, palette]);
 
   const { currentSong } = usePlaybackNowPlaying();
   const { isPlaying } = usePlaybackPlayState();
@@ -247,6 +258,12 @@ export function ArtistMixScreen() {
 
   return (
     <View style={[styles.container, { paddingTop: topInset }]}>
+      <LinearGradient
+        pointerEvents="none"
+        colors={[backgroundColor, Colors.background]}
+        locations={[0, 0.55]}
+        style={StyleSheet.absoluteFill}
+      />
       {/* Unified Top Navigation Bar */}
       <StandardTopHeader
         title={title}
@@ -300,7 +317,7 @@ export function ArtistMixScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.background,
@@ -315,11 +332,11 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   emptyText: {
-    color: "rgba(255, 255, 255, 0.4)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.4)" : Colors.subtext,
     fontSize: 14,
     fontFamily: "Inter_400Regular",
     textAlign: "center",
   },
-});
+}));
 
 export default ArtistMixScreen;

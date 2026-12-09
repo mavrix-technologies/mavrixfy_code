@@ -1,3 +1,4 @@
+import { useAppColors } from "@/contexts/AppearanceContext";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Image, type ImageProps } from "expo-image";
 import { memo, useCallback, useMemo, useLayoutEffect, useRef, useState } from "react";
@@ -8,6 +9,7 @@ import { artworkPixelSize, artworkCandidates } from "@/services/youtube/YouTubeA
 export const MusicArtwork = memo(function MusicArtwork({ uri, size = 148, onError, onLoad, ...props }: Omit<ImageProps, "source"> & {
   uri?: string; size?: number;
 }) {
+  const Colors = useAppColors();
   const pixels = artworkPixelSize(size, PixelRatio.get());
   const sources = useMemo(() => artworkCandidates(uri, pixels), [uri, pixels]);
   const request = useMemo(() => ({ uri, pixels }), [uri, pixels]);
@@ -35,9 +37,9 @@ export const MusicArtwork = memo(function MusicArtwork({ uri, size = 148, onErro
     onLoad?.(event);
   }, [request, display, handleError, onLoad]);
   if (!display || exhausted) return (
-    <View style={[props.style, { alignItems: "center", justifyContent: "center", backgroundColor: "#171C24" }]}
+    <View style={[props.style, { alignItems: "center", justifyContent: "center", backgroundColor: Colors.surfaceLight }]}
       accessibilityRole="image" accessibilityLabel={props.accessibilityLabel || props.alt || "Artwork unavailable"}>
-      <Ionicons name="musical-notes" size={Math.max(12, Math.min(size * 0.35, 60))} color="#8C98A8" />
+      <Ionicons name="musical-notes" size={Math.max(12, Math.min(size * 0.35, 60))} color={Colors.darkMode ? "#8C98A8" : Colors.subtext} />
     </View>
   );
   return <Image cachePolicy="memory-disk" allowDownscaling transition={0} contentFit="cover"

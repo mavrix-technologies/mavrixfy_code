@@ -1060,3 +1060,63 @@ test("superseded song selection aborts the previous resolution signal", async ()
   await Promise.all([first, second]);
   assert.equal(f.options.currentSongRef.current.id, "b");
 });
+
+test("hot in-queue Next skip avoids beginTrackChange pause and loading flicker", async () => {
+  const f = fixture();
+  let begins = 0;
+  f.options.TrackPlayer.beginTrackChange = () => { begins++; };
+  f.options.TrackPlayer.skip = async index => { f.calls.push(["skip", index]); };
+  f.options.streamUrlCache.current.set("c", "https://audio.example/c");
+  await f.commands.nextSong();
+  assert.equal(begins, 0);
+  assert.equal(f.snapshots.some(patch => patch.isLoading === true), false);
+  assert.deepEqual(f.calls, [["skip", 2], ["play"]]);
+  assert.equal(f.options.playbackLoadingRef.current, false);
+});
+
+test("togglePlay with no current song and an empty queue leaves desiredPlayState false", async () => {
+  const f = fixture({ queueIds: [], activeIndex: 0 });
+  f.options.currentSongRef.current = null;
+  f.options.desiredPlayStateRef.current = false;
+  await f.commands.togglePlay();
+  assert.equal(f.options.desiredPlayStateRef.current, false);
+  assert.deepEqual(f.calls, []);
+});
+
+test("prevSong on an unloaded restored song resets position without a seek failure toast", async () => {
+  const f = fixture({ expoPlayer: { isLoaded: () => false, beginTrackChange: noop, loadAndPlay: async () => {} } });
+  f.options.positionSecondsRef.current = 42;
+  f.options.desiredPlayStateRef.current = false;
+  await f.commands.prevSong();
+  assert.equal(f.options.positionSecondsRef.current, 0);
+  assert.equal(f.calls.some(([type]) => type === "notice"), false);
+});
+
+test("nextSong at end of queue completes paused state even if native pause rejects", async () => {
+  const f = fixture({ activeIndex: 2 });
+  f.options.isPlayingRef.current = true;
+  f.options.desiredPlayStateRef.current = true;
+  f.options.TrackPlayer.pause = async () => { throw new Error("Player busy"); };
+  await f.commands.nextSong();
+  assert.equal(f.options.desiredPlayStateRef.current, false);
+  assert.equal(f.options.isPlayingRef.current, false);
+  assert.equal(f.snapshots.at(-1).isPlaying, false);
+});
+
+test("RemotePlay refreshes expired YouTube streams while skipping redundant reload when active", async () => {
+  const expired = fixture({ youtube: true, preferredSource: false });
+  const reloaded = [];
+  expired.options.playSongRef.current = async (...args) => reloaded.push(args[0].id);
+  expired.listen();
+  await expired.events.get("remote-play")();
+  await tick();
+  assert.deepEqual(reloaded, ["b"]);
+
+  const fresh = fixture({ youtube: true, preferredSource: true });
+  const freshReloaded = [];
+  fresh.options.playSongRef.current = async (...args) => freshReloaded.push(args[0].id);
+  fresh.listen();
+  await fresh.events.get("remote-play")();
+  await tick();
+  assert.deepEqual(freshReloaded, []);
+});

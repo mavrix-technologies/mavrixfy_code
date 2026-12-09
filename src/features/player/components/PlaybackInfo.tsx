@@ -1,3 +1,4 @@
+import { useAppColors } from "@/contexts/AppearanceContext";
 import { playbackStatusLabel } from "@/services/audio/playbackStatusLabel";
 import { memo, useState } from "react";
 import { Pressable, StyleSheet, Text } from "react-native";
@@ -9,7 +10,9 @@ import { useAuth } from "@/contexts/AuthContext";
 
 const qualityNames = { auto: "Auto", low: "Low", medium: "Medium", high: "High" };
 
-export const PlaybackInfo = memo(function PlaybackInfo({ color = "rgba(255,255,255,0.65)" }: { color?: string }) {
+export const PlaybackInfo = memo(function PlaybackInfo({ color: colorProp }: { color?: string }) {
+  const Colors = useAppColors();
+  const color = colorProp ?? Colors.subtext;
   const [showDetails, setShowDetails] = useState(false);
   const { user } = useAuth();
   const isAdmin = user?.isAdmin === true;

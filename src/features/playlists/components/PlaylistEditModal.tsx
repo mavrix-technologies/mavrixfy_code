@@ -1,4 +1,4 @@
-import Colors from "@/constants/colors";
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import * as Animated from "@/lib/nativeAnimated";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import * as Haptics from "expo-haptics";
@@ -60,6 +60,8 @@ export const PlaylistEditModal: React.FC<PlaylistEditModalProps> = ({
   onClose,
   onDelete,
 }) => {
+  const Colors = useAppColors();
+  const styles = useStyles();
   return (
     <Modal visible={visible} transparent animationType="none" onRequestClose={onClose}>
       <View style={styles.modalOverlay}>
@@ -88,10 +90,10 @@ export const PlaylistEditModal: React.FC<PlaylistEditModalProps> = ({
                   <Image source={{ uri: editCover }} style={styles.compactImage} contentFit="cover" />
                   <View style={styles.compactImageOverlay}>
                     <Pressable style={styles.compactImageButton} onPress={onPickImage}>
-                      <Ionicons name="camera" size={16} color="#fff" />
+                      <Ionicons name="camera" size={16} color={Colors.darkMode ? "#fff" : Colors.text} />
                     </Pressable>
                     <Pressable style={[styles.compactImageButton, styles.compactImageButtonDanger]} onPress={onRemoveImage}>
-                      <Ionicons name="trash" size={16} color="#fff" />
+                      <Ionicons name="trash" size={16} color={Colors.darkMode ? "#fff" : Colors.text} />
                     </Pressable>
                   </View>
                 </View>
@@ -136,7 +138,7 @@ export const PlaylistEditModal: React.FC<PlaylistEditModalProps> = ({
                       if (Platform.OS !== "web") void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                     }}
                   >
-                    <Ionicons name="globe-outline" size={16} color={editIsPublic ? "#fff" : Colors.subtext} />
+                    <Ionicons name="globe-outline" size={16} color={editIsPublic ? Colors.text : Colors.subtext} />
                     <Text style={[styles.compactToggleButtonText, editIsPublic && styles.compactToggleButtonTextActive]}>Public</Text>
                   </Pressable>
                   <Pressable
@@ -146,7 +148,7 @@ export const PlaylistEditModal: React.FC<PlaylistEditModalProps> = ({
                       if (Platform.OS !== "web") void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                     }}
                   >
-                    <Ionicons name="lock-closed-outline" size={16} color={!editIsPublic ? "#fff" : Colors.subtext} />
+                    <Ionicons name="lock-closed-outline" size={16} color={!editIsPublic ? Colors.text : Colors.subtext} />
                     <Text style={[styles.compactToggleButtonText, !editIsPublic && styles.compactToggleButtonTextActive]}>Private</Text>
                   </Pressable>
                 </View>
@@ -160,7 +162,7 @@ export const PlaylistEditModal: React.FC<PlaylistEditModalProps> = ({
                 disabled={isSaving || isUploadingImage || !editName.trim()}
               >
                 <LinearGradient
-                  colors={isSaving || isUploadingImage || !editName.trim() ? ["#555", "#666"] : [Colors.primary, "#84E655"]}
+                  colors={isSaving || isUploadingImage || !editName.trim() ? ["#555", "#666"] : [Colors.primaryFill, "#84E655"]}
                   start={{ x: 0, y: 0 }}
                   end={{ x: 1, y: 0 }}
                   style={styles.compactActionButtonGradient}
@@ -181,7 +183,7 @@ export const PlaylistEditModal: React.FC<PlaylistEditModalProps> = ({
             </View>
 
             <Pressable style={styles.compactDeleteButton} onPress={onDelete} disabled={isSaving || isUploadingImage}>
-              <Ionicons name="trash-outline" size={16} color="#FF4444" />
+              <Ionicons name="trash-outline" size={16} color={Colors.darkMode ? "#FF4444" : Colors.error} />
               <Text style={styles.compactDeleteButtonText}>Delete Playlist</Text>
             </Pressable>
           </ScrollView>
@@ -191,13 +193,13 @@ export const PlaylistEditModal: React.FC<PlaylistEditModalProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   modalOverlay: {
     flex: 1,
     justifyContent: "flex-end",
   },
   modalBottomSheet: {
-    backgroundColor: "#161B22",
+    backgroundColor: Colors.darkMode ? "#161B22" : Colors.surface,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     paddingBottom: 36,
@@ -211,7 +213,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 4,
     borderRadius: 2,
-    backgroundColor: "rgba(255,255,255,0.2)",
+    backgroundColor: Colors.darkMode ? "rgba(255,255,255,0.2)" : Colors.cardBorderStrong,
   },
   modalScrollView: {
     paddingHorizontal: 20,
@@ -223,7 +225,7 @@ const styles = StyleSheet.create({
   modalTitle: {
     fontSize: 20,
     fontFamily: "Inter_700Bold",
-    color: "#fff",
+    color: Colors.darkMode ? "#fff" : Colors.text,
     textAlign: "center",
   },
   compactImageSection: {
@@ -253,7 +255,7 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: "rgba(255,255,255,0.25)",
+    backgroundColor: Colors.darkMode ? "rgba(255,255,255,0.25)" : Colors.cardBorderStrong,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -265,7 +267,7 @@ const styles = StyleSheet.create({
     height: 90,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.15)",
+    borderColor: Colors.darkMode ? "rgba(255,255,255,0.15)" : Colors.cardBorderStrong,
     borderStyle: "dashed",
     alignItems: "center",
     justifyContent: "center",
@@ -281,11 +283,11 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   compactInput: {
-    backgroundColor: "rgba(255,255,255,0.06)",
+    backgroundColor: Colors.darkMode ? "rgba(255,255,255,0.06)" : Colors.surfaceLight,
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    color: "#fff",
+    color: Colors.darkMode ? "#fff" : Colors.text,
     fontSize: 14,
     fontFamily: "Inter_500Medium",
   },
@@ -318,7 +320,7 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingVertical: 10,
     borderRadius: 10,
-    backgroundColor: "rgba(255,255,255,0.06)",
+    backgroundColor: Colors.darkMode ? "rgba(255,255,255,0.06)" : Colors.surfaceLight,
     borderWidth: 1,
     borderColor: "transparent",
   },
@@ -332,7 +334,7 @@ const styles = StyleSheet.create({
     fontFamily: "Inter_600SemiBold",
   },
   compactToggleButtonTextActive: {
-    color: "#fff",
+    color: Colors.darkMode ? "#fff" : Colors.text,
   },
   compactActions: {
     flexDirection: "row",
@@ -364,13 +366,13 @@ const styles = StyleSheet.create({
     fontFamily: "Inter_700Bold",
   },
   compactActionButtonSecondary: {
-    backgroundColor: "rgba(255,255,255,0.1)",
+    backgroundColor: Colors.darkMode ? "rgba(255,255,255,0.1)" : Colors.surfaceLight,
     paddingVertical: 12,
     alignItems: "center",
     justifyContent: "center",
   },
   compactActionButtonTextSecondary: {
-    color: "#fff",
+    color: Colors.darkMode ? "#fff" : Colors.text,
     fontSize: 14,
     fontFamily: "Inter_600SemiBold",
   },
@@ -387,8 +389,8 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   compactDeleteButtonText: {
-    color: "#FF4444",
+    color: Colors.darkMode ? "#FF4444" : Colors.error,
     fontSize: 13,
     fontFamily: "Inter_600SemiBold",
   },
-});
+}));

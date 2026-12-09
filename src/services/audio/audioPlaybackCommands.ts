@@ -143,6 +143,11 @@ export function useAudioPlaybackCommands({
   sleepTimerRef,
 }: UseAudioPlaybackCommandsOptions) {
   const seekGenerationRef = useRef(0);
+  const youtubeStartupFallbackSongIdRef = useRef<string | null>(null);
+  const jioSaavnStartupFallbackSongIdRef = useRef<string | null>(null);
+  const internalFallbackInFlightRef = useRef(false);
+  const consecutiveUnplayableSkipsRef = useRef(0);
+  const MAX_CONSECUTIVE_UNPLAYABLE_SKIPS = 4;
   const activeResolutionAbortRef = useRef<ResolutionCancellationToken | null>(null);
   useEffect(() => () => {
     activeResolutionAbortRef.current?.abort();
@@ -179,10 +184,34 @@ export function useAudioPlaybackCommands({
       const targetIndex = songIndexInQueue >= 0 ? songIndexInQueue : Math.max(0, q.findIndex((s) => s.id === song.id));
       const targetSong = q[targetIndex] || song;
       const sameSong = currentSongRef.current?.id === targetSong.id;
+      if (!internalFallbackInFlightRef.current) {
+        youtubeStartupFallbackSongIdRef.current = null;
+        jioSaavnStartupFallbackSongIdRef.current = null;
+        consecutiveUnplayableSkipsRef.current = 0;
+      }
+      if (youtubeStartupFallbackSongIdRef.current && youtubeStartupFallbackSongIdRef.current !== targetSong.id) {
+        youtubeStartupFallbackSongIdRef.current = null;
+      }
+      if (jioSaavnStartupFallbackSongIdRef.current && jioSaavnStartupFallbackSongIdRef.current !== targetSong.id) {
+        jioSaavnStartupFallbackSongIdRef.current = null;
+      }
+
+      const hotCachedUrl =
+        !isNewQueue && !sameSong && TrackPlayer && isNativeQueueSyncedRef?.current
+          ? streamUrlCache.current.get(targetSong.id) ||
+            (isYouTubeSong(targetSong) && typeof peekYouTubeStream === "function"
+              ? peekYouTubeStream(targetSong)?.url
+              : typeof TrackPlayer.skip === "function"
+                ? resolveAudioUrl(targetSong)
+                : undefined)
+          : undefined;
+      const isHotInQueueSkip = Boolean(
+        hotCachedUrl && /^https?:\/\//i.test(hotCachedUrl)
+      );
 
       // Retire outgoing audio and its callbacks before URL resolution or UI swap.
-      // URL prefetch is retained; only the selected track owns audible output.
-      if (TrackPlayer?.beginTrackChange) TrackPlayer.beginTrackChange(sourceRequestId);
+      // For hot in-queue native skips, let ExoPlayer/AVQueuePlayer seek directly without pausing first.
+      if (TrackPlayer?.beginTrackChange && !isHotInQueueSkip) TrackPlayer.beginTrackChange(sourceRequestId);
       else if (!TrackPlayer && canUseLightweightAudioFallback) ExpoAvPlayer.beginTrackChange();
 
       // 1. Instant local UI feedback
@@ -215,8 +244,8 @@ export function useAudioPlaybackCommands({
       desiredPlayStateRef.current = true;
       setIsPlaying(sourceRequestId == null);
       isPlayingRef.current = sourceRequestId == null;
-      playbackLoadingRef.current = true;
-      setPlaybackLoading(true);
+      playbackLoadingRef.current = !isHotInQueueSkip;
+      setPlaybackLoading(!isHotInQueueSkip);
       setSeekOverride(null);
       if (durationSecondsRef && !sameSong) durationSecondsRef.current = toDurationSeconds(targetSong.duration);
       const initialPos = typeof startPositionSeconds === "number" && startPositionSeconds > 0 ? startPositionSeconds : 0;
@@ -232,7 +261,7 @@ export function useAudioPlaybackCommands({
         queueIndex: targetIndex,
         desiredPlayState: true,
         isPlaying: sourceRequestId == null,
-        isLoading: true,
+        isLoading: !isHotInQueueSkip,
         isReconnecting: false,
         isBuffering: false,
         error: null,
@@ -271,9 +300,10 @@ export function useAudioPlaybackCommands({
 
       const initialBudgetMs =
         isYouTubeSong(targetSong) || targetSong.source === "spotify" || targetSong.id.startsWith("sp_") || targetSong.id.startsWith("itunes_")
-          ? 22000
+          ? 28000
           : 10000;
 
+      let resolvedStreamLoaded = false;
       try {
         let audioUrl: string | null = null;
         try {
@@ -322,6 +352,7 @@ export function useAudioPlaybackCommands({
         }
 
         const resolvedSong = withResolvedPlaybackUrl(targetSong, audioUrl);
+        resolvedStreamLoaded = true;
         currentSongRef.current = resolvedSong;
         setCurrentSong(resolvedSong);
 
@@ -359,11 +390,21 @@ export function useAudioPlaybackCommands({
                     .map(([key, value]) => [key.toLowerCase(), String(value)]).sort(([a], [b]) => a.localeCompare(b));
                   return JSON.stringify(entries(left)) === JSON.stringify(entries(right));
                 };
-                if (nativeTrack?.id === targetSong.id && nativeTrack.url === audioUrl && sameHeaders(nativeTrack.headers, targetTrack.headers)) {
+                if (nativeTrack?.id === targetSong.id && nativeTrack.url === audioUrl && sameHeaders(nativeTrack.headers, targetTrack.headers) && typeof TrackPlayer!.skip === "function") {
                   await TrackPlayer!.skip(targetIndex, initialPos);
                   if (reqId !== playRequestIdRef.current) return;
-                  if (desiredPlayStateRef.current === false) await TrackPlayer!.pause();
-                  else await TrackPlayer!.play();
+                  if (desiredPlayStateRef.current === false) {
+                    await TrackPlayer!.pause();
+                    if (pendingPlayRequestRef.current?.id === reqId) pendingPlayRequestRef.current = null;
+                  } else {
+                    await TrackPlayer!.play();
+                  }
+                  if (reqId === playRequestIdRef.current) {
+                    playbackLoadingRef.current = false;
+                    setPlaybackLoading(false);
+                    updatePlaybackEngineSnapshot({ isLoading: false, isBuffering: false });
+                    prefetchAdjacentTrackStreams(q, targetIndex);
+                  }
                   return;
                 }
                 if (
@@ -388,6 +429,7 @@ export function useAudioPlaybackCommands({
             }
 
             // Sync native queue without blocking on bulk URL scrape
+            let usedSingleTrackLoad = false;
             try {
               const nativeTracks = q.map((queueSong, index) => {
                 if (index === targetIndex) return targetTrack;
@@ -403,12 +445,14 @@ export function useAudioPlaybackCommands({
                 await TrackPlayer!.setQueue(nativeTracks, targetIndex, initialPos);
                 if (isNativeQueueSyncedRef) isNativeQueueSyncedRef.current = true;
               } else {
+                usedSingleTrackLoad = true;
                 await TrackPlayer!.load(targetTrack, initialPos);
                 if (isNativeQueueSyncedRef) isNativeQueueSyncedRef.current = false;
               }
             } catch (queueErr) {
               logger.error("[Player] Native track load failed:", queueErr);
               if (reqId !== playRequestIdRef.current || !isCurrentAccount(scope)) return;
+              if (usedSingleTrackLoad) throw queueErr;
               await TrackPlayer!.load(targetTrack, initialPos);
               if (isNativeQueueSyncedRef) isNativeQueueSyncedRef.current = false;
             }
@@ -417,6 +461,8 @@ export function useAudioPlaybackCommands({
             if (desiredPlayStateRef.current === false) await TrackPlayer!.pause();
             else {
               await TrackPlayer!.play();
+              consecutiveUnplayableSkipsRef.current = 0;
+              prefetchAdjacentTrackStreams(q, targetIndex);
             }
           });
 
@@ -425,19 +471,105 @@ export function useAudioPlaybackCommands({
           if (reqId !== playRequestIdRef.current) return;
           const shouldPlay = () => reqId === playRequestIdRef.current && isCurrentAccount(scope) && desiredPlayStateRef.current !== false;
           await ExpoAvPlayer.loadAndPlay(audioUrl, resolvedSong, shouldPlay, initialPos);
+          consecutiveUnplayableSkipsRef.current = 0;
           if (reqId === playRequestIdRef.current) prefetchAdjacentTrackStreams(q, targetIndex);
         }
       } catch (error) {
         if (reqId !== playRequestIdRef.current) return;
-        // The opt-in alternate gets one source fallback, never a queue advance.
-        if (isCurrentAccount(scope) && desiredPlayStateRef.current !== false && peekYouTubeStream(targetSong, undefined, true)?.clientProfile === "JIOSAAVN") {
+        const failedStream = peekYouTubeStream(targetSong, undefined, true);
+        // Only fall back on player startup/open failure after resolution returned a candidate,
+        // and allow at most one switch per provider per song to guarantee loop-free termination.
+        if (
+          resolvedStreamLoaded &&
+          isCurrentAccount(scope) &&
+          desiredPlayStateRef.current !== false &&
+          failedStream?.clientProfile === "JIOSAAVN" &&
+          jioSaavnStartupFallbackSongIdRef.current !== targetSong.id
+        ) {
+          jioSaavnStartupFallbackSongIdRef.current = targetSong.id;
           rejectYouTubeStream(targetSong);
-          await playSongRef.current(targetSong, q, initialPos);
+          internalFallbackInFlightRef.current = true;
+          try {
+            await playSongRef.current(targetSong, q, initialPos);
+          } finally {
+            internalFallbackInFlightRef.current = false;
+          }
+          return;
+        }
+        // When an extracted YouTube CDN URL fails during player startup, reject it once so recovery can switch to JioSaavn fallback.
+        if (
+          resolvedStreamLoaded &&
+          isCurrentAccount(scope) &&
+          desiredPlayStateRef.current !== false &&
+          isYouTubeSong(targetSong) &&
+          failedStream &&
+          failedStream.clientProfile !== "JIOSAAVN" &&
+          youtubeStartupFallbackSongIdRef.current !== targetSong.id &&
+          !/LOGIN_REQUIRED|SIGN_IN_REQUIRED|confirm.*not a bot/i.test(youTubePlaybackErrorDetails(error))
+        ) {
+          youtubeStartupFallbackSongIdRef.current = targetSong.id;
+          rejectYouTubeStream(targetSong);
+          internalFallbackInFlightRef.current = true;
+          try {
+            await playSongRef.current(targetSong, q, initialPos);
+          } finally {
+            internalFallbackInFlightRef.current = false;
+          }
           return;
         }
         const nativeStartupTimedOut = error instanceof Error && /^Audio (?:loading|start) timed out\.$/.test(error.message);
-        const notice = isYouTubeSong(targetSong) ? youTubePlaybackErrorMessage(error) : "Could not start playback.";
-        const upstreamRequiresSignIn = isYouTubeSong(targetSong) && /LOGIN_REQUIRED|SIGN_IN_REQUIRED/.test(youTubePlaybackErrorDetails(error));
+        const failureDetail = youTubePlaybackErrorDetails(error);
+        const extractionFailure = error as { retryExhausted?: boolean; code?: string } | null;
+        const isRateLimited = extractionFailure?.code === "RATE_LIMITED" || /RATE_LIMITED|HTTP 429/i.test(failureDetail);
+        const isRetryExhausted = Boolean(extractionFailure?.retryExhausted);
+        const upstreamRequiresSignIn = isYouTubeSong(targetSong) && /LOGIN_REQUIRED|SIGN_IN_REQUIRED/.test(failureDetail);
+
+        const canSkipUnplayableTrack =
+          Boolean(TrackPlayer) &&
+          isCurrentAccount(scope) &&
+          desiredPlayStateRef.current !== false &&
+          q.length > 1 &&
+          (isYouTubeSong(targetSong) ||
+            targetSong.source === "spotify" ||
+            jioSaavnStartupFallbackSongIdRef.current === targetSong.id ||
+            youtubeStartupFallbackSongIdRef.current === targetSong.id) &&
+          !nativeStartupTimedOut &&
+          !upstreamRequiresSignIn &&
+          !isRateLimited &&
+          !isRetryExhausted;
+
+        const nextSkipIndex =
+          targetIndex + 1 < q.length
+            ? targetIndex + 1
+            : repeatModeRef.current === "all"
+              ? 0
+              : -1;
+
+        if (
+          canSkipUnplayableTrack &&
+          nextSkipIndex >= 0 &&
+          nextSkipIndex !== targetIndex &&
+          consecutiveUnplayableSkipsRef.current < MAX_CONSECUTIVE_UNPLAYABLE_SKIPS
+        ) {
+          consecutiveUnplayableSkipsRef.current += 1;
+          showPlaybackNotice("Skipping unplayable song…");
+          internalFallbackInFlightRef.current = true;
+          try {
+            await playSongRef.current(q[nextSkipIndex], q, 0);
+          } finally {
+            internalFallbackInFlightRef.current = false;
+          }
+          return;
+        }
+
+        const hitSkipLimit = consecutiveUnplayableSkipsRef.current >= MAX_CONSECUTIVE_UNPLAYABLE_SKIPS;
+        consecutiveUnplayableSkipsRef.current = 0;
+
+        const notice = hitSkipLimit
+          ? "Could not play songs in this queue. Playback stopped."
+          : isYouTubeSong(targetSong)
+            ? youTubePlaybackErrorMessage(error)
+            : "Could not start playback.";
         // A missing `playing` event by the startup deadline is not a native
         // decoder error. Verification errors are terminal for this connection;
         // retain the selected song and never advance the queue on failure.
@@ -490,6 +622,7 @@ export function useAudioPlaybackCommands({
       prefetchAdjacentTrackStreams,
       queueIndexRef,
       queueRef,
+      repeatModeRef,
       resolvePlaybackUrlCached,
       setCurrentSong,
       setIsPlaying,
@@ -518,13 +651,6 @@ export function useAudioPlaybackCommands({
   }, [playSong, playSongRef]);
 
   const togglePlay = useCallback(async () => {
-    const nextPlayState = !(desiredPlayStateRef.current ?? isPlayingRef.current);
-    desiredPlayStateRef.current = nextPlayState;
-    const requestId = playRequestIdRef.current;
-    const selectedSongId = currentSongRef.current?.id;
-    const isCurrent = () => requestId === playRequestIdRef.current &&
-      selectedSongId === currentSongRef.current?.id && desiredPlayStateRef.current === nextPlayState;
-
     if (!currentSongRef.current) {
       if (queueRef.current.length > 0) {
         const target = queueRef.current[queueIndexRef.current] || queueRef.current[0];
@@ -535,6 +661,13 @@ export function useAudioPlaybackCommands({
       }
       return;
     }
+
+    const nextPlayState = !(desiredPlayStateRef.current ?? isPlayingRef.current);
+    desiredPlayStateRef.current = nextPlayState;
+    const requestId = playRequestIdRef.current;
+    const selectedSongId = currentSongRef.current?.id;
+    const isCurrent = () => requestId === playRequestIdRef.current &&
+      selectedSongId === currentSongRef.current?.id && desiredPlayStateRef.current === nextPlayState;
 
     try {
       if (nextPlayState && pendingPlayRequestRef.current?.id === requestId) {
@@ -705,8 +838,10 @@ export function useAudioPlaybackCommands({
 
       if (!stillCurrent()) return;
       desiredPlayStateRef.current = false;
-      if (TrackPlayer) await TrackPlayer.pause();
-      else if (canUseLightweightAudioFallback) ExpoAvPlayer.pause();
+      if (TrackPlayer) await TrackPlayer.pause().catch(() => {});
+      else if (canUseLightweightAudioFallback) {
+        try { ExpoAvPlayer.pause(); } catch {}
+      }
       if (!stillCurrent()) return;
       setIsPlaying(false);
       isPlayingRef.current = false;
@@ -781,21 +916,55 @@ export function useAudioPlaybackCommands({
   }, [seekTo, seekToRef]);
 
   const prevSong = useCallback(async () => {
+    const cq = queueRef.current;
+    const ci = queueIndexRef.current;
+    const restartCurrent = () => {
+      const loaded =
+        (TrackPlayer && isPlayerReady && (isNativeQueueSyncedRef?.current || isPlayingRef.current)) ||
+        (!TrackPlayer && canUseLightweightAudioFallback && ExpoAvPlayer.isLoaded());
+      if (loaded) {
+        void seekTo(0);
+        return;
+      }
+      const active = currentSongRef.current;
+      if (desiredPlayStateRef.current === true && active) {
+        void playSong(active, cq, 0);
+        return;
+      }
+      setSeekOverride(null);
+      positionSecondsRef.current = 0;
+      setNativePosition(0);
+    };
+
     if (positionSecondsRef.current > 3) {
-      void seekTo(0);
+      restartCurrent();
       return;
     }
 
-    const cq = queueRef.current;
-    const ci = queueIndexRef.current;
     if (cq.length === 0) return;
 
     if (repeatModeRef.current === "all" || ci > 0) {
       void playSong(cq[(ci - 1 + cq.length) % cq.length], cq);
     } else {
-      void seekTo(0);
+      restartCurrent();
     }
-  }, [playSong, positionSecondsRef, queueIndexRef, queueRef, repeatModeRef, seekTo]);
+  }, [
+    TrackPlayer,
+    canUseLightweightAudioFallback,
+    currentSongRef,
+    desiredPlayStateRef,
+    isNativeQueueSyncedRef,
+    isPlayerReady,
+    isPlayingRef,
+    playSong,
+    positionSecondsRef,
+    queueIndexRef,
+    queueRef,
+    repeatModeRef,
+    seekTo,
+    setNativePosition,
+    setSeekOverride,
+  ]);
 
   useEffect(() => {
     prevSongRef.current = prevSong;

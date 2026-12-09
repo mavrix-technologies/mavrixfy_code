@@ -1,4 +1,4 @@
-import Colors from "@/constants/colors";
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import * as Animated from "@/lib/nativeAnimated";
 import { safeGoBack } from "@/utils/navigation";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -31,6 +31,8 @@ export const PlaylistStickyHeader: React.FC<PlaylistStickyHeaderProps> = ({
   backgroundColor,
   onPlayAll,
 }) => {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const { loading, hasSongs, isPlayingFromThisPlaylist, isPlaying } = playState;
 
   return (
@@ -54,7 +56,7 @@ export const PlaylistStickyHeader: React.FC<PlaylistStickyHeaderProps> = ({
           accessibilityLabel="Go back"
           hitSlop={12}
         >
-          <Ionicons name="chevron-back" size={22} color="#FFFFFF" />
+          <Ionicons name="chevron-back" size={22} color={Colors.text} />
         </Pressable>
 
         {/* Header Title */}
@@ -76,7 +78,7 @@ export const PlaylistStickyHeader: React.FC<PlaylistStickyHeaderProps> = ({
             <Ionicons
               name={isPlayingFromThisPlaylist && isPlaying ? "pause" : "play"}
               size={16}
-              color="#000000"
+              color={Colors.darkMode ? "#000000" : Colors.onPrimaryFill}
               style={!isPlayingFromThisPlaylist || !isPlaying ? { marginLeft: 2 } : undefined}
             />
           </Pressable>
@@ -86,7 +88,7 @@ export const PlaylistStickyHeader: React.FC<PlaylistStickyHeaderProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   stickyHeader: {
     position: "absolute",
     top: 0,
@@ -94,7 +96,7 @@ const styles = StyleSheet.create({
     right: 0,
     zIndex: 100,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: "rgba(255, 255, 255, 0.08)",
+    borderBottomColor: Colors.cardBorder,
   },
   headerBar: {
     height: 52,
@@ -107,7 +109,7 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: "rgba(255, 255, 255, 0.06)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.06)" : Colors.surfaceLight,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -117,7 +119,7 @@ const styles = StyleSheet.create({
   },
   headerTitle: {
     flex: 1,
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 16,
     fontFamily: "Inter_700Bold",
     letterSpacing: -0.2,
@@ -132,7 +134,7 @@ const styles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: Colors.darkMode ? "#FFFFFF" : Colors.primaryFill,
     alignItems: "center",
     justifyContent: "center",
     boxShadow: "0px 3px 8px rgba(0, 0, 0, 0.35)",
@@ -141,4 +143,4 @@ const styles = StyleSheet.create({
     opacity: 0.88,
     transform: [{ scale: 0.94 }],
   },
-});
+}));

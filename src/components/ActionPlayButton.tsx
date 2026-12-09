@@ -1,3 +1,4 @@
+import { useAppColors } from "@/contexts/AppearanceContext";
 import { triggerImpact } from "@/lib/haptics";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import * as Haptics from "expo-haptics";
@@ -19,12 +20,15 @@ export const ActionPlayButton: React.FC<ActionPlayButtonProps> = ({
   isPlaying,
   onPress,
   size = 52,
-  color = "#26E19A",
-  iconColor = "#06241A",
+  color: colorProp,
+  iconColor: iconColorProp,
   disabled = false,
   accessibilityLabel,
   style,
 }) => {
+  const Colors = useAppColors();
+  const color = colorProp ?? Colors.primaryFill;
+  const iconColor = iconColorProp ?? Colors.onPrimaryFill;
   const iconSize = Math.round(size * 0.46);
   const handlePress = () => {
     if (disabled) return;
@@ -63,10 +67,9 @@ export const ActionPlayButton: React.FC<ActionPlayButtonProps> = ({
 
 const styles = StyleSheet.create({
   button: {
-    backgroundColor: "#26E19A",
     alignItems: "center",
     justifyContent: "center",
-    boxShadow: "0 4px 12px rgba(0, 0, 0, 0.35)",
+    boxShadow: "0 4px 12px rgba(23, 33, 28, 0.15)",
   },
   buttonPressed: {
     transform: [{ scale: 0.94 }],

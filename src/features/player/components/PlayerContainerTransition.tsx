@@ -1,4 +1,5 @@
 import { MusicArtwork } from "@/components/MusicArtwork";
+import { useAppColors } from "@/contexts/AppearanceContext";
 import { AppNavBar } from "@/features/navigation/AppNavBar";
 import type { Song } from "@/lib/musicData";
 import type { MiniPlayerOrigin } from "@/lib/playerUIState";
@@ -32,6 +33,7 @@ type Props = {
 /** Animate measured bounds only. Both endpoints keep their existing UI and layout. */
 export function PlayerContainerTransition({ origin, song, viewport, routeOffset, artwork, moving,
   closing, artworkVisibility, destinationArtworkReady, onOpenComplete, onCloseComplete, children }: Props) {
+  const Colors = useAppColors();
   const reducedMotion = useReducedMotion();
   const [entered, setEntered] = useState(!origin || reducedMotion);
   const [skipMorph, setSkipMorph] = useState(!origin || reducedMotion);
@@ -191,13 +193,13 @@ export function PlayerContainerTransition({ origin, song, viewport, routeOffset,
 
   return <View style={styles.root}>
     <Animated.View style={[styles.sheet, sheetStyle, {
-      backgroundColor: origin?.backgroundColor ?? "#000000",
+      backgroundColor: origin?.backgroundColor ?? Colors.surface,
     }]}>
       <Animated.View pointerEvents={closing ? "none" : "auto"}
         style={[styles.content, { width, height }, contentStyle]}>{children}</Animated.View>
       {morph && <Animated.View pointerEvents="none" accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants" style={[StyleSheet.absoluteFill,
-          { zIndex: 1, justifyContent: "center" }, miniStyle]}>
+        { zIndex: 1, justifyContent: "center" }, miniStyle]}>
         <AppNavBar transitionPreview />
       </Animated.View>}
       {morph && sourceArt && <Animated.View pointerEvents="none"

@@ -1,3 +1,4 @@
+import { createThemedStyles } from "@/contexts/AppearanceContext";
 import { StyleSheet,View } from "react-native";
 import { SimpleRow } from "./SettingsUIComponents";
 import { router } from "expo-router";
@@ -13,6 +14,7 @@ export function ProfileLibrarySection({
   onImportSongs,
   onClearCache,
 }: ProfileLibrarySectionProps) {
+  const styles = useStyles();
   return (
     <>
       <View style={styles.sectionGroup}>
@@ -38,10 +40,10 @@ export function ProfileLibrarySection({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   sectionGroup: {
     borderRadius: 16,
-    backgroundColor: "rgba(255, 255, 255, 0.04)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.04)" : Colors.surfaceLight,
     overflow: "hidden",
   },
-});
+}));

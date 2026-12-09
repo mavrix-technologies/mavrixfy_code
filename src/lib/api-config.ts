@@ -154,6 +154,18 @@ export function buildAppApiUrl(path: string): string {
   return `${baseUrl}${normalizedPath.startsWith("/api/") ? normalizedPath : `/api${normalizedPath}`}`;
 }
 
+const PRIVATE_HOST_TIMEOUT_MS = 750;
+const DEAD_PRIVATE_HOST_TTL_MS = 120_000;
+const deadPrivateHosts = new Map<string, number>();
+
+function getOriginKey(value: string): string {
+  try {
+    return new URL(value).origin;
+  } catch {
+    return value;
+  }
+}
+
 export async function fetchAppApi(path: string, init?: RequestInit): Promise<Response> {
   const primaryUrl = buildAppApiUrl(path);
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
@@ -177,10 +189,22 @@ export async function fetchAppApi(path: string, init?: RequestInit): Promise<Res
   const urls = primaryUrl === fallbackUrl ? [primaryUrl, primaryUrl] : [primaryUrl, fallbackUrl, primaryUrl];
   for (let index = 0; index < urls.length; index++) {
     if (init?.signal?.aborted) throw new Error("Request cancelled");
+    const targetUrl = urls[index];
+    const isPrivate = isPrivateDevelopmentApiUrl(targetUrl);
+    const originKey = isPrivate ? getOriginKey(targetUrl) : "";
+    if (isPrivate && primaryUrl !== fallbackUrl && Date.now() < (deadPrivateHosts.get(originKey) || 0)) {
+      continue;
+    }
+    const timeoutMs = isPrivate && primaryUrl !== fallbackUrl
+      ? PRIVATE_HOST_TIMEOUT_MS
+      : index === urls.length - 1 ? 3000 : 3500;
     try {
-      const response = await attempt(urls[index], index === urls.length - 1 ? 3000 : 3500);
+      const response = await attempt(targetUrl, timeoutMs);
       if (response.ok || index === urls.length - 1) return response;
     } catch (error) {
+      if (isPrivate && primaryUrl !== fallbackUrl && !init?.signal?.aborted) {
+        deadPrivateHosts.set(originKey, Date.now() + DEAD_PRIVATE_HOST_TTL_MS);
+      }
       if (init?.signal?.aborted || index === urls.length - 1) throw error;
     }
   }

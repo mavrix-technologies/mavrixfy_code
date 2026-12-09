@@ -1,10 +1,10 @@
+import { createThemedStyles } from "@/contexts/AppearanceContext";
+import { useVisibleImageAnimation } from "@/lib/useVisibleImageAnimation";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Image } from "expo-image";
-import { useVisibleImageAnimation } from "@/lib/useVisibleImageAnimation";
 import React from "react";
-import { Pressable,StyleSheet,Text,View,type ViewStyle } from "react-native";
-import Animated, { type AnimatedStyle,type SharedValue } from "react-native-reanimated";
-
+import { Pressable, StyleSheet, Text, View, type ViewStyle } from "react-native";
+import Animated, { type AnimatedStyle, type SharedValue } from "react-native-reanimated";
 import { UNIFIED_HEADER_TOP_BAR_HEIGHT } from "../constants/homeNavConstants";
 
 export interface HomeTopBarRowProps {
@@ -17,7 +17,10 @@ export interface HomeTopBarRowProps {
   titleText: string;
   topBarAnimatedStyle: AnimatedStyle<ViewStyle>;
   scrollY?: number | SharedValue<number>;
+  onRefresh?: () => void;
 }
+
+const REFRESH_ACTION = [{ name: "refresh", label: "Refresh Home" }];
 
 export const HomeTopBarRow = React.memo(function HomeTopBarRow({
   handleProfilePress,
@@ -29,17 +32,17 @@ export const HomeTopBarRow = React.memo(function HomeTopBarRow({
   titleText,
   topBarAnimatedStyle,
   scrollY,
+  onRefresh,
 }: HomeTopBarRowProps) {
-  const { imageRef, animationActive } = useVisibleImageAnimation(user?.picture, scrollY,
-    UNIFIED_HEADER_TOP_BAR_HEIGHT * 0.75);
+  const styles = useStyles();
+  const { imageRef, animationActive } = useVisibleImageAnimation(
+    user?.picture,
+    scrollY,
+    UNIFIED_HEADER_TOP_BAR_HEIGHT * 0.75
+  );
+
   return (
-    <Animated.View
-      style={[
-        styles.topBarContainer,
-        topBarAnimatedStyle,
-      ]}
-      pointerEvents="box-none"
-    >
+    <Animated.View style={[styles.topBarContainer, topBarAnimatedStyle]} pointerEvents="box-none">
       <View style={styles.topBarRow}>
         {/* Profile Avatar */}
         <Pressable
@@ -47,10 +50,7 @@ export const HomeTopBarRow = React.memo(function HomeTopBarRow({
           accessibilityLabel="Profile"
           onPress={handleProfilePress}
           hitSlop={8}
-          style={({ pressed }) => [
-            styles.avatarButton,
-            pressed && styles.buttonPressed,
-          ]}
+          style={({ pressed }) => [styles.avatarButton, pressed && styles.buttonPressed]}
         >
           {isAuthenticated && user?.picture ? (
             <Image
@@ -70,14 +70,16 @@ export const HomeTopBarRow = React.memo(function HomeTopBarRow({
         </Pressable>
 
         {/* App Branding */}
-        <View style={styles.titleContainer}>
-          <Text
-            allowFontScaling={false}
-            style={[
-              styles.appTitle,
-              { color: titleColor },
-            ]}
-          >
+        <View
+          accessible
+          accessibilityRole="header"
+          accessibilityActions={onRefresh ? REFRESH_ACTION : undefined}
+          onAccessibilityAction={event => {
+            if (event.nativeEvent.actionName === "refresh") onRefresh?.();
+          }}
+          style={styles.titleContainer}
+        >
+          <Text allowFontScaling={false} style={[styles.appTitle, { color: titleColor }]}>
             {titleText}
           </Text>
         </View>
@@ -88,10 +90,7 @@ export const HomeTopBarRow = React.memo(function HomeTopBarRow({
           accessibilityLabel="Downloads"
           onPress={handleDownloadPress}
           hitSlop={8}
-          style={({ pressed }) => [
-            styles.downloadButton,
-            pressed && styles.buttonPressed,
-          ]}
+          style={({ pressed }) => [styles.downloadButton, pressed && styles.buttonPressed]}
         >
           <Ionicons name="arrow-down-circle-outline" size={23} color={headerIconColor} />
         </Pressable>
@@ -100,7 +99,7 @@ export const HomeTopBarRow = React.memo(function HomeTopBarRow({
   );
 });
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((Colors) => StyleSheet.create({
   topBarContainer: {
     height: UNIFIED_HEADER_TOP_BAR_HEIGHT,
     overflow: "hidden",
@@ -130,11 +129,11 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: "rgba(255, 255, 255, 0.08)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.08)" : Colors.surfaceLight,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.18)",
+    borderColor: Colors.darkMode ? "rgba(255, 255, 255, 0.18)" : Colors.cardBorderStrong,
   },
   titleContainer: {
     flex: 1,
@@ -142,7 +141,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   appTitle: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 16.5,
     fontFamily: "Inter_700Bold",
     fontWeight: "700",
@@ -159,4 +158,4 @@ const styles = StyleSheet.create({
     opacity: 0.72,
     transform: [{ scale: 0.94 }],
   },
-});
+}));

@@ -1,3 +1,4 @@
+const withAppearanceMocks = require("./appearance-test-mocks.cjs");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -9,10 +10,11 @@ function load(file, imports, globals = {}) {
   const code = ts.transpileModule(fs.readFileSync(file, "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
   }).outputText;
-  vm.runInNewContext(code, { module, exports: module.exports, require(name) {
+  vm.runInNewContext(code, { module, exports: module.exports, require: withAppearanceMocks(function(name) {
+    if (name === "@/constants/colors") return require("../src/constants/colors.ts");
     if (!(name in imports)) throw new Error(`Unexpected dependency: ${name}`);
     return imports[name];
-  }, setTimeout, clearTimeout, ...globals });
+  }), setTimeout, clearTimeout, ...globals });
   return module.exports;
 }
 
@@ -374,18 +376,17 @@ test(`startup survives ${fontOutcome} fonts and auth remounts without launch ads
   Object.assign(imports, {
     react: f.imports.react, "react/jsx-runtime": f.imports["react/jsx-runtime"],
     "react-native": { ...f.imports["react-native"], Platform: { OS: "ios" }, View: "View", LogBox: { ignoreLogs: noop } },
-    "@/constants/colors": { __esModule: true, default: { background: "#121212" } },
     "@/components/QueueBottomSheet": { __esModule: true, default: "QueueBottomSheet" },
     "@/components/AddSongsModal": { __esModule: true, default: "AddSongsBottomSheet" },
     "@/services/youtube/YouTubePoTokenHost": { YouTubePoTokenHost: "YouTubePoTokenHost" },
-    "react-native-paper": { MD3DarkTheme: { colors: {} }, PaperProvider: "PaperProvider" },
+    "react-native-paper": { MD3LightTheme: { colors: {} }, PaperProvider: "PaperProvider" },
     "expo-font": { useFonts: () => [fontsLoaded, fontError] },
     "@/lib/logger": { logger: { warn: noop, error: noop } },
     "@/utils/idleTask": { runAfterIdle: fn => { idleJobs.push(fn); return noop; } },
     "@/lib/remoteConfig": { initRemoteConfig: () => maintenance.push("config") },
     "@/lib/analytics": { logAppOpen: () => maintenance.push("analytics") },
     "@/services/audio/audioEqualizer": { syncEqualizerWithNative: () => maintenance.push("equalizer") },
-    "expo-router": { Stack: Object.assign(noop, { Screen: "Stack.Screen" }),
+    "expo-router": { DefaultTheme: { colors: {} }, Stack: Object.assign(noop, { Screen: "Stack.Screen" }),
       useRouter: () => ({ replace: () => { replacements++; } }), useSegments: () => segments },
     "@/contexts/AuthContext": { AuthProvider: "AuthProvider", useAuth: () => ({ loading: false, isAuthenticated: authenticated, isGuest: false }) },
     "@/features/launch/LaunchSplash": { LaunchSplash: "LaunchSplash" },

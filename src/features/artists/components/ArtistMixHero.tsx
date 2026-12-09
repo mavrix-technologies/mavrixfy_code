@@ -1,5 +1,5 @@
 import { displayArtworkUrl } from "@/lib/artworkDisplay";
-import Colors from "@/constants/colors";
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import { CollectionActionRow } from "@/components/CollectionActionRow";
 import { Image } from "expo-image";
 import { memo } from "react";
@@ -36,6 +36,8 @@ export const ArtistMixHero = memo(function ArtistMixHero({
   onLike,
   isLiked,
 }: ArtistMixHeroProps) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   return (
     <View style={styles.heroSection}>
       {/* Overlapping Artist Avatars */}
@@ -97,7 +99,7 @@ export const ArtistMixHero = memo(function ArtistMixHero({
   );
 });
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   heroSection: {
     alignItems: "center",
     paddingTop: 16,
@@ -116,7 +118,7 @@ const styles = StyleSheet.create({
     borderWidth: 3.5,
     borderColor: Colors.background,
     overflow: "hidden",
-    backgroundColor: "#1C1E26",
+    backgroundColor: Colors.darkMode ? "#1C1E26" : Colors.surfaceLight,
   },
 
   artistBadgesRow: {
@@ -131,18 +133,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 5,
     borderRadius: 999,
-    backgroundColor: "rgba(255, 255, 255, 0.08)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.08)" : "rgba(255, 255, 255, 0.72)",
     borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.08)",
+    borderColor: Colors.darkMode ? "rgba(255, 255, 255, 0.08)" : "rgba(23, 33, 28, 0.10)",
   },
   artistBadgeText: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 12,
     fontFamily: "Inter_500Medium",
   },
 
   mixTitle: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 26,
     fontFamily: "Inter_800ExtraBold",
     textAlign: "center",
@@ -151,11 +153,11 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   mixMeta: {
-    color: "rgba(255, 255, 255, 0.45)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.45)" : Colors.subtext,
     fontSize: 13,
     fontFamily: "Inter_500Medium",
     textAlign: "center",
     marginBottom: 12,
   },
 
-});
+}));

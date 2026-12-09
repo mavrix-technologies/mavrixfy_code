@@ -1,3 +1,4 @@
+const withAppearanceMocks = require("./appearance-test-mocks.cjs");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -48,9 +49,9 @@ test("playlist image ranking uses consistent dimensions for labeled and URL size
   const module = { exports: {} };
   vm.runInNewContext(ts.transpileModule(fs.readFileSync("src/lib/musicData.ts", "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  }).outputText, { module, exports: module.exports, require: name => name.includes("arrayUtils") ? {
+  }).outputText, { module, exports: module.exports, require: withAppearanceMocks(name => name.includes("arrayUtils") ? {
     sortedCopy: (items, compare) => [...items].sort(compare),
-  } : name.includes("YouTubeArtwork") ? art : {} });
+  } : name.includes("YouTubeArtwork") ? art : {}) });
   assert.equal(module.exports.getBestImageUrl([{ quality: "500x500", url: "https://img/master.jpg" },
     { quality: "", url: "https://img/150x150.jpg" }]), "https://img/master.jpg");
 });
@@ -66,14 +67,15 @@ function artworkFixture() {
   const module = { exports: {} };
   vm.runInNewContext(ts.transpileModule(fs.readFileSync("src/components/MusicArtwork.tsx", "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
-  }).outputText, { module, exports: module.exports, require: name => {
+  }).outputText, { module, exports: module.exports, require: withAppearanceMocks(name => {
+    if (name === "@/constants/colors") return require("../src/constants/colors.ts");
     if (name === "react") return react;
     if (name === "react/jsx-runtime") return { jsx: (_, props) => props };
     if (name === "react-native") return { View: "View", PixelRatio: { get: () => 3 } };
     if (name === "@expo/vector-icons/Ionicons") return "Icon";
     if (name === "expo-image") return { Image: "Image" };
     return art;
-  } });
+  }) });
   return props => { cursor = 0; return module.exports.MusicArtwork(props); };
 }
 
@@ -163,14 +165,14 @@ test("provider image objects retain dimensions and empty highest-quality URLs do
   const strings = { toTrimmedString: value => typeof value === "string" ? value.trim() : "" };
   vm.runInNewContext(ts.transpileModule(fs.readFileSync("src/data/providers/MusicCatalogNormalizers.ts", "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  }).outputText, { module, exports: module.exports, require: name => name.includes("arrayUtils") ? arrays : name.includes("stringUtils") ? strings : {} });
+  }).outputText, { module, exports: module.exports, require: withAppearanceMocks(name => name.includes("arrayUtils") ? arrays : name.includes("stringUtils") ? strings : {}) });
   const { normalizeImageList } = module.exports;
   assert.equal(normalizeImageList({ url: "https://other.example/original.jpg", width: 1000, height: 1000 })[0].quality, "1000x1000");
   assert.equal(normalizeImageList([{ url: "small", width: 50, height: 50 }, { link: "large", width: 500, height: 500 }])[1].quality, "500x500");
   const music = { exports: {} };
   vm.runInNewContext(ts.transpileModule(fs.readFileSync("src/lib/musicData.ts", "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  }).outputText, { module: music, exports: music.exports, require: name => name.includes("YouTubeArtwork") ? art : {} });
+  }).outputText, { module: music, exports: music.exports, require: withAppearanceMocks(name => name.includes("YouTubeArtwork") ? art : {}) });
   assert.equal(music.exports.getBestImageUrl([{ quality: "1200x1200", url: "" }, { quality: "500x500", url: "https://other.example/song-150x150.jpg" }]),
     "https://other.example/song-150x150.jpg");
 });

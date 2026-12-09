@@ -1,3 +1,4 @@
+const withAppearanceMocks = require("./appearance-test-mocks.cjs");
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -23,12 +24,14 @@ function fixture(file, exportName, props) {
     parallel: () => animation, loop: () => { loops++; return { start() {}, stop() { stopped++; } }; } };
   const module = { exports: {} };
   const code = ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.React, esModuleInterop: true } }).outputText;
-  vm.runInNewContext(code, { module, exports: module.exports, React: react, require: name => ({
+  vm.runInNewContext(code, { module, exports: module.exports, React: react, require: withAppearanceMocks(name => ({
+    "@/constants/colors": require("../src/constants/colors.ts"),
+    "@/lib/colorMath": require("../src/lib/colorMath.ts"),
     react, '@/lib/nativeAnimated': animated, '@/lib/appActivity': { useAppIsActive: () => foreground },
     'react-native': { View: 'View', Text: 'Text', Pressable: 'Pressable', Platform: { OS: 'android' },
       Easing: { out: value => value, inOut: value => value, cubic: 0, linear: 0 }, StyleSheet: { create: value => value, flatten: value => value || {} } },
     'expo-linear-gradient': { LinearGradient: 'Gradient' }, './styles/karaokeLyricsStyles': { styles: {} },
-  })[name] });
+  })[name]) });
   const render = () => { slot = 0; const tree = module.exports[exportName](props); pending.splice(0).forEach(fn => fn()); return tree; };
   return { render, setActive: value => { foreground = value; }, counts: () => ({ loops, stopped }), allocations: () => allocations,
     unmount: () => slots.forEach(value => value?.cleanup?.()) };

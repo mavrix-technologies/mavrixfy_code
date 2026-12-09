@@ -31,8 +31,12 @@ type ViewInstance,
 } from "react-native";
 import { Gesture,GestureDetector } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import Colors from "@/constants/colors";
-import { styles } from "./layoutStyles";
+import { useAppColors } from "@/contexts/AppearanceContext";
+import {
+  colorWithAlpha,
+  resolveLightAmbientPalette,
+} from "@/lib/colorMath";
+import { useStyles } from "./layoutStyles";
 
 import {
 MiniPlayerProgressBar,
@@ -41,7 +45,6 @@ MiniPlayerSecondaryControlButton,
 import { useMixChipDrag } from "./useMixChipDrag";
 
 import {
-colorToRgba,
 noopLongPress,
 noopPlayerAction,
 } from "./layoutUtils";
@@ -50,10 +53,6 @@ NAV_ITEMS,
 getTabHref,
 type VisibleRoute,
 } from "./navTabConstants";
-import {
-getAdjacentNavRoute,
-resolveNavTabSwipeDirection,
-} from "./navSwipeUtils";
 import { MemoizedNavTabItem } from "./NavTabItem";
 import { useActiveNavTab } from "./useActiveNavTab";
 
@@ -68,6 +67,8 @@ export type AppNavBarProps = {
 
 // react-doctor-disable-next-line react-doctor/no-giant-component -- navigation bar component
 export function AppNavBar({ hidden = false, transitionPreview = false }: AppNavBarProps) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const { push: routerPush, navigate: routerNavigate } = useRouter();
   const activeTab = useActiveNavTab();
   const [keyboardVisible, setKeyboardVisible] = useState(false);
@@ -88,7 +89,6 @@ export function AppNavBar({ hidden = false, transitionPreview = false }: AppNavB
   const { currentSong, queue, queueIndex } = usePlaybackNowPlaying();
   const playbackState = usePlaybackPlayState();
   const playerActions = useOptionalPlayerActions();
-  const textColor = playerActions?.textColor ?? "#FFFFFF";
   const togglePlay = playerActions?.togglePlay ?? noopPlayerAction;
   const nextSong = playerActions?.nextSong ?? noopPlayerAction;
   const prevSong = playerActions?.prevSong ?? noopPlayerAction;
@@ -109,6 +109,14 @@ export function AppNavBar({ hidden = false, transitionPreview = false }: AppNavB
   const [failedCoverUrl, setFailedCoverUrl] = useState<string>();
   const coverFailed = failedCoverUrl === activeSong?.coverUrl;
   const artworkPalette = useArtworkPalette(activeSong?.coverUrl);
+  const lightMiniPalette = resolveLightAmbientPalette(
+    artworkPalette,
+    Colors.background,
+    Colors.surface
+  );
+  const playerSectionBg = Colors.darkMode
+    ? artworkPalette.background || Colors.surface
+    : lightMiniPalette.surfaceTint;
 
   const handleTabPress = useCallback(
     (route: VisibleRoute, isFocused: boolean) => {
@@ -130,11 +138,11 @@ export function AppNavBar({ hidden = false, transitionPreview = false }: AppNavB
   const openPlayer = useCallback(() => {
     const cached = miniPlayerBoundsRef.current;
     if (cached && activeSong?.id) {
-      expandPlayerFromMiniPlayerBounds(cached, activeSong.id, artworkPalette.background || Colors.surface, 10);
+      expandPlayerFromMiniPlayerBounds(cached, activeSong.id, playerSectionBg, 10);
     } else {
-      expandPlayerFromMiniPlayer(miniPlayerRef.current, activeSong?.id, artworkPalette.background || Colors.surface, 10);
+      expandPlayerFromMiniPlayer(miniPlayerRef.current, activeSong?.id, playerSectionBg, 10);
     }
-  }, [activeSong, artworkPalette.background]);
+  }, [activeSong, playerSectionBg]);
 
   const openMiniPlayerQueue = useCallback(() => {
     globalQueueSheetRef.current?.expand();
@@ -266,6 +274,16 @@ export function AppNavBar({ hidden = false, transitionPreview = false }: AppNavB
             speed: 30,
             bounciness: 2,
           }).start();
+        })
+        .onFinalize((_event, success) => {
+          if (!success) {
+            Animated.spring(miniSwipeX, {
+              toValue: 0,
+              useNativeDriver: true,
+              speed: 30,
+              bounciness: 2,
+            }).start();
+          }
         }),
     [miniSwipeX, nextSong, prevSong]
   );
@@ -310,65 +328,20 @@ export function AppNavBar({ hidden = false, transitionPreview = false }: AppNavB
   const navLabelSize = isNarrowMobile ? 9.5 : 10.5;
   const navLabelLineHeight = 13;
   const navHorizontalPadding = isNarrowMobile ? 6 : 8;
-
-  const navBarPanGesture = useMemo(
-    () =>
-      Gesture.Pan()
-        .enabled(!isWeb && !transitionPreview && !hidden)
-        .activeOffsetX([-16, 16])
-        .failOffsetY([-12, 12])
-        .runOnJS(true)
-        .onEnd((event) => {
-          const direction = resolveNavTabSwipeDirection({
-            translationX: event.translationX,
-            translationY: event.translationY,
-            velocityX: event.velocityX,
-          });
-          if (!direction) return;
-          const targetRoute = getAdjacentNavRoute(activeTab, direction === "prev" ? -1 : 1);
-          if (!targetRoute) return;
-          void triggerImpact(Haptics.ImpactFeedbackStyle.Light);
-          routerNavigate(getTabHref(targetRoute) as any);
-        }),
-    [activeTab, hidden, isWeb, routerNavigate, transitionPreview]
-  );
-  const conceptText = "#dfe2eb";
-  const conceptSubtext = "#bccbb9";
-
-  const safeTextColor = useMemo(() => {
-    const raw = artworkPalette.text || textColor || conceptText;
-    const hex = raw.replace("#", "");
-    if (hex.length === 6) {
-      const r = parseInt(hex.slice(0, 2), 16);
-      const g = parseInt(hex.slice(2, 4), 16);
-      const b = parseInt(hex.slice(4, 6), 16);
-      const brightness = (r * 299 + g * 587 + b * 114) / 1000;
-      if (brightness < 120) return "#FFFFFF";
-    }
-    return raw;
-  }, [textColor, artworkPalette.text]);
-
-  const playerTitleColor = safeTextColor;
-  const playerSecondaryColor = useMemo(
-    () => colorToRgba(safeTextColor, 0.72, conceptSubtext),
-    [safeTextColor]
-  );
-  const playIconColor = "#060A0F";
-  const playerSectionBg = useMemo(
-    () => artworkPalette.background || Colors.surface,
-    [artworkPalette.background]
-  );
-  const activeNavColor = "#FFFFFF";
-  const navInactiveColor = conceptSubtext;
-  const navBaseBg = Colors.background;
-  const containerGlassBase = Colors.background;
-  const playerSectionDivider = "rgba(255,255,255,0.06)";
-  const playerProgressFillColor = "rgba(255,255,255,0.90)";
-  const miniButtonPrimaryBg = "#FFFFFF";
+  const playerTitleColor = Colors.darkMode ? artworkPalette.text || Colors.text : Colors.text;
+  const playerSecondaryColor = Colors.darkMode ? colorWithAlpha(playerTitleColor, 0.72, "#bccbb9") : Colors.subtext;
+  const playIconColor = Colors.darkMode ? "#060A0F" : Colors.onPrimaryFill;
+  const activeNavColor = Colors.darkMode ? "#FFFFFF" : Colors.primary;
+  const navInactiveColor = Colors.darkMode ? "#bccbb9" : Colors.subtext;
+  const navBaseBg = Colors.darkMode ? Colors.background : Colors.surface;
+  const containerGlassBase = navBaseBg;
+  const playerSectionDivider = Colors.darkMode ? "rgba(255,255,255,0.06)" : lightMiniPalette.borderTint;
+  const playerProgressFillColor = Colors.darkMode ? "rgba(255,255,255,0.90)" : lightMiniPalette.accentColor;
+  const miniButtonPrimaryBg = Colors.darkMode ? "#FFFFFF" : Colors.primaryFill;
   const miniButtonPrimaryBorder = "transparent";
   const miniSecondaryButtonBg = "transparent";
   const miniSecondaryButtonBorder = "transparent";
-  const miniSecondaryIconColor = "rgba(255, 255, 255, 0.90)";
+  const miniSecondaryIconColor = Colors.darkMode ? "rgba(255, 255, 255, 0.90)" : Colors.text;
   const coverUrl = activeSong?.coverUrl?.trim();
   const miniPlayerHeight = 55;
   const miniCoverSlotSize = 44;
@@ -467,7 +440,7 @@ export function AppNavBar({ hidden = false, transitionPreview = false }: AppNavB
                             { width: miniCoverSize, height: miniCoverSize },
                           ]}
                         >
-                          <Ionicons name="musical-notes" size={20} color="rgba(255,255,255,0.72)" />
+                          <Ionicons name="musical-notes" size={20} color={Colors.darkMode ? "rgba(255,255,255,0.72)" : Colors.subtext} />
                         </View>
                       )}
                     </View>
@@ -528,14 +501,14 @@ export function AppNavBar({ hidden = false, transitionPreview = false }: AppNavB
                             ))}
                             {mixChipImages.length === 0 ? (
                               <View style={styles.mixChipAvatar}>
-                                <Ionicons name="people" size={12} color="rgba(255,255,255,0.82)" />
+                                <Ionicons name="people" size={12} color={Colors.darkMode ? "rgba(255,255,255,0.82)" : Colors.text} />
                               </View>
                             ) : null}
                           </View>
                           <Ionicons
                             name={overTrash ? "trash" : "albums"}
                             size={16}
-                            color={overTrash ? "#ff6b6b" : "rgba(255,255,255,0.9)"}
+                            color={overTrash ? Colors.error : Colors.text}
                           />
                         </Pressable>
                       </Animated.View>
@@ -605,52 +578,50 @@ export function AppNavBar({ hidden = false, transitionPreview = false }: AppNavB
                 <Ionicons
                   name={overTrash ? "trash" : "trash-outline"}
                   size={17}
-                  color={overTrash ? "#ff6b6b" : "rgba(255,255,255,0.84)"}
+                  color={overTrash ? Colors.error : Colors.text}
                 />
               </Animated.View>
             </Reanimated.View>
           ) : null}
 
-          <GestureDetector gesture={navBarPanGesture}>
-            <Reanimated.View
-              style={[
-                styles.navContent,
-                isIOS && styles.navContentIOS,
-                {
-                  backgroundColor: navBaseBg,
-                  paddingHorizontal: navHorizontalPadding,
-                  height: TAB_BAR_HEIGHT + resolvedBottomInset,
-                  paddingBottom: resolvedBottomInset,
-                  borderTopWidth: hasActiveMiniPlayer ? StyleSheet.hairlineWidth : 0,
-                  borderTopColor: "rgba(255, 255, 255, 0.08)",
-                },
-                !hasActiveMiniPlayer && styles.navContentNavOnly,
-                navStyle,
-                transitionPreview && { display: "none" },
-              ]}
-            >
-              {!transitionPreview && NAV_ITEMS.map((item) => {
-                const isFocused = item.route === activeTab;
+          <Reanimated.View
+            style={[
+              styles.navContent,
+              isIOS && styles.navContentIOS,
+              {
+                backgroundColor: navBaseBg,
+                paddingHorizontal: navHorizontalPadding,
+                height: TAB_BAR_HEIGHT + resolvedBottomInset,
+                paddingBottom: resolvedBottomInset,
+                borderTopWidth: hasActiveMiniPlayer ? StyleSheet.hairlineWidth : 0,
+                borderTopColor: Colors.cardBorder,
+              },
+              !hasActiveMiniPlayer && styles.navContentNavOnly,
+              navStyle,
+              transitionPreview && { display: "none" },
+            ]}
+          >
+            {!transitionPreview && NAV_ITEMS.map((item) => {
+              const isFocused = item.route === activeTab;
 
-                return (
-                  <MemoizedNavTabItem
-                    key={item.route}
-                    item={item}
-                    isFocused={isFocused}
-                    isAndroid={isAndroid}
-                    isIOS={isIOS}
-                    navIconSize={navIconSize}
-                    navLabelSize={navLabelSize}
-                    navLabelLineHeight={navLabelLineHeight}
-                    activeNavColor={activeNavColor}
-                    navInactiveColor={navInactiveColor}
-                    onPress={handleTabPress}
-                    onLongPress={noopLongPress}
-                  />
-                );
-              })}
-            </Reanimated.View>
-          </GestureDetector>
+              return (
+                <MemoizedNavTabItem
+                  key={item.route}
+                  item={item}
+                  isFocused={isFocused}
+                  isAndroid={isAndroid}
+                  isIOS={isIOS}
+                  navIconSize={navIconSize}
+                  navLabelSize={navLabelSize}
+                  navLabelLineHeight={navLabelLineHeight}
+                  activeNavColor={activeNavColor}
+                  navInactiveColor={navInactiveColor}
+                  onPress={handleTabPress}
+                  onLongPress={noopLongPress}
+                />
+              );
+            })}
+          </Reanimated.View>
         </View>
       </View>
     </>

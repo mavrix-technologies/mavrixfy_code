@@ -4,7 +4,7 @@ import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { memo } from "react";
 import { Pressable,StyleSheet,Text,View } from "react-native";
-import { styles } from "./shareModalStyles";
+import { useStyles } from "./shareModalStyles";
 
 export interface PosterCardProps {
   data: ShareSheetData;
@@ -19,6 +19,7 @@ export const SpotifyPosterCard = memo(function SpotifyPosterCard({
   cardColorOptions,
   onSelectColor,
 }: PosterCardProps) {
+  const styles = useStyles();
   const typeLabel =
     data.type === "playlist"
       ? "PLAYLIST"

@@ -17,7 +17,7 @@ withSpring,
 withTiming,
 } from "react-native-reanimated";
 
-import Colors from "@/constants/colors";
+import { useAppColors } from "@/contexts/AppearanceContext";
 import { triggerImpact } from "@/lib/haptics";
 
 export interface SpotifyMotionSaveButtonProps {
@@ -43,11 +43,14 @@ export const SpotifyMotionSaveButton = React.memo(
     onToggleLike,
     iconSize = 26,
     style,
-    activeColor = Colors.primary || "#1ED760",
-    inactiveColor = "#FFFFFF",
+    activeColor: activeColorProp,
+    inactiveColor: inactiveColorProp,
     accessibilityLabel,
     hitSlop,
   }: SpotifyMotionSaveButtonProps) {
+  const Colors = useAppColors();
+  const activeColor = activeColorProp ?? Colors.primary;
+  const inactiveColor = inactiveColorProp ?? Colors.text;
     const isFirstRender = useRef(true);
 
     // Shared values for physics-driven motion

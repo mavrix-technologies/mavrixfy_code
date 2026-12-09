@@ -60,6 +60,24 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+const SUSPEND_QUEUE_TIMEOUT_MS = 1500;
+
+async function suspendDownloadQueueBounded(): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      suspendDownloadQueue(),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, SUSPEND_QUEUE_TIMEOUT_MS);
+      }),
+    ]);
+  } catch {
+    // Never block auth state transitions on download queue teardown.
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 // react-doctor-disable-next-line react-doctor/no-giant-component -- acceptable component structure for this app
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AppUser | null>(null);
@@ -67,8 +85,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [isGuest, setIsGuest] = useState(false);
   const authGeneration = useRef(0);
+  const hasResolvedAuthRef = useRef(false);
 
   const applyAuthenticatedSnapshot = useCallback((fbUser: FirebaseUser) => {
+    hasResolvedAuthRef.current = true;
     // React automatically batches these updates
     // react-doctor-disable-next-line react-doctor/no-impure-state-updater -- intentional state update in callback
     setFirebaseUser(fbUser);
@@ -78,6 +98,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const applySignedOutSnapshot = useCallback(() => {
+    hasResolvedAuthRef.current = true;
     setFirebaseUser(null);
     setUser(null);
     setIsGuest(false);
@@ -115,8 +136,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const generation = ++authGeneration.current;
         const uid = fbUser?.uid ?? null;
         if (getAccountScope().accountId !== uid) {
-          setLoading(true);
-          await suspendDownloadQueue();
+          if (!hasResolvedAuthRef.current) {
+            setLoading(true);
+          }
+          await suspendDownloadQueueBounded();
           if (!isSubscribed || generation !== authGeneration.current) return;
           setAccountScope(uid);
           resumeDownloadQueue();

@@ -1,3 +1,4 @@
+const withAppearanceMocks = require("./appearance-test-mocks.cjs");
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -25,9 +26,9 @@ function fixture() {
   vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/features/home/components/HomeArtistsSection.tsx', 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
   }).outputText, {
-    module, exports: module.exports, require: name => {
+    module, exports: module.exports, require: withAppearanceMocks(name => {
       if (!(name in imports)) throw Error(name); return imports[name];
-    }
+    })
   });
   return { render: module.exports.HomeArtistsSection, routes };
 }

@@ -1,3 +1,4 @@
+const withAppearanceMocks = require("./appearance-test-mocks.cjs");
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
@@ -9,12 +10,14 @@ function load(file, dependencies = {}, globals = {}, extraSource = '') {
   const module = { exports: {} };
   vm.runInNewContext(ts.transpileModule(fs.readFileSync(file, 'utf8') + extraSource, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React },
-  }).outputText, { module, exports: module.exports, require: function resolveTestDependency(name) { if (name.startsWith("@expo/vector-icons/")) return { __esModule: true, default: resolveTestDependency("@expo/vector-icons")[name.split("/").pop()] };
+  }).outputText, { module, exports: module.exports, require: withAppearanceMocks(function resolveTestDependency(name) {
+    if (name === "@/constants/colors") return require("../src/constants/colors.ts");
+    if (name === "@/lib/colorMath") return require("../src/lib/colorMath.ts"); if (name.startsWith("@expo/vector-icons/")) return { __esModule: true, default: resolveTestDependency("@expo/vector-icons")[name.split("/").pop()] };
 
     if (!(name in dependencies)) throw Error(`Unmocked dependency ${name}`);
     return dependencies[name];
 
-}, ...globals });
+}), ...globals });
   return module.exports;
 }
 
@@ -160,7 +163,7 @@ test('shared player sheet closes once and retains its presentation through backg
   const sheet = find(first, 'BottomSheet');
   assert.equal(content(first).props.interactionReady, true, 'controls stay usable during opening');
   assert.equal(sheet.props.snapPoints[0], '100%');
-  assert.equal(sheet.props.backgroundStyle.backgroundColor, '#000000', 'translucent artwork colours must sit over an opaque sheet base');
+  assert.equal(sheet.props.backgroundStyle.backgroundColor, require('../src/constants/colors.ts').default.surface, 'translucent artwork colours must sit over an opaque sheet base');
   assert.equal(sheet.props.handleComponent, null, 'no grabber or separate safe-area handle height');
   assert.equal(sheet.props.animateOnMount, false, 'opening must not wait for an additional sheet spring');
   assert.equal(sheet.props.containerHeight, undefined, 'deprecated layout props must not reach the native runtime');

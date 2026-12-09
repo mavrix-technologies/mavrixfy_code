@@ -1,3 +1,4 @@
+import { createThemedStyles } from "@/contexts/AppearanceContext";
 import { type ShareSheetData } from "@/utils/shareSheet";
 import { Dimensions,Platform,StyleSheet } from "react-native";
 
@@ -32,26 +33,26 @@ export function buildShareMessage(data: ShareSheetData): string {
   return `🎵 "${data.title}"${artistText}\nListen on Mavrixfy:\n${url}`;
 }
 
-export const styles = StyleSheet.create({
+export const useStyles = createThemedStyles(Colors => StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: "rgba(0, 0, 0, 0.76)",
     justifyContent: "flex-end",
   },
   sheetContainer: {
-    backgroundColor: "#121316",
+    backgroundColor: Colors.darkMode ? "#121316" : Colors.surface,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     paddingTop: 12,
     paddingBottom: Platform.OS === "ios" ? 36 : 22,
     borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.08)",
+    borderColor: Colors.cardBorder,
   },
   dragHandle: {
     width: 36,
     height: 4,
     borderRadius: 2,
-    backgroundColor: "rgba(255, 255, 255, 0.22)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.22)" : Colors.cardBorderStrong,
     alignSelf: "center",
     marginBottom: 10,
   },
@@ -63,7 +64,7 @@ export const styles = StyleSheet.create({
     marginBottom: 16,
   },
   sheetHeaderTitle: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 18,
     fontFamily: "Inter_700Bold",
   },
@@ -71,7 +72,7 @@ export const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: "rgba(255, 255, 255, 0.08)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.08)" : Colors.surfaceLight,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -93,7 +94,7 @@ export const styles = StyleSheet.create({
     padding: 16,
     alignItems: "center",
     borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.14)",
+    borderColor: Colors.cardBorderStrong,
   },
 
   // Poster Top Header
@@ -114,7 +115,7 @@ export const styles = StyleSheet.create({
     height: 18,
   },
   posterHeaderBrandText: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 11,
     fontFamily: "Inter_700Bold",
     letterSpacing: 1.2,
@@ -123,10 +124,10 @@ export const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 6,
-    backgroundColor: "rgba(255, 255, 255, 0.14)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.14)" : Colors.surfaceLight,
   },
   categoryBadgeText: {
-    color: "rgba(255, 255, 255, 0.85)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.85)" : Colors.text,
     fontSize: 9,
     fontFamily: "Inter_700Bold",
     letterSpacing: 0.8,
@@ -137,7 +138,7 @@ export const styles = StyleSheet.create({
     height: ARTWORK_SIZE,
     borderRadius: 16,
     overflow: "hidden",
-    backgroundColor: "#16181D",
+    backgroundColor: Colors.darkMode ? "#16181D" : Colors.surface,
     marginBottom: 14,
   },
   cardFallbackImage: {
@@ -150,13 +151,13 @@ export const styles = StyleSheet.create({
     alignItems: "flex-start",
   },
   posterTitle: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 16,
     fontFamily: "Inter_700Bold",
     marginBottom: 2,
   },
   posterSubtitle: {
-    color: "rgba(255, 255, 255, 0.70)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.70)" : Colors.subtext,
     fontSize: 13,
     fontFamily: "Inter_500Medium",
     marginBottom: 14,
@@ -170,7 +171,7 @@ export const styles = StyleSheet.create({
     justifyContent: "space-between",
     paddingTop: 10,
     borderTopWidth: 1,
-    borderTopColor: "rgba(255, 255, 255, 0.10)",
+    borderTopColor: Colors.darkMode ? "rgba(255, 255, 255, 0.10)" : Colors.cardBorder,
   },
   soundwaves: {
     flexDirection: "row",
@@ -180,7 +181,7 @@ export const styles = StyleSheet.create({
   waveBar: {
     width: 3,
     borderRadius: 2,
-    backgroundColor: "rgba(255, 255, 255, 0.85)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.85)" : Colors.surface,
   },
   footerBrandRight: {
     flexDirection: "row",
@@ -192,7 +193,7 @@ export const styles = StyleSheet.create({
     height: 14,
   },
   footerBrandName: {
-    color: "rgba(255, 255, 255, 0.75)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.75)" : Colors.subtext,
     fontSize: 11,
     fontFamily: "Inter_600SemiBold",
   },
@@ -222,7 +223,7 @@ export const styles = StyleSheet.create({
     height: 22,
     borderRadius: 11,
     borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.25)",
+    borderColor: Colors.darkMode ? "rgba(255, 255, 255, 0.25)" : Colors.cardBorderStrong,
   },
 
   // Bottom Social Actions Row
@@ -256,7 +257,7 @@ export const styles = StyleSheet.create({
 
   // App Colors
   copyLinkBg: {
-    backgroundColor: "#2B2D33",
+    backgroundColor: Colors.darkMode ? "#2B2D33" : Colors.surfaceLight,
   },
   whatsappBg: {
     backgroundColor: "#25D366",
@@ -271,6 +272,6 @@ export const styles = StyleSheet.create({
     backgroundColor: "#34C759",
   },
   moreBg: {
-    backgroundColor: "#3A3D45",
+    backgroundColor: Colors.darkMode ? "#3A3D45" : Colors.surfaceLight,
   },
-});
+}));

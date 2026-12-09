@@ -1,233 +1,213 @@
+import { LiquidGlassView } from "@/components/LiquidGlassView";
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
+import { colorWithAlpha } from "@/lib/colorMath";
 import Ionicons from "@expo/vector-icons/Ionicons";
-import React,{ useCallback } from "react";
-import { Pressable,StyleSheet,Text,View } from "react-native";
-import Animated,{
-useAnimatedStyle,
-type SharedValue,
+import { LinearGradient } from "expo-linear-gradient";
+import React, { useCallback, useEffect } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withTiming,
 } from "react-native-reanimated";
-import { type MusicCategoryItem } from "../constants/homeNavConstants";
-
-import { UNIFIED_HEADER_TOP_BAR_HEIGHT, UNIFIED_HEADER_MENU_HEIGHT } from "../constants/homeNavConstants";
+import type { MusicCategoryItem } from "../constants/homeNavConstants";
+import { AI_FLOW_DARK_COLORS } from "../constants/aiFlowColors";
 
 export interface CategoryTabItemProps {
   item: MusicCategoryItem;
   active: boolean;
   index?: number;
-  categoryProgress?: number | SharedValue<number>;
-  isIOS: boolean;
-  isFestival: boolean;
-  scrollY?: number | SharedValue<number>;
-  festiveActiveTextColor: string;
-  festiveActiveIconColor: string;
-  festiveInactiveColor: string;
-  festiveIndicatorColor: string;
+  activeBackgroundColor?: string;
+  activeTextColor?: string;
+  inactiveBackgroundColor?: string;
+  inactiveTextColor?: string;
   onPress: (item: MusicCategoryItem) => void;
 }
+
+export const HomeAiMenuPill = React.memo(function HomeAiMenuPill({
+  onPress,
+}: {
+  onPress: () => void;
+}) {
+  const styles = useStyles();
+  const flowX = useSharedValue(0);
+
+  useEffect(() => {
+    flowX.value = withRepeat(
+      withTiming(-120, { duration: 3800, easing: Easing.inOut(Easing.ease) }),
+      -1,
+      true
+    );
+  }, [flowX]);
+
+  const flowAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: flowX.value }],
+  }));
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Ask Mavrixfy AI"
+      accessibilityHint="Opens the Mavrixfy AI music assistant"
+      hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
+      onPress={onPress}
+      style={({ pressed }) => [styles.pillOuterWrap, styles.aiPillContainer, pressed && styles.pillPressed]}
+    >
+      <Animated.View pointerEvents="none" style={[styles.aiFlowLayer, flowAnimatedStyle]}>
+        <LinearGradient
+          colors={AI_FLOW_DARK_COLORS}
+          start={{ x: 0, y: 0.2 }}
+          end={{ x: 1, y: 0.8 }}
+          style={styles.aiFlowGradient}
+        />
+      </Animated.View>
+      <View style={styles.aiContentRow}>
+        <Ionicons
+          name="sparkles"
+          size={14}
+          color="#FFFFFF"
+        />
+        <Text
+          allowFontScaling={false}
+          numberOfLines={1}
+          style={[
+            styles.pillText,
+            styles.pillTextActive,
+            { color: "#FFFFFF" },
+          ]}
+        >
+          Ask AI
+        </Text>
+      </View>
+    </Pressable>
+  );
+});
 
 export const CategoryTabItem = React.memo(function CategoryTabItem({
   item,
   active,
-  index = 0,
-  categoryProgress,
-  isIOS,
-  isFestival,
-  scrollY,
-  festiveActiveTextColor,
-  festiveActiveIconColor,
-  festiveInactiveColor,
-  festiveIndicatorColor,
+  activeBackgroundColor,
+  activeTextColor,
+  inactiveBackgroundColor,
+  inactiveTextColor,
   onPress,
 }: CategoryTabItemProps) {
+  const Colors = useAppColors();
+  const styles = useStyles();
+
   const handlePress = useCallback(() => {
     onPress(item);
   }, [item, onPress]);
 
-  const indicatorAnimatedStyle = useAnimatedStyle(() => {
-    "worklet";
-    if (categoryProgress === undefined) {
-      return { opacity: active ? 1 : 0 };
-    }
-    const progress = typeof categoryProgress === "number" ? categoryProgress : categoryProgress.value;
-    const distance = Math.abs(progress - index);
-    return {
-      opacity: Math.max(0, 1 - distance),
-    };
-  }, [active, categoryProgress, index]);
+  const pillFillColor = activeBackgroundColor || Colors.primaryFill;
+  const pillActiveTextColor = activeTextColor || Colors.onPrimaryFill;
+  const pillInactiveFill = inactiveBackgroundColor || (
+    Colors.darkMode ? "rgba(255, 255, 255, 0.12)" : colorWithAlpha(Colors.text, 0.08)
+  );
+  const pillInactiveTextColor = inactiveTextColor || Colors.text;
 
-  // UI-thread opacity for festive active colors: 1 at rest (scrollY = 0), fades to 0 when scrolled to sticky dock
-  const festiveAnimatedStyle = useAnimatedStyle(() => {
-    "worklet";
-    if (!isFestival) return { opacity: 0 };
-    const y = typeof scrollY === "number" ? scrollY : scrollY ? scrollY.value : 0;
-    const clampedY = Math.min(UNIFIED_HEADER_TOP_BAR_HEIGHT, Math.max(0, y));
-    const progress = Math.min(1, Math.max(0, clampedY / UNIFIED_HEADER_TOP_BAR_HEIGHT));
-    return {
-      opacity: Math.max(0, 1 - progress),
-    };
-  });
-
-  // UI-thread opacity for sticky docked white: 0 at rest, smoothly transitions to 1 when sticky header docks
-  const whiteAnimatedStyle = useAnimatedStyle(() => {
-    "worklet";
-    if (!isFestival) return { opacity: 1 };
-    const y = typeof scrollY === "number" ? scrollY : scrollY ? scrollY.value : 0;
-    const clampedY = Math.min(UNIFIED_HEADER_TOP_BAR_HEIGHT, Math.max(0, y));
-    const progress = Math.min(1, Math.max(0, clampedY / UNIFIED_HEADER_TOP_BAR_HEIGHT));
-    return {
-      opacity: progress,
-    };
-  });
+  const useLiquidGlass = !active && !inactiveBackgroundColor;
 
   return (
     <Pressable
       accessibilityRole="tab"
       accessibilityState={{ selected: active }}
       accessibilityLabel={`Category ${item.label}`}
-      accessibilityHint="Double tap or swipe feed horizontally to view this category"
-      hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+      accessibilityHint="View this category"
+      hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
       onPress={handlePress}
       style={({ pressed }) => [
-        styles.categoryItem,
-        isIOS && styles.categoryItemIOS,
-        pressed && styles.categoryItemPressed,
+        styles.pillOuterWrap,
+        styles.standardPill,
+        {
+          backgroundColor: active ? pillFillColor : useLiquidGlass ? "transparent" : pillInactiveFill,
+          borderColor: active || useLiquidGlass
+            ? "transparent"
+            : Colors.darkMode
+              ? "rgba(255, 255, 255, 0.08)"
+              : Colors.cardBorder,
+          borderWidth: active || useLiquidGlass ? 0 : StyleSheet.hairlineWidth,
+        },
+        pressed && styles.pillPressed,
       ]}
     >
-      {/* ── Festive Themed Layer (Active festival colors at rest, fades out on scroll) ── */}
-      {isFestival && (
-        <Animated.View style={[styles.categoryInner, festiveAnimatedStyle]} pointerEvents="none">
-          <View style={styles.iconWrap}>
-            <Ionicons
-              name={active ? item.focusedIcon : item.unfocusedIcon}
-              size={21}
-              color={active ? festiveActiveIconColor : festiveInactiveColor}
-            />
-          </View>
-          <Text
-            allowFontScaling={false}
-            numberOfLines={1}
-            style={[
-              styles.categoryText,
-              active && styles.categoryTextActive,
-              isIOS && styles.categoryTextIOS,
-              { color: active ? festiveActiveTextColor : festiveInactiveColor },
-            ]}
-          >
-            {item.label}
-          </Text>
-          {(active || categoryProgress !== undefined) && (
-            <View style={styles.activeIndicatorWrap} pointerEvents="none">
-              <Animated.View
-                style={[
-                  styles.activeIndicator,
-                  { backgroundColor: festiveIndicatorColor },
-                  indicatorAnimatedStyle,
-                ]}
-              />
-            </View>
-          )}
-        </Animated.View>
-      )}
-
-      {/* ── Docked Sticky White Layer (Smoothly fades in to 100% white when sticky header is visible) ── */}
-      <Animated.View
+      {useLiquidGlass ? (
+        <LiquidGlassView
+          pointerEvents="none"
+          borderRadius={17}
+          glassStyle="clear"
+          intensity={28}
+          style={StyleSheet.absoluteFill}
+        />
+      ) : null}
+      <Text
+        allowFontScaling={false}
+        numberOfLines={1}
         style={[
-          styles.categoryInner,
-          isFestival && StyleSheet.absoluteFillObject,
-          whiteAnimatedStyle,
+          styles.pillText,
+          active && styles.pillTextActive,
+          { color: active ? pillActiveTextColor : pillInactiveTextColor },
         ]}
-        pointerEvents="none"
       >
-        <View style={styles.iconWrap}>
-          <Ionicons
-            name={active ? item.focusedIcon : item.unfocusedIcon}
-            size={21}
-            color={active ? "#FFFFFF" : "rgba(255, 255, 255, 0.72)"}
-          />
-        </View>
-        <Text
-          allowFontScaling={false}
-          numberOfLines={1}
-          style={[
-            styles.categoryText,
-            active && styles.categoryTextActive,
-            isIOS && styles.categoryTextIOS,
-            { color: active ? "#FFFFFF" : "rgba(255, 255, 255, 0.72)" },
-          ]}
-        >
-          {item.label}
-        </Text>
-        {(active || categoryProgress !== undefined) && (
-          <View style={styles.activeIndicatorWrap} pointerEvents="none">
-            <Animated.View
-              style={[
-                styles.activeIndicator,
-                { backgroundColor: "#FFFFFF" },
-                indicatorAnimatedStyle,
-              ]}
-            />
-          </View>
-        )}
-      </Animated.View>
+        {item.label}
+      </Text>
     </Pressable>
   );
 });
 
-const styles = StyleSheet.create({
-  categoryItem: {
-    height: UNIFIED_HEADER_MENU_HEIGHT,
+const useStyles = createThemedStyles(() => StyleSheet.create({
+  pillOuterWrap: {
+    marginRight: 8,
+    borderRadius: 999,
+  },
+  standardPill: {
+    height: 34,
+    paddingHorizontal: 15,
+    borderRadius: 999,
+    overflow: "hidden",
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 12,
-    marginRight: 4,
-    position: "relative",
   },
-  categoryItemIOS: {
+  aiPillContainer: {
+    height: 34,
     paddingHorizontal: 14,
-  },
-  categoryItemPressed: {
-    opacity: 0.75,
-  },
-  categoryInner: {
-    height: UNIFIED_HEADER_MENU_HEIGHT,
-    alignItems: "center",
+    borderRadius: 999,
+    overflow: "hidden",
     justifyContent: "center",
-    paddingBottom: 5,
-  },
-  iconWrap: {
-    height: 22,
     alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 3,
+    backgroundColor: "#2B1B54",
   },
-  categoryText: {
-    color: "#FFFFFF",
-    fontSize: 11.5,
-    fontFamily: "Inter_500Medium",
-    fontWeight: "500",
-    letterSpacing: 0.15,
-  },
-  categoryTextActive: {
-    fontFamily: "Inter_700Bold",
-    fontWeight: "700",
-  },
-  categoryTextIOS: {
-    fontSize: 11.5,
-  },
-  activeIndicatorWrap: {
+  aiFlowLayer: {
     position: "absolute",
-    bottom: 2,
+    top: 0,
+    bottom: 0,
     left: 0,
-    right: 0,
+    width: 240,
+  },
+  aiFlowGradient: {
+    flex: 1,
+  },
+  aiContentRow: {
+    zIndex: 1,
+    flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    zIndex: 10,
+    gap: 5,
   },
-  activeIndicator: {
-    width: 32,
-    height: 3.2,
-    borderTopLeftRadius: 3,
-    borderTopRightRadius: 3,
-    borderRadius: 2,
-    backgroundColor: "#FFFFFF",
+  pillText: {
+    fontSize: 13.5,
+    lineHeight: 17,
+    fontFamily: "Inter_600SemiBold",
+    includeFontPadding: false,
+    letterSpacing: -0.1,
   },
-});
+  pillTextActive: {
+    fontFamily: "Inter_700Bold",
+  },
+  pillPressed: {
+    opacity: 0.82,
+    transform: [{ scale: 0.96 }],
+  },
+}));

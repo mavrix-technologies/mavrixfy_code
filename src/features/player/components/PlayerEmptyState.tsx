@@ -1,9 +1,9 @@
-import Colors from "@/constants/colors";
+import { useAppColors } from "@/contexts/AppearanceContext";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import React from "react";
 import { ActivityIndicator,Text,View } from "react-native";
 import { Pressable } from "react-native-gesture-handler";
-import { styles } from "../styles/playerScreenStyles";
+import { useStyles } from "../styles/playerScreenStyles";
 
 export interface PlayerEmptyStateProps {
   topInset: number;
@@ -18,6 +18,8 @@ export const PlayerEmptyState = React.memo(function PlayerEmptyState({
   onLoadDevTrack,
   onClose,
 }: PlayerEmptyStateProps) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   return (
     <View style={[styles.emptyContainer, { paddingTop: topInset }]}>
       <View style={styles.emptyState}>

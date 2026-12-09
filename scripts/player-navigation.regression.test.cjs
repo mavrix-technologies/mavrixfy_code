@@ -1,3 +1,4 @@
+const withAppearanceMocks = require("./appearance-test-mocks.cjs");
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -8,10 +9,12 @@ function load(file, dependencies) {
   const module = { exports: {} };
   vm.runInNewContext(ts.transpileModule(fs.readFileSync(file, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
-  }).outputText, { module, exports: module.exports, require: name => {
+  }).outputText, { module, exports: module.exports, require: withAppearanceMocks(name => {
+    if (name === "@/constants/colors") return require("../src/constants/colors.ts");
+    if (name === "@/lib/colorMath") return require("../src/lib/colorMath.ts");
     if (!(name in dependencies)) throw Error(name);
     return dependencies[name];
-  } });
+  }) });
   return module.exports;
 }
 

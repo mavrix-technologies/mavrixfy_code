@@ -2,7 +2,7 @@
  * Equalizer Bars — Spotify-style animated bars shown inline with the song title.
  * Runs 100% on the Reanimated UI thread (no JS frame budget used during animation).
  */
-import Colors from "@/constants/colors";
+import { useAppColors } from "@/contexts/AppearanceContext";
 import { useAppIsActive } from "@/lib/appActivity";
 import React,{ useEffect } from "react";
 import { StyleSheet,View } from "react-native";
@@ -99,6 +99,7 @@ const EqualizerBars = React.memo(function EqualizerBars({
   size = 3,
   gap = 2,
 }: Props) {
+  const Colors = useAppColors();
   const foreground = useAppIsActive();
   const isAnimating = foreground && (active ?? isPlaying ?? false);
   const barColor = color ?? Colors.primary;

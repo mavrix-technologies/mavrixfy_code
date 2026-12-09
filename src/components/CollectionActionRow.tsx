@@ -1,4 +1,4 @@
-import Colors from "@/constants/colors";
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { memo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
@@ -24,6 +24,8 @@ export const CollectionActionRow = memo(function CollectionActionRow({
   playLabel = "Play",
   likedLabel = "collection",
 }: CollectionActionRowProps) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   return (
     <View style={styles.row}>
       <Pressable
@@ -34,7 +36,7 @@ export const CollectionActionRow = memo(function CollectionActionRow({
         accessibilityRole="button"
         accessibilityLabel={`Shuffle ${likedLabel}`}
       >
-        <Ionicons name="shuffle" size={19} color="#FFFFFF" />
+        <Ionicons name="shuffle" size={19} color={Colors.text} />
       </Pressable>
       <Pressable
         style={({ pressed }) => [styles.play, pressed && styles.pressed, disabled && styles.disabled]}
@@ -44,7 +46,7 @@ export const CollectionActionRow = memo(function CollectionActionRow({
         accessibilityRole="button"
         accessibilityLabel={`${isPlaying ? "Pause" : "Play"} ${likedLabel}`}
       >
-        <Ionicons name={isPlaying ? "pause" : "play"} size={18} color="#090B0E" />
+        <Ionicons name={isPlaying ? "pause" : "play"} size={18} color={Colors.darkMode ? "#090B0E" : Colors.onPrimaryFill} />
         <Text style={styles.playText}>{isPlaying ? "Pause" : playLabel}</Text>
       </Pressable>
       <Pressable
@@ -55,13 +57,13 @@ export const CollectionActionRow = memo(function CollectionActionRow({
         accessibilityLabel={`${isLiked ? "Remove from" : "Add to"} library`}
         accessibilityState={{ selected: isLiked }}
       >
-        <Ionicons name={isLiked ? "heart" : "heart-outline"} size={19} color={isLiked ? Colors.primary : "#FFFFFF"} />
+        <Ionicons name={isLiked ? "heart" : "heart-outline"} size={19} color={isLiked ? Colors.primary : Colors.text} />
       </Pressable>
     </View>
   );
 });
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 16, marginTop: 4 },
   circle: {
     width: 40,
@@ -69,23 +71,23 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "rgba(255,255,255,0.16)",
+    backgroundColor: Colors.darkMode ? "rgba(255,255,255,0.16)" : Colors.surfaceLight,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "rgba(255,255,255,0.2)",
+    borderColor: Colors.darkMode ? "rgba(255,255,255,0.2)" : Colors.cardBorderStrong,
   },
-  liked: { backgroundColor: "rgba(255,255,255,0.22)" },
+  liked: { backgroundColor: Colors.darkMode ? "rgba(255,255,255,0.22)" : Colors.primarySoft },
   play: {
     minWidth: 92,
     height: 40,
     paddingHorizontal: 17,
     borderRadius: 20,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: Colors.darkMode ? "#FFFFFF" : Colors.primaryFill,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 7,
   },
-  playText: { color: "#090B0E", fontSize: 14, fontFamily: "Inter_700Bold" },
+  playText: { color: Colors.darkMode ? "#090B0E" : Colors.onPrimaryFill, fontSize: 14, fontFamily: "Inter_700Bold" },
   pressed: { opacity: 0.78, transform: [{ scale: 0.96 }] },
   disabled: { opacity: 0.45 },
-});
+}));

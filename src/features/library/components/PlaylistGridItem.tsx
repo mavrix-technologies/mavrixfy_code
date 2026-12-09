@@ -1,4 +1,4 @@
-import Colors from "@/constants/colors";
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Image } from "expo-image";
 import { memo } from "react";
@@ -16,12 +16,14 @@ export const PlaylistGridItem = memo(function PlaylistGridItem({
   onPress,
   onLongPress,
 }: PlaylistGridItemProps) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const trackCount = item.songs?.length || 0;
 
   return (
     <Pressable
       style={({ pressed }) => [styles.gridCard, pressed && styles.pressed]}
-      android_ripple={{ color: "rgba(255, 255, 255, 0.06)" }}
+      android_ripple={{ color: Colors.subtext }}
       onPress={() => onPress(item)}
       onLongPress={() => onLongPress(item)}
     >
@@ -58,7 +60,7 @@ export const PlaylistGridItem = memo(function PlaylistGridItem({
   );
 });
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   gridCard: {
     width: "48%",
     marginBottom: 16,
@@ -68,7 +70,7 @@ const styles = StyleSheet.create({
   },
   cardContainer: {
     borderRadius: 16,
-    backgroundColor: "rgba(255, 255, 255, 0.04)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.04)" : Colors.surfaceLight,
     padding: 12,
   },
   coverWrapper: {
@@ -87,7 +89,7 @@ const styles = StyleSheet.create({
   coverPlaceholder: {
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "rgba(255, 255, 255, 0.06)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.06)" : Colors.surfaceLight,
   },
   playIconCircle: {
     position: "absolute",
@@ -96,7 +98,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: Colors.primary,
+    backgroundColor: Colors.primaryFill,
     alignItems: "center",
     justifyContent: "center",
     boxShadow: "0px 2px 4px rgba(0, 0, 0, 0.3)",
@@ -117,4 +119,4 @@ const styles = StyleSheet.create({
     lineHeight: 15,
     fontFamily: "Inter_400Regular",
   },
-});
+}));

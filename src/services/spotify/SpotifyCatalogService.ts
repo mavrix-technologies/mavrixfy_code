@@ -649,6 +649,7 @@ export async function searchLiveITunesSongs(query: string, limit = 25, signal?: 
         audioUrl: "", // Never put preview in audioUrl so full-length 320kbps song is resolved
         previewUrl: t.previewUrl || "",
         duration: Math.round((t.trackTimeMillis || 215000) / 1000),
+        year: typeof t.releaseDate === "string" ? /^\d{4}(?=-)/.exec(t.releaseDate)?.[0] : undefined,
         genre: t.primaryGenreName || "Indian Music",
         source: "spotify" as const,
       }));
@@ -756,7 +757,7 @@ async function resolveFullSongAudioUncached(
 
   // 2. HIGHEST QUALITY PRIORITY: Verified 320kbps Master Stream from JioSaavn CDN
   const [
-    { matchesJioSaavnRecording },
+    saavnStreamMod,
     { resolveAudioStreamWithQuality },
     { toDurationSeconds },
   ] = await Promise.all([
@@ -764,6 +765,7 @@ async function resolveFullSongAudioUncached(
     import("@/lib/musicData"),
     import("@/utils/timeFormatters"),
   ]);
+  const { matchesJioSaavnRecording } = saavnStreamMod;
 
   const queries = [searchQ, ...(cleanTitle && cleanTitle !== searchQ ? [cleanTitle] : [])].filter(Boolean);
   for (let qIdx = 0; qIdx < queries.length; qIdx += 1) {
@@ -791,6 +793,8 @@ async function resolveFullSongAudioUncached(
             title: String(raw.name || raw.title || ""),
             artist: typeof raw.primaryArtists === "string"
               ? raw.primaryArtists
+              : Array.isArray(raw.artists)
+              ? raw.artists.map((artist: { name?: string }) => artist?.name || "").filter(Boolean).join(", ")
               : raw.artists?.primary?.map((artist: { name: string }) => artist.name).join(", ") || String(raw.artist || ""),
             duration: toDurationSeconds(raw.duration),
           } as Song;
@@ -803,6 +807,21 @@ async function resolveFullSongAudioUncached(
         }
         // Only try secondary fallback query when the first query returned zero rows
         if (qIdx === 0 && results.length > 0) break;
+      }
+    } catch { }
+  }
+
+  if (signal?.aborted) return null;
+
+  // Try resilient direct JioSaavn catalog fallback before heavier YouTube search/extraction.
+  if (typeof (saavnStreamMod as { fallbackToJioSaavnStream?: unknown }).fallbackToJioSaavnStream === "function") {
+    try {
+      const fallback = await (saavnStreamMod as {
+        fallbackToJioSaavnStream: (s: Song, v: string, q: string, sig?: AbortSignal) => Promise<{ url: string; bitrate: number } | null>;
+      }).fallbackToJioSaavnStream(song, song.id, "high", signal);
+      if (fallback?.url && !isAudioPreviewUrl(fallback.url)) {
+        const kbps = Number.isFinite(fallback.bitrate) ? Math.round(fallback.bitrate / 1000) : 0;
+        return { url: fallback.url, bitrate: Math.max(0, kbps) };
       }
     } catch { }
   }

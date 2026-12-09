@@ -1,3 +1,4 @@
+import { useAppColors } from "@/contexts/AppearanceContext";
 import { memo } from "react";
 import { Linking, Platform, Pressable, Text, View } from "react-native";
 import { isRunningInExpoGo } from "expo";
@@ -9,9 +10,11 @@ import { showGlobalToast } from "@/utils/globalToast";
 const native = Platform.OS === "android" && !isRunningInExpoGo()
   ? requireOptionalNativeModule<{ showAudioOutputPicker?: () => Promise<boolean> }>("MavrixfyPlayback") : null;
 
-export const AudioOutputPicker = memo(function AudioOutputPicker({ color = "#FFFFFF", label = false, compact = false, onTouchActivity }: {
+export const AudioOutputPicker = memo(function AudioOutputPicker({ color: colorProp, label = false, compact = false, onTouchActivity }: {
   color?: string; label?: boolean; compact?: boolean; onTouchActivity?: () => void;
 }) {
+  const Colors = useAppColors();
+  const color = colorProp ?? Colors.text;
   if (Platform.OS === "web") return null;
   const systemPicker = Platform.OS === "ios" || Number(Platform.Version) >= 34 && Boolean(native?.showAudioOutputPicker);
   const title = systemPicker ? "Output" : "Bluetooth";

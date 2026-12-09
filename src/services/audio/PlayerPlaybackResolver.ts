@@ -162,6 +162,16 @@ export function invalidateQualityPreferenceCache(): void {
   cachedQualityPreference = null;
 }
 
+/** Pre-warms quality settings and local download metadata into RAM so the first tap has zero storage wait. */
+export async function warmPlaybackResolver(): Promise<void> {
+  await Promise.all([
+    getRequestedQualityPreference().catch(() => undefined),
+    import("@/lib/downloads/downloadManager")
+      .then((mod) => (typeof mod.getAllDownloads === "function" ? mod.getAllDownloads() : undefined))
+      .catch(() => undefined),
+  ]);
+}
+
 export async function detectAutoStreamingQuality(unlocked: boolean): Promise<"low" | "medium" | "high"> {
   // Always output highest quality audio (320kbps) as requested by user
   return unlocked !== false ? "high" : "medium";
@@ -276,7 +286,7 @@ export async function resolvePlaybackUrlWithDetails(
     const bitrate = Number.isFinite(stream.bitrate) && stream.bitrate > 0 ? Math.round(stream.bitrate / 1000) : 0;
     return { url: playableUrl, qualityState: { requested: effectiveRequested,
       actualBitrate: bitrate, codec: stream.codec, qualityLabel: `${bitrate > 0 ? `${bitrate}kbps` : "Original audio"}${stream.codec ? ` · ${stream.codec}` : ""}`,
-      unlocked, isFallback: false } };
+      unlocked, isFallback: Boolean(stream.isFallback) } };
   }
 
   let attemptedFullSongResolve = false;

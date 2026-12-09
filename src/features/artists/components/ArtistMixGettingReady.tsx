@@ -1,4 +1,4 @@
-import Colors from "@/constants/colors";
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import { Image } from "expo-image";
 import { memo } from "react";
 import { ActivityIndicator,StyleSheet,Text,View } from "react-native";
@@ -16,6 +16,8 @@ export const ArtistMixGettingReady = memo(function ArtistMixGettingReady({
   totalCount,
   names,
 }: ArtistMixGettingReadyProps) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   return (
     <View style={styles.gettingReadyContainer}>
       <View style={styles.gettingReadyAvatars}>
@@ -52,7 +54,7 @@ export const ArtistMixGettingReady = memo(function ArtistMixGettingReady({
   );
 });
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   gettingReadyContainer: {
     flex: 1,
     alignItems: "center",
@@ -73,27 +75,27 @@ const styles = StyleSheet.create({
     borderWidth: 3,
     borderColor: Colors.background,
     overflow: "hidden",
-    backgroundColor: "#1C1E26",
+    backgroundColor: Colors.darkMode ? "#1C1E26" : Colors.surface,
   },
   gettingReadySpinnerWrap: {
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    backgroundColor: "rgba(255, 255, 255, 0.06)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.06)" : Colors.surfaceLight,
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderRadius: 999,
   },
   gettingReadyText: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 14,
     fontFamily: "Inter_600SemiBold",
   },
   gettingReadySubtext: {
-    color: "rgba(255, 255, 255, 0.45)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.45)" : Colors.subtext,
     fontSize: 13,
     fontFamily: "Inter_400Regular",
     textAlign: "center",
     maxWidth: 280,
   },
-});
+}));

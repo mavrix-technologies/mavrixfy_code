@@ -144,6 +144,7 @@ export const NativePlaybackPlayer = {
     const state = await snapshot();
     if (!Number.isInteger(index) || index < 0 || index >= state.queue.length || !Number.isFinite(initialPosition)) throw new Error("Invalid queue selection");
     selection++; await command("skip", { index, position: Math.max(0, initialPosition) });
+    void warmQueue().catch(() => {});
   },
   async skipToNext() { const state = await snapshot(); if (state.index + 1 < state.queue.length) await this.skip(state.index + 1); },
   async skipToPrevious() { const state = await snapshot(); await this.skip(state.position > 3 ? state.index : Math.max(0, state.index - 1)); },

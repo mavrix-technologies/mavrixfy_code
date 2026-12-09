@@ -31,7 +31,7 @@ MavrixfyCodeView,
 SheetWrap,
 SongCreditsView,
 } from "../components/SongOptionsSubViews";
-import { styles } from "../styles/songOptionsStyles";
+import { useStyles } from "../styles/songOptionsStyles";
 import { dismissOptions } from "../utils/songOptionsUtils";
 
 type SubView = "main" | "add-to-playlist" | "go-to-artists" | "song-credits" | "mavrixfy-code" | "song-matches";
@@ -68,6 +68,7 @@ function parseSongParam(value: string | string[] | undefined): Song | null {
 }
 
 export function SongOptionsScreen() {
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{
     song?: string;
@@ -262,7 +263,6 @@ export function SongOptionsScreen() {
       icon: "play-skip-forward-outline",
       onPress: () => closeThen(() => {
         playNext(song);
-        showGlobalToast("Will play next");
       }),
     },
     {

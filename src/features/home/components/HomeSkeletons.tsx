@@ -1,6 +1,8 @@
+import { createThemedStyles } from "@/contexts/AppearanceContext";
 import { StyleSheet,View } from "react-native";
 
 export function HomeQuickPicksSkeleton() {
+  const styles = useStyles();
   return (
     <View style={styles.skeletonContainer}>
       <View style={styles.skeletonTitle} />
@@ -24,6 +26,7 @@ export function HomeQuickPicksSkeleton() {
 }
 
 export function HomeSectionSkeleton() {
+  const styles = useStyles();
   return (
     <View style={styles.skeletonContainer}>
       {[0, 1, 2].map((section) => (
@@ -53,7 +56,7 @@ export function HomeLoadingSkeleton() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   skeletonContainer: {
     paddingBottom: 24,
   },
@@ -64,7 +67,7 @@ const styles = StyleSheet.create({
     width: 152,
     height: 22,
     borderRadius: 6,
-    backgroundColor: "#161B22",
+    backgroundColor: Colors.darkMode ? "#161B22" : Colors.surface,
     marginLeft: 16,
     marginBottom: 14,
   },
@@ -87,7 +90,7 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 6,
-    backgroundColor: "#161B22",
+    backgroundColor: Colors.darkMode ? "#161B22" : Colors.surface,
   },
   quickSkeletonTextBlock: {
     flex: 1,
@@ -97,13 +100,13 @@ const styles = StyleSheet.create({
     width: "82%",
     height: 12,
     borderRadius: 4,
-    backgroundColor: "#161B22",
+    backgroundColor: Colors.darkMode ? "#161B22" : Colors.surface,
   },
   quickSkeletonLineShort: {
     width: "48%",
     height: 10,
     borderRadius: 4,
-    backgroundColor: "#12171E",
+    backgroundColor: Colors.darkMode ? "#12171E" : Colors.surface,
   },
   cardSkeletonRow: {
     flexDirection: "row",
@@ -118,18 +121,18 @@ const styles = StyleSheet.create({
     width: 132,
     height: 132,
     borderRadius: 8,
-    backgroundColor: "#161B22",
+    backgroundColor: Colors.darkMode ? "#161B22" : Colors.surface,
   },
   cardSkeletonLineWide: {
     width: "88%",
     height: 12,
     borderRadius: 4,
-    backgroundColor: "#161B22",
+    backgroundColor: Colors.darkMode ? "#161B22" : Colors.surface,
   },
   cardSkeletonLineShort: {
     width: "56%",
     height: 10,
     borderRadius: 4,
-    backgroundColor: "#12171E",
+    backgroundColor: Colors.darkMode ? "#12171E" : Colors.surface,
   },
-});
+}));

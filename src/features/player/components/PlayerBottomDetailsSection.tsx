@@ -11,6 +11,7 @@ export interface PlayerBottomDetailsSectionProps {
   screenSong: Song;
   playbackActive: boolean;
   accentColor: string;
+  darkBackdrop?: boolean;
   onTogglePlay: () => void;
   onLyricSeek: (seconds: number) => void;
   onToggleFullScreenLyrics: () => void;
@@ -25,6 +26,7 @@ export const PlayerBottomDetailsSection = React.memo(function PlayerBottomDetail
   screenSong,
   playbackActive,
   accentColor,
+  darkBackdrop = false,
   onTogglePlay,
   onLyricSeek,
   onToggleFullScreenLyrics,
@@ -50,11 +52,13 @@ export const PlayerBottomDetailsSection = React.memo(function PlayerBottomDetail
       <AboutArtistCard
         artistDetails={artistDetails}
         loading={artistLoading}
+        darkBackdrop={darkBackdrop}
         onPress={onViewArtistProfile}
       />
 
       <RelatedSongsSection
         songs={relatedSongs}
+        darkBackdrop={darkBackdrop}
         onSongPress={onPlayRelatedSong}
       />
     </View>

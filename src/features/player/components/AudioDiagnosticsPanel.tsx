@@ -1,3 +1,4 @@
+import { createThemedStyles } from "@/contexts/AppearanceContext";
 import { useCallback, useEffect, useState } from "react";
 import { FlatList, type ListRenderItemInfo, Modal, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { getSettings, subscribeSettings, type AppSettings } from "@/lib/storage";
@@ -12,6 +13,7 @@ const diagnosticKeyExtractor = ([name]: DiagnosticRow) => name;
 export function AudioDiagnosticsPanel({ visible, onClose, song, quality }: {
   visible: boolean; onClose: () => void; song: Song | null; quality: PlaybackQualityState;
 }) {
+  const styles = useStyles();
   const [native, setNative] = useState<AudioDiagnostics | null>(null);
   const [settings, setSettings] = useState<AppSettings | null>(null);
   useEffect(() => {
@@ -58,7 +60,7 @@ export function AudioDiagnosticsPanel({ visible, onClose, song, quality }: {
         <Text style={styles.value}>{value}</Text>
       </View>
     ),
-    []
+    [styles]
   );
   return <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
     <View style={styles.backdrop}>
@@ -79,19 +81,20 @@ export function AudioDiagnosticsPanel({ visible, onClose, song, quality }: {
 }
 
 function DiagnosticsFooterNote() {
+  const styles = useStyles();
   return (
     <Text style={styles.note}>
       Unknown means this source or installed player does not report the value. Source bitrate and device output format are different measurements. Original sound bypasses Mavrixfy effects; it cannot restore missing source detail.
     </Text>
   );
 }
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   backdrop: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.6)" },
-  sheet: { backgroundColor: "#10151D", padding: 22, paddingBottom: 38, borderTopLeftRadius: 24, borderTopRightRadius: 24, maxHeight: "85%" },
-  heading: { color: "#FFF", fontSize: 21, fontWeight: "700", marginBottom: 8 },
-  note: { color: "#AAB4C2", fontSize: 13, lineHeight: 20, marginBottom: 15, marginTop: 6 },
+  sheet: { backgroundColor: Colors.darkMode ? "#10151D" : Colors.surface, padding: 22, paddingBottom: 38, borderTopLeftRadius: 24, borderTopRightRadius: 24, maxHeight: "85%" },
+  heading: { color: Colors.darkMode ? "#FFF" : Colors.text, fontSize: 21, fontWeight: "700", marginBottom: 8 },
+  note: { color: Colors.darkMode ? "#AAB4C2" : Colors.subtext, fontSize: 13, lineHeight: 20, marginBottom: 15, marginTop: 6 },
   row: { flexDirection: "row", justifyContent: "space-between", gap: 16, paddingVertical: 8 },
-  key: { color: "#AAB4C2", flex: 1, fontSize: 13 },
-  value: { color: "#FFF", fontSize: 13, flexShrink: 1 },
-  close: { alignItems: "center", padding: 14, marginTop: 12, backgroundColor: "#26323E", borderRadius: 12 },
-});
+  key: { color: Colors.darkMode ? "#AAB4C2" : Colors.subtext, flex: 1, fontSize: 13 },
+  value: { color: Colors.darkMode ? "#FFF" : Colors.text, fontSize: 13, flexShrink: 1 },
+  close: { alignItems: "center", padding: 14, marginTop: 12, backgroundColor: Colors.darkMode ? "#26323E" : Colors.surfaceLight, borderRadius: 12 },
+}));

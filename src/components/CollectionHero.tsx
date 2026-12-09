@@ -1,3 +1,4 @@
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { LinearGradient } from "expo-linear-gradient";
 import React,{ ReactNode } from "react";
@@ -29,7 +30,7 @@ export interface CollectionHeroProps {
 export const CollectionHero: React.FC<CollectionHeroProps> = ({
   iconName = "musical-notes",
   customIcon,
-  iconColor = "#26E19A",
+  iconColor: iconColorProp,
   iconCardBackground = "rgba(38, 225, 154, 0.12)",
   iconCardBorderColor = "rgba(38, 225, 154, 0.25)",
   iconGradientColors,
@@ -46,6 +47,9 @@ export const CollectionHero: React.FC<CollectionHeroProps> = ({
   rightExtraAction,
   playDisabled = false,
 }) => {
+  const Colors = useAppColors();
+  const styles = useStyles();
+  const iconColor = iconColorProp ?? Colors.primary;
   return (
     <View style={styles.container}>
       {/* Centered Hero Artwork / Icon */}
@@ -119,7 +123,7 @@ export const CollectionHero: React.FC<CollectionHeroProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   container: {
     width: "100%",
     paddingTop: 10,
@@ -144,7 +148,7 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   title: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 32,
     lineHeight: 38,
     letterSpacing: -0.5,
@@ -152,7 +156,7 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   meta: {
-    color: "#8E99A8",
+    color: Colors.darkMode ? "#8E99A8" : Colors.subtext,
     fontSize: 11.5,
     letterSpacing: 1.1,
     fontFamily: "Inter_600SemiBold",
@@ -179,6 +183,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 12,
   },
-});
+}));
 
 export default CollectionHero;

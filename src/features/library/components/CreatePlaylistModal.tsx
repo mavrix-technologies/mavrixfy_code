@@ -1,4 +1,4 @@
-import Colors from "@/constants/colors";
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Image } from "expo-image";
 import { memo } from "react";
@@ -40,6 +40,8 @@ export const CreatePlaylistModal = memo(function CreatePlaylistModal({
   onSubmit,
   onClose,
 }: CreatePlaylistModalProps) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const isSubmitDisabled = !name.trim() || isUploadingImage;
 
   return (
@@ -71,7 +73,7 @@ export const CreatePlaylistModal = memo(function CreatePlaylistModal({
 
             <Pressable
               style={styles.imageUploadContainer}
-              android_ripple={{ color: "rgba(255, 255, 255, 0.08)" }}
+              android_ripple={{ color: Colors.subtext }}
               onPress={onSelectImage}
               disabled={isUploadingImage}
             >
@@ -119,7 +121,7 @@ export const CreatePlaylistModal = memo(function CreatePlaylistModal({
             <View style={styles.modalButtons}>
               <Pressable
                 style={styles.modalCancel}
-                android_ripple={{ color: "rgba(255, 255, 255, 0.08)" }}
+                android_ripple={{ color: Colors.subtext }}
                 onPress={onClose}
               >
                 <Text style={styles.modalCancelText}>Cancel</Text>
@@ -141,7 +143,7 @@ export const CreatePlaylistModal = memo(function CreatePlaylistModal({
   );
 });
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   modalOverlay: {
     flex: 1,
     backgroundColor: "rgba(8, 10, 14, 0.78)",
@@ -245,14 +247,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingVertical: 10,
     borderRadius: 999,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: Colors.darkMode ? "#FFFFFF" : Colors.primaryFill,
   },
   modalCreateDisabled: {
     opacity: 0.4,
   },
   modalCreateText: {
-    color: "#000000",
+    color: Colors.darkMode ? "#000000" : Colors.onPrimaryFill,
     fontSize: 13,
     fontFamily: "Inter_700Bold",
   },
-});
+}));

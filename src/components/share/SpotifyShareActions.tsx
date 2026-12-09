@@ -1,10 +1,11 @@
+import { useAppColors } from "@/contexts/AppearanceContext";
 import FontAwesome from "@expo/vector-icons/FontAwesome";
 import FontAwesome5 from "@expo/vector-icons/FontAwesome5";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import { memo } from "react";
 import { Pressable,ScrollView,Text,View } from "react-native";
-import { styles } from "./shareModalStyles";
+import { useStyles } from "./shareModalStyles";
 
 export interface ActionRowProps {
   onCopyLink: () => void;
@@ -23,6 +24,8 @@ export const SpotifyShareActions = memo(function SpotifyShareActions({
   onMessages,
   onMore,
 }: ActionRowProps) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   return (
     <ScrollView
       horizontal
@@ -34,7 +37,7 @@ export const SpotifyShareActions = memo(function SpotifyShareActions({
         onPress={onCopyLink}
       >
         <View style={[styles.iconCircle, styles.copyLinkBg]}>
-          <Ionicons name="link" size={22} color="#FFFFFF" />
+          <Ionicons name="link" size={22} color={Colors.text} />
         </View>
         <Text style={styles.socialLabel} numberOfLines={1}>
           Copy link
@@ -94,7 +97,7 @@ export const SpotifyShareActions = memo(function SpotifyShareActions({
         onPress={onMore}
       >
         <View style={[styles.iconCircle, styles.moreBg]}>
-          <Ionicons name="ellipsis-horizontal" size={22} color="#FFFFFF" />
+          <Ionicons name="ellipsis-horizontal" size={22} color={Colors.text} />
         </View>
         <Text style={styles.socialLabel} numberOfLines={1}>
           More

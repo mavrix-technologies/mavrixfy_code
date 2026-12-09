@@ -1,4 +1,5 @@
 import DownloadButton from "@/components/DownloadButton";
+import { useAppColors } from "@/contexts/AppearanceContext";
 import type { Song } from "@/lib/musicData";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { MusicArtwork } from "@/components/MusicArtwork";
@@ -11,7 +12,7 @@ Text,
 View,
 } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
-import { styles } from "../styles/songOptionsStyles";
+import { useStyles } from "../styles/songOptionsStyles";
 import {
 type SongOptionMenuItem,
 MainMenuOptionRow,
@@ -34,6 +35,8 @@ export function SongOptionsMainSheet({
   androidSheetSwipeGesture,
   onDismiss,
 }: SongOptionsMainSheetProps) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const renderItem = useCallback(
     ({ item }: { item: SongOptionMenuItem }) => <MainMenuOptionRow item={item} />,
     []
@@ -66,7 +69,7 @@ export function SongOptionsMainSheet({
                 />
               ) : (
                 <View style={[styles.artwork, styles.artworkFallback]}>
-                  <Ionicons name="musical-note" size={22} color="#AFAFAF" />
+                  <Ionicons name="musical-note" size={22} color={Colors.darkMode ? "#AFAFAF" : Colors.subtext} />
                 </View>
               )}
               <View style={styles.songText}>

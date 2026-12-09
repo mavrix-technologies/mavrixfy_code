@@ -3,9 +3,10 @@ APP_TOP_HEADER_HEIGHT,
 AppTopHeaderProfileButton,
 useAppTopHeaderScrollElevation,
 } from "@/components/AppTopHeader";
+import { LiquidGlassView } from "@/components/LiquidGlassView";
 import { NavImportIcon } from "@/components/OfficialNavIcons";
 import { MainTabSwipeSurface } from "@/features/navigation/MainTabSwipeSurface";
-import Colors from "@/constants/colors";
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import { IS_IOS,IS_WEB } from "@/constants/platform";
 import { triggerImpact } from "@/lib/haptics";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -84,6 +85,8 @@ async function handleFileImport() {
 }
 
 export function ImportSongsScreen() {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const topInset = IS_WEB ? 67 : insets.top;
   const bottomInset = IS_WEB ? 24 : insets.bottom;
@@ -142,9 +145,9 @@ export function ImportSongsScreen() {
       >
         <View style={styles.content}>
           {/* Minimal Icon Card */}
-          <View style={styles.heroCard}>
+          <LiquidGlassView borderRadius={22} glassStyle="regular" intensity={45} style={styles.heroCard}>
             <NavImportIcon size={46} color={Colors.primary} isFocused />
-          </View>
+          </LiquidGlassView>
 
           {/* Clean Title & Subtitle */}
           <Text style={styles.title}>Import Songs</Text>
@@ -163,12 +166,12 @@ export function ImportSongsScreen() {
             onPress={handleFileImport}
           >
             <LinearGradient
-              colors={[Colors.primary, "#18B983"]}
+              colors={[Colors.primaryFill, "#18B983"]}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 0 }}
               style={styles.chooseButtonGradient}
             >
-              <Ionicons name="document-text-outline" size={20} color="#06241A" />
+              <Ionicons name="document-text-outline" size={20} color={Colors.onPrimaryFill} />
               <Text style={styles.chooseButtonText}>Choose File</Text>
             </LinearGradient>
           </Pressable>
@@ -180,21 +183,23 @@ export function ImportSongsScreen() {
             accessibilityRole="link"
             accessibilityLabel="Open Exportify to export Spotify playlists"
             style={({ pressed }) => [
-              styles.exportifyCard,
+              styles.exportifyPressable,
               pressed && styles.buttonPressed,
             ]}
             onPress={handleOpenExportify}
           >
-            <View style={styles.exportifyIcon}>
-              <Ionicons name="open-outline" size={18} color={Colors.primary} />
-            </View>
-            <View style={styles.exportifyContent}>
-              <Text style={styles.exportifyTitle}>Need to export from Spotify?</Text>
-              <Text style={styles.exportifySubtext}>
-                Download your playlist CSV at exportify.net
-              </Text>
-            </View>
-            <Ionicons name="chevron-forward" size={16} color={Colors.inactive} />
+            <LiquidGlassView borderRadius={14} glassStyle="clear" intensity={35} style={styles.exportifyCard}>
+              <View style={styles.exportifyIcon}>
+                <Ionicons name="open-outline" size={18} color={Colors.primary} />
+              </View>
+              <View style={styles.exportifyContent}>
+                <Text style={styles.exportifyTitle}>Need to export from Spotify?</Text>
+                <Text style={styles.exportifySubtext}>
+                  Download your playlist CSV at exportify.net
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color={Colors.inactive} />
+            </LiquidGlassView>
           </Pressable>
         </View>
       </ScrollView>
@@ -203,7 +208,7 @@ export function ImportSongsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(Colors => StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.background,
@@ -231,9 +236,6 @@ const styles = StyleSheet.create({
     width: 88,
     height: 88,
     borderRadius: 22,
-    backgroundColor: "#181C22",
-    borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.08)",
     alignItems: "center",
     justifyContent: "center",
     marginBottom: 20,
@@ -248,7 +250,7 @@ const styles = StyleSheet.create({
   },
   subtitle: {
     maxWidth: 310,
-    color: "rgba(223, 226, 235, 0.65)",
+    color: Colors.darkMode ? "rgba(223, 226, 235, 0.65)" : Colors.subtext,
     fontSize: 14,
     lineHeight: 20,
     fontFamily: "Inter_400Regular",
@@ -269,7 +271,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   chooseButtonText: {
-    color: "#06241A",
+    color: Colors.onPrimaryFill,
     fontSize: 16,
     fontFamily: "Inter_700Bold",
   },
@@ -284,22 +286,23 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontFamily: "Inter_500Medium",
   },
+  exportifyPressable: {
+    width: "100%",
+    borderRadius: 14,
+  },
   exportifyCard: {
     width: "100%",
     flexDirection: "row",
     alignItems: "center",
     padding: 14,
     borderRadius: 14,
-    backgroundColor: "rgba(255, 255, 255, 0.04)",
-    borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.07)",
     gap: 12,
   },
   exportifyIcon: {
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: "rgba(38, 225, 154, 0.1)",
+    backgroundColor: Colors.darkMode ? "rgba(38, 225, 154, 0.1)" : Colors.primarySoft,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -318,6 +321,6 @@ const styles = StyleSheet.create({
     fontFamily: "Inter_400Regular",
     marginTop: 2,
   },
-});
+}));
 
 export default ImportSongsScreen;

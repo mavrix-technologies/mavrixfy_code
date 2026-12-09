@@ -1,3 +1,4 @@
+import { useAppColors } from "@/contexts/AppearanceContext";
 import { useOptionalPlayerProgress } from "@/contexts/PlayerContext";
 import { compactMap } from "@/lib/arrayUtils";
 import { useLastMix } from "@/lib/lastMix";
@@ -14,7 +15,7 @@ Text,
 View,
 type ViewInstance,
 } from "react-native";
-import { styles } from "./layoutStyles";
+import { useStyles } from "./layoutStyles";
 
 export type MiniPlayerSecondaryControlButtonProps = {
   control: MiniPlayerSecondaryControl;
@@ -43,6 +44,7 @@ export function MiniPlayerSecondaryControlButton({
   onPrev,
   onMore,
 }: MiniPlayerSecondaryControlButtonProps) {
+  const styles = useStyles();
   const buttonRef = useRef<ViewInstance>(null);
   const action = (() => {
     switch (control) {
@@ -94,6 +96,7 @@ export const MiniPlayerProgressBar = React.memo(function MiniPlayerProgressBar({
   fillColor: string;
   ios?: boolean;
 }) {
+  const styles = useStyles();
   const playerProgress = useOptionalPlayerProgress();
   const progress = playerProgress?.progress ?? 0;
   const scaleX = Number.isFinite(progress) ? Math.max(0, Math.min(1, progress)) : 0;
@@ -138,6 +141,8 @@ export const IOSMiniPlayerMixBadge = React.memo(function IOSMiniPlayerMixBadge({
   isPlaying,
   onPress,
 }: IOSMiniPlayerMixBadgeProps) {
+  const Colors = useAppColors();
+  const styles = useStyles();
   const { push: overlayRouterPush } = useRouter();
   const lastMix = useLastMix();
   const [mixBarOne] = useState(() => new Animated.Value(0.32));
@@ -242,7 +247,7 @@ export const IOSMiniPlayerMixBadge = React.memo(function IOSMiniPlayerMixBadge({
                   />
                 ) : (
                   <View style={[styles.iosMiniPlayerMixGridImage, styles.iosMiniPlayerMixGridFallback]}>
-                    <Ionicons name="person" size={8} color="rgba(255,255,255,0.88)" />
+                    <Ionicons name="person" size={8} color={Colors.darkMode ? "rgba(255,255,255,0.88)" : Colors.text} />
                   </View>
                 )}
               </View>
@@ -268,7 +273,7 @@ export const IOSMiniPlayerMixBadge = React.memo(function IOSMiniPlayerMixBadge({
               styles.iosMiniPlayerMixFullImageMuted,
             ]}
           >
-            <Ionicons name="person" size={14} color="rgba(255,255,255,0.88)" />
+            <Ionicons name="person" size={14} color={Colors.darkMode ? "rgba(255,255,255,0.88)" : Colors.text} />
           </View>
         )}
         <View style={styles.iosMiniPlayerMixEqOverlay}>

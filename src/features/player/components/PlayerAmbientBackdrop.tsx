@@ -1,9 +1,13 @@
+import { useAppColors } from "@/contexts/AppearanceContext";
+import {
+  blendHexColors,
+  colorWithAlpha,
+  createChillLightAmbientColor,
+  resolveLightAmbientPalette,
+} from "@/lib/colorMath";
 import type { YouTubeVideoQualityPreference } from "@/lib/storage";
 import {
-  ARTWORK_AMBIENT_GRADIENT_LOCATIONS,
   ARTWORK_AMBIENT_TRANSITION_DURATION_MS,
-  getArtworkAmbientGradientStops,
-  type ArtworkAmbientGradientStops,
   type ArtworkPalette,
 } from "@/lib/colorExtractor";
 import * as Animated from "@/lib/nativeAnimated";
@@ -11,8 +15,96 @@ import type { Song } from "@/lib/musicData";
 import { LinearGradient } from "expo-linear-gradient";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet } from "react-native";
-import { styles } from "../styles/playerScreenStyles";
+import { useStyles } from "../styles/playerScreenStyles";
 import { BackgroundYoutubeVideo } from "./BackgroundYoutubeVideo";
+
+type PlayerAmbientGradientStops = readonly [
+  string,
+  string,
+  string,
+  string,
+  string,
+  string,
+  string,
+];
+
+const PLAYER_AMBIENT_GRADIENT_LOCATIONS = [
+  0, 0.12, 0.26, 0.42, 0.58, 0.74, 1,
+] as const;
+
+const TOP_VIDEO_SCRIM_LOCATIONS = [0, 0.18, 0.36, 0.56, 0.78, 1] as const;
+const TOP_VIDEO_SCRIM_COLORS = [
+  "rgba(0,0,0,0.30)",
+  "rgba(0,0,0,0.18)",
+  "rgba(0,0,0,0.09)",
+  "rgba(0,0,0,0.03)",
+  "rgba(0,0,0,0.008)",
+  "rgba(0,0,0,0)",
+] as const;
+
+const BOTTOM_VIDEO_SCRIM_LOCATIONS = [0, 0.14, 0.28, 0.44, 0.60, 0.75, 0.88, 1] as const;
+const BOTTOM_TAIL_GRADIENT_LOCATIONS = [0, 0.16, 0.34, 0.54, 0.72, 0.88, 1] as const;
+
+const AMBIENT_OVERFLOW_TAIL_PX = 48;
+const VIDEO_FRAME_HEIGHT_RATIO = 0.755;
+const VIDEO_LETTERBOX_CROP_RATIO = 0.175;
+const VIDEO_BOTTOM_SCRIM_HEIGHT_RATIO = 0.45;
+
+function buildBottomVideoScrimColors(endColor: string) {
+  return [
+    colorWithAlpha(endColor, 0),
+    colorWithAlpha(endColor, 0.02),
+    colorWithAlpha(endColor, 0.07),
+    colorWithAlpha(endColor, 0.16),
+    colorWithAlpha(endColor, 0.32),
+    colorWithAlpha(endColor, 0.54),
+    colorWithAlpha(endColor, 0.80),
+    endColor,
+  ] as const;
+}
+
+function getPlayerGradient(
+  background: string,
+  palette: ArtworkPalette,
+  darkMode: boolean
+): PlayerAmbientGradientStops {
+  if (darkMode) {
+    return [
+      colorWithAlpha(palette.accent, 0.32, "rgba(20, 24, 32, 0.42)"),
+      colorWithAlpha(palette.accent, 0.20, "rgba(18, 22, 28, 0.32)"),
+      colorWithAlpha(palette.background, 0.44, "rgba(16, 20, 26, 0.40)"),
+      colorWithAlpha(palette.background, 0.24, "rgba(12, 14, 18, 0.28)"),
+      colorWithAlpha(palette.background, 0.10, "rgba(8, 10, 14, 0.14)"),
+      colorWithAlpha(palette.background, 0.025, "rgba(0, 0, 0, 0.05)"),
+      "#000000",
+    ];
+  }
+  const lightAmbient = resolveLightAmbientPalette(palette, background);
+  return [
+    blendHexColors(background, lightAmbient.primaryTint, 0.16),
+    createChillLightAmbientColor(lightAmbient.primaryTint, background, {
+      chromaMix: 0.27,
+      tintLightness: 0.55,
+    }),
+    createChillLightAmbientColor(lightAmbient.primaryTint, background, {
+      chromaMix: 0.30,
+      tintLightness: 0.54,
+    }),
+    createChillLightAmbientColor(lightAmbient.secondaryTint, background, {
+      chromaMix: 0.23,
+      tintLightness: 0.56,
+    }),
+    createChillLightAmbientColor(lightAmbient.primaryTint, background, {
+      chromaMix: 0.16,
+      tintLightness: 0.58,
+    }),
+    createChillLightAmbientColor(lightAmbient.secondaryTint, background, {
+      chromaMix: 0.08,
+      tintLightness: 0.60,
+    }),
+    background,
+  ];
+}
 
 export interface PlayerAmbientBackdropProps {
   shouldRender: boolean;
@@ -29,8 +121,11 @@ export interface PlayerAmbientBackdropProps {
   trackPageWidth: number;
   artworkPalette: ArtworkPalette;
   screenSong: Song;
+  videoVisible?: boolean;
+  progressLineY?: number;
   onVideoFirstFrame: () => void;
-}
+  onVideoUnavailable?: () => void;
+};
 
 export const PlayerAmbientBackdrop = React.memo(function PlayerAmbientBackdrop({
   shouldRender,
@@ -47,31 +142,78 @@ export const PlayerAmbientBackdrop = React.memo(function PlayerAmbientBackdrop({
   trackPageWidth,
   artworkPalette,
   screenSong,
+  videoVisible = false,
+  progressLineY,
   onVideoFirstFrame,
+  onVideoUnavailable,
 }: PlayerAmbientBackdropProps) {
-  const containerH = Math.max(
-    Math.round(screenHeight * 0.90),
-    Math.round(screenWidth * (16 / 9))
-  ) * (isLowEnd ? 0.6 : 1);
-  const hasBackground = shouldRender && Boolean(backgroundVideoId);
-  const initialStops = getArtworkAmbientGradientStops(
-    artworkPalette.accent,
-    artworkPalette.background,
-    "#000000"
+  const { background, darkMode } = useAppColors();
+  const styles = useStyles();
+  const videoBoxH = Math.max(
+    320,
+    Math.round(progressLineY ?? screenHeight * VIDEO_FRAME_HEIGHT_RATIO)
   );
-  const [stopsA, setStopsA] = useState<ArtworkAmbientGradientStops>(initialStops);
-  const [stopsB, setStopsB] = useState<ArtworkAmbientGradientStops>(initialStops);
-  const activeStopsRef = useRef<ArtworkAmbientGradientStops>(initialStops);
+  const videoCropVertical = Math.round(videoBoxH * VIDEO_LETTERBOX_CROP_RATIO);
+  const ambientH = screenHeight + AMBIENT_OVERFLOW_TAIL_PX;
+  const bottomTailH = Math.max(200, ambientH - videoBoxH + 2);
+  const bottomScrimH = Math.round(videoBoxH * VIDEO_BOTTOM_SCRIM_HEIGHT_RATIO);
+  const videoEndColor = useMemo(
+    () => blendHexColors("#000000", artworkPalette.background, 0.22),
+    [artworkPalette.background]
+  );
+  const swipeBackingColor = useMemo(
+    () => blendHexColors("#000000", artworkPalette.background, 0.30),
+    [artworkPalette.background]
+  );
+  const videoBottomScrimColors = useMemo(
+    () => buildBottomVideoScrimColors(videoEndColor),
+    [videoEndColor]
+  );
+  const bottomTailColors = useMemo(
+    () =>
+      [
+        videoEndColor,
+        blendHexColors("#000000", artworkPalette.background, 0.15),
+        blendHexColors("#000000", artworkPalette.background, 0.08),
+        blendHexColors("#000000", artworkPalette.background, 0.03),
+        blendHexColors("#000000", artworkPalette.background, 0.01),
+        "#000000",
+        "#000000",
+      ] as const,
+    [artworkPalette.background, videoEndColor]
+  );
+  const hasBackground = shouldRender && Boolean(backgroundVideoId || screenSong?.id);
+  const initialStops = getPlayerGradient(background, artworkPalette, darkMode);
+  const [stopsA, setStopsA] = useState<PlayerAmbientGradientStops>(initialStops);
+  const [stopsB, setStopsB] = useState<PlayerAmbientGradientStops>(initialStops);
+  const activeStopsRef = useRef<PlayerAmbientGradientStops>(initialStops);
   const [opacityA] = useState(() => new Animated.Value(1));
   const [opacityB] = useState(() => new Animated.Value(0));
+  const scrimOpacity = useMemo(() => new Animated.Value(0), []);
+  const didInitScrimRef = useRef(false);
   const activeLayerRef = useRef<0 | 1>(0);
 
   useEffect(() => {
-    const nextStops = getArtworkAmbientGradientStops(
-      artworkPalette.accent,
-      artworkPalette.background,
-      "#000000"
-    );
+    if (!didInitScrimRef.current) {
+      didInitScrimRef.current = true;
+      scrimOpacity.setValue(videoVisible ? 1 : 0);
+      return;
+    }
+    scrimOpacity.stopAnimation();
+    const scrimTransition = Animated.parallel([
+      Animated.timing(scrimOpacity, {
+        toValue: videoVisible ? 1 : 0,
+        duration: videoVisible ? 420 : 240,
+        useNativeDriver: true,
+        isInteraction: false,
+      }),
+    ]);
+    scrimTransition.start();
+    return () => scrimTransition.stop();
+  }, [scrimOpacity, videoVisible]);
+
+  useEffect(() => {
+    const nextStops = getPlayerGradient(background, artworkPalette, darkMode);
     if (nextStops.join("|") === activeStopsRef.current.join("|")) return;
 
     const nextLayer = activeLayerRef.current === 0 ? 1 : 0;
@@ -101,26 +243,35 @@ export const PlayerAmbientBackdrop = React.memo(function PlayerAmbientBackdrop({
     ]);
     transition.start();
     return () => transition.stop();
-  }, [artworkPalette.accent, artworkPalette.background, opacityA, opacityB]);
+  }, [background, artworkPalette, darkMode, opacityA, opacityB]);
 
-  const containerStyle = useMemo(() => hasBackground ? [styles.backgroundYoutubeContainer, {
-    height: containerH,
-    opacity: trackScrollX.interpolate({
-      inputRange: [(activeQueueIndex - 1) * trackPageWidth, activeQueueIndex * trackPageWidth,
-        (activeQueueIndex + 1) * trackPageWidth],
-      outputRange: [0, 1, 0], extrapolate: "clamp",
-    }),
-  }] : undefined, [hasBackground, containerH, trackScrollX, activeQueueIndex, trackPageWidth]);
+  const containerStyle = useMemo(
+    () => (hasBackground ? [styles.backgroundYoutubeContainer, { height: ambientH }] : undefined),
+    [hasBackground, ambientH, styles.backgroundYoutubeContainer]
+  );
+  const swipeVideoOpacity = useMemo(
+    () =>
+      trackScrollX.interpolate({
+        inputRange: [
+          (activeQueueIndex - 1) * trackPageWidth,
+          activeQueueIndex * trackPageWidth,
+          (activeQueueIndex + 1) * trackPageWidth,
+        ],
+        outputRange: [0, 1, 0],
+        extrapolate: "clamp",
+      }),
+    [activeQueueIndex, trackPageWidth, trackScrollX]
+  );
   return (
     <>
       <Animated.View
         pointerEvents="none"
-        style={[styles.ambientColorContainer, { height: screenHeight }]}
+        style={[styles.ambientColorContainer, { height: ambientH }]}
       >
         <Animated.View style={[StyleSheet.absoluteFillObject, { opacity: opacityA }]}>
           <LinearGradient
             colors={stopsA}
-            locations={ARTWORK_AMBIENT_GRADIENT_LOCATIONS}
+            locations={PLAYER_AMBIENT_GRADIENT_LOCATIONS}
             start={{ x: 0.5, y: 0 }}
             end={{ x: 0.5, y: 1 }}
             style={StyleSheet.absoluteFillObject}
@@ -129,7 +280,7 @@ export const PlayerAmbientBackdrop = React.memo(function PlayerAmbientBackdrop({
         <Animated.View style={[StyleSheet.absoluteFillObject, { opacity: opacityB }]}>
           <LinearGradient
             colors={stopsB}
-            locations={ARTWORK_AMBIENT_GRADIENT_LOCATIONS}
+            locations={PLAYER_AMBIENT_GRADIENT_LOCATIONS}
             start={{ x: 0.5, y: 0 }}
             end={{ x: 0.5, y: 1 }}
             style={StyleSheet.absoluteFillObject}
@@ -138,23 +289,73 @@ export const PlayerAmbientBackdrop = React.memo(function PlayerAmbientBackdrop({
       </Animated.View>
       {hasBackground ? (
         <Animated.View pointerEvents="none" style={containerStyle}>
-          <BackgroundYoutubeVideo
-            key={`bg-video-${backgroundVideoId}`}
-            videoId={backgroundVideoId!}
-            active={isScreenFocused && !fullscreenLyricsVisible}
-            initialOffsetMs={initialOffsetMs}
-            isLowEnd={isLowEnd}
-            quality={quality}
-            song={screenSong}
-            onFirstFrame={onVideoFirstFrame}
-          />
-          <LinearGradient
-            colors={["rgba(0,0,0,0)", "rgba(0,0,0,0.40)", "rgba(0,0,0,0.75)", "#000000"]}
-            locations={[0, 0.40, 0.75, 1]}
-            start={{ x: 0.5, y: 0 }}
-            end={{ x: 0.5, y: 1 }}
-            style={{ position: "absolute", left: 0, right: 0, bottom: -1, height: 320 }}
-          />
+          <Animated.View
+            pointerEvents="none"
+            style={{ position: "absolute", left: 0, right: 0, top: 0, height: videoBoxH, overflow: "hidden" }}
+          >
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                StyleSheet.absoluteFillObject,
+                {
+                  backgroundColor: swipeBackingColor,
+                  opacity: scrimOpacity,
+                },
+              ]}
+            />
+            <Animated.View
+              pointerEvents="none"
+              style={[StyleSheet.absoluteFillObject, { opacity: swipeVideoOpacity }]}
+            >
+              <BackgroundYoutubeVideo
+                key={`bg-video-${backgroundVideoId || screenSong.id}`}
+                videoId={backgroundVideoId || ""}
+                active={isScreenFocused && !fullscreenLyricsVisible}
+                initialOffsetMs={initialOffsetMs}
+                isLowEnd={isLowEnd}
+                quality={quality}
+                song={screenSong}
+                cropVertical={videoCropVertical}
+                onFirstFrame={onVideoFirstFrame}
+                onVideoUnavailable={onVideoUnavailable}
+              />
+            </Animated.View>
+            <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFillObject, { opacity: scrimOpacity }]}>
+              <LinearGradient
+                colors={TOP_VIDEO_SCRIM_COLORS}
+                locations={TOP_VIDEO_SCRIM_LOCATIONS}
+                start={{ x: 0.5, y: 0 }}
+                end={{ x: 0.5, y: 1 }}
+                style={{ position: "absolute", left: 0, right: 0, top: 0, height: 145 }}
+              />
+              <LinearGradient
+                colors={videoBottomScrimColors}
+                locations={BOTTOM_VIDEO_SCRIM_LOCATIONS}
+                start={{ x: 0.5, y: 0 }}
+                end={{ x: 0.5, y: 1 }}
+                style={{ position: "absolute", left: 0, right: 0, bottom: -1, height: bottomScrimH }}
+              />
+            </Animated.View>
+          </Animated.View>
+          <Animated.View
+            pointerEvents="none"
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              top: videoBoxH - 2,
+              height: bottomTailH,
+              opacity: scrimOpacity,
+            }}
+          >
+            <LinearGradient
+              colors={bottomTailColors}
+              locations={BOTTOM_TAIL_GRADIENT_LOCATIONS}
+              start={{ x: 0.5, y: 0 }}
+              end={{ x: 0.5, y: 1 }}
+              style={StyleSheet.absoluteFillObject}
+            />
+          </Animated.View>
         </Animated.View>
       ) : null}
     </>

@@ -1,7 +1,7 @@
 import { StyleSheet } from "react-native";
-import Colors from "@/constants/colors";
+import { createThemedStyles } from "@/contexts/AppearanceContext";
 
-export const styles = StyleSheet.create({
+export const useStyles = createThemedStyles(Colors => StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.background,
@@ -13,7 +13,7 @@ export const styles = StyleSheet.create({
     gap: 12,
   },
   errorText: {
-    color: "rgba(255,255,255,0.6)",
+    color: Colors.darkMode ? "rgba(255,255,255,0.6)" : Colors.subtext,
     fontSize: 14,
     textAlign: "center",
     fontFamily: "Inter_500Medium",
@@ -32,7 +32,7 @@ export const styles = StyleSheet.create({
     gap: 4,
   },
   appleMusicArtistName: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 42,
     fontFamily: "Anton_400Regular",
     letterSpacing: 0.8,
@@ -43,9 +43,11 @@ export const styles = StyleSheet.create({
     textAlign: "center",
     textTransform: "uppercase",
     includeFontPadding: false,
-    textShadowColor: "rgba(0, 0, 0, 0.85)",
-    textShadowOffset: { width: 0, height: 3 },
-    textShadowRadius: 10,
+    ...(Colors.darkMode && {
+      textShadowColor: "rgba(0, 0, 0, 0.85)",
+      textShadowOffset: { width: 0, height: 3 },
+      textShadowRadius: 10,
+    }),
   },
 
   // ── Featured "Latest Release" Glass Card ──
@@ -57,33 +59,33 @@ export const styles = StyleSheet.create({
     marginBottom: 20,
     padding: 12,
     borderRadius: 18,
-    backgroundColor: "rgba(255, 255, 255, 0.08)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.08)" : "rgba(255, 255, 255, 0.72)",
     borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.12)",
+    borderColor: Colors.darkMode ? "rgba(255, 255, 255, 0.12)" : "rgba(23, 33, 28, 0.10)",
     gap: 14,
   },
   latestReleaseThumb: {
     width: 58,
     height: 58,
     borderRadius: 10,
-    backgroundColor: "rgba(255, 255, 255, 0.1)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.1)" : Colors.surfaceLight,
   },
   latestReleaseMeta: {
     flex: 1,
     gap: 3,
   },
   latestReleaseDate: {
-    color: "rgba(255, 255, 255, 0.5)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.5)" : Colors.subtext,
     fontSize: 11.5,
     fontFamily: "Inter_500Medium",
   },
   latestReleaseTitle: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 15,
     fontFamily: "Inter_600SemiBold",
   },
   latestReleaseCount: {
-    color: "rgba(255, 255, 255, 0.5)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.5)" : Colors.subtext,
     fontSize: 12,
     fontFamily: "Inter_400Regular",
   },
@@ -91,7 +93,7 @@ export const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: "rgba(255, 255, 255, 0.15)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.15)" : Colors.surfaceLight,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -108,13 +110,13 @@ export const styles = StyleSheet.create({
     gap: 6,
   },
   sectionTitle: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 21,
     fontFamily: "Inter_700Bold",
     letterSpacing: -0.2,
   },
   carouselSectionTitle: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 20,
     fontFamily: "Inter_700Bold",
     letterSpacing: -0.2,
@@ -125,7 +127,7 @@ export const styles = StyleSheet.create({
     paddingTop: 24,
   },
   emptyText: {
-    color: "rgba(255, 255, 255, 0.5)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.5)" : Colors.subtext,
     fontSize: 14,
     paddingHorizontal: 16,
     fontFamily: "Inter_400Regular",
@@ -144,15 +146,15 @@ export const styles = StyleSheet.create({
     width: 136,
     height: 136,
     borderRadius: 10,
-    backgroundColor: "rgba(255, 255, 255, 0.08)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.08)" : Colors.surfaceLight,
   },
   albumName: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 13,
     fontFamily: "Inter_600SemiBold",
   },
   albumYear: {
-    color: "rgba(255, 255, 255, 0.5)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.5)" : Colors.subtext,
     fontSize: 11.5,
     fontFamily: "Inter_400Regular",
   },
@@ -167,10 +169,10 @@ export const styles = StyleSheet.create({
     width: 86,
     height: 86,
     borderRadius: 43,
-    backgroundColor: "rgba(255, 255, 255, 0.08)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.08)" : Colors.surfaceLight,
   },
   similarName: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 12,
     fontFamily: "Inter_500Medium",
     textAlign: "center",
@@ -182,14 +184,14 @@ export const styles = StyleSheet.create({
     marginBottom: 8,
     height: 44,
     borderRadius: 22,
-    backgroundColor: "rgba(255, 255, 255, 0.08)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.08)" : "rgba(255, 255, 255, 0.72)",
     borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.12)",
+    borderColor: Colors.darkMode ? "rgba(255, 255, 255, 0.12)" : "rgba(23, 33, 28, 0.10)",
     alignItems: "center",
     justifyContent: "center",
   },
   loadMoreText: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 13.5,
     fontFamily: "Inter_600SemiBold",
   },
@@ -218,7 +220,7 @@ export const styles = StyleSheet.create({
     paddingHorizontal: 12,
     gap: 10,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: "rgba(255, 255, 255, 0.12)",
+    borderBottomColor: Colors.darkMode ? "rgba(255, 255, 255, 0.12)" : Colors.cardBorder,
     zIndex: 95,
   },
   stickyBackBtn: {
@@ -229,7 +231,7 @@ export const styles = StyleSheet.create({
   },
   stickyTitle: {
     flex: 1,
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 16,
     fontFamily: "Inter_700Bold",
     textAlign: "center",
@@ -238,7 +240,7 @@ export const styles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: Colors.darkMode ? "#FFFFFF" : Colors.primaryFill,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -251,7 +253,7 @@ export const styles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: "rgba(255, 255, 255, 0.16)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.16)" : Colors.cardBorderStrong,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -263,7 +265,7 @@ export const styles = StyleSheet.create({
     justifyContent: "flex-end",
   },
   modalSheet: {
-    backgroundColor: "#161B22",
+    backgroundColor: Colors.darkMode ? "#161B22" : Colors.surface,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     paddingHorizontal: 24,
@@ -276,7 +278,7 @@ export const styles = StyleSheet.create({
     width: 40,
     height: 4,
     borderRadius: 2,
-    backgroundColor: "rgba(255, 255, 255, 0.25)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.25)" : Colors.cardBorderStrong,
     alignSelf: "center",
     marginBottom: 8,
   },
@@ -289,24 +291,24 @@ export const styles = StyleSheet.create({
     width: 60,
     height: 60,
     borderRadius: 30,
-    backgroundColor: "rgba(255, 255, 255, 0.1)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.1)" : Colors.surfaceLight,
   },
   modalHeaderTextGroup: {
     flex: 1,
     gap: 2,
   },
   modalArtistName: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 20,
     fontFamily: "Inter_700Bold",
   },
   modalFollowers: {
-    color: "rgba(255, 255, 255, 0.6)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.6)" : Colors.subtext,
     fontSize: 13,
     fontFamily: "Inter_400Regular",
   },
   modalBioText: {
-    color: "rgba(255, 255, 255, 0.8)",
+    color: Colors.darkMode ? "rgba(255, 255, 255, 0.8)" : Colors.text,
     fontSize: 14.5,
     lineHeight: 22,
     fontFamily: "Inter_400Regular",
@@ -315,13 +317,13 @@ export const styles = StyleSheet.create({
     marginTop: 8,
     height: 46,
     borderRadius: 23,
-    backgroundColor: "rgba(255, 255, 255, 0.12)",
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.12)" : Colors.surfaceLight,
     alignItems: "center",
     justifyContent: "center",
   },
   modalCloseBtnText: {
-    color: "#FFFFFF",
+    color: Colors.text,
     fontSize: 15,
     fontFamily: "Inter_600SemiBold",
   },
-});
+}));
