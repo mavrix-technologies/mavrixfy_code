@@ -5,6 +5,24 @@ AVQueuePlayer (an AVPlayer subclass), AVAudioSession and MPRemoteCommandCenter.
 Expo development builds and production builds use the same local Expo module.
 The application uses Expo SDK 58 / React Native 0.88.
 
+## Lock-screen and notification controls
+
+- **Android** uses one Media3 `MediaLibraryService` for the lock screen, Quick Settings, and playback notification. Expo Audio's `enableBackgroundPlayback` option is off in the app config, so prebuild leaves out its playback service. Android Auto receives its own custom buttons through the same session. [Android media controls](https://developer.android.com/media/implement/surfaces/mobile) · [Media3 background playback](https://developer.android.com/media/media3/session/background-playback) · [Expo Audio configuration](https://docs.expo.dev/versions/v58.0.0/sdk/audio/#configuration-in-app-config)
+- **iOS** uses the playback audio session, the Audio background mode, and `MPRemoteCommandCenter` for the lock screen and Control Center. Now Playing publishes position and playback rate on state changes so iOS advances the progress automatically. If a selected song still needs a streaming URL, iOS gives the existing resolver a finite background window. [Apple remote controls](https://developer.apple.com/documentation/mediaplayer/handling-external-player-events-notifications) · [Apple Now Playing elapsed time](https://developer.apple.com/documentation/mediaplayer/mpnowplayinginfopropertyelapsedplaybacktime) · [Apple background execution](https://developer.apple.com/documentation/uikit/extending-your-app-s-background-execution-time)
+- **Previous** and **Next** select adjacent songs in the current queue. **Repeat All** wraps at the ends. The scrubber controls position within a song. The operating system renders and places the controls.
+
+Rebuild the native app for each platform. On a device, queue three songs and
+start the middle one. Lock the device while it plays and wait several seconds.
+Press **Previous** and confirm the title, artwork, and audio change to the first
+song. Press **Next**, then pause and resume. Repeat from Android Quick Settings
+or iOS Control Center and check both ends of the queue with Repeat All off and on.
+Also test advancing to a song whose stream has yet to resolve while locked.
+
+Run the Android instrumentation tests from `android/` with
+`./gradlew :mavrixfy-playback:connectedDebugAndroidTest` (Windows uses
+`.\gradlew.bat`). On macOS run `bash scripts/test-ios-playback-engine.sh` from
+the repository root.
+
 ## Playback logic follow-up, 2026-11-08
 
 Android now advertises pending-source support. An unresolved queue occurrence

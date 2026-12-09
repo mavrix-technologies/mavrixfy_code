@@ -368,6 +368,16 @@ test("rapid unresolved lock-screen Next advances from the latest requested song"
   assert.equal(f.calls.filter(([name]) => name === 'queue').length, 1);
 });
 
+test("unresolved lock-screen Previous selects the previous song after the restart threshold", async () => {
+  const f = fixture({ activeIndex: 1, resolveUrl: async () => "https://audio.example/a" });
+  f.options.prevSongRef.current = f.commands.prevSong;
+  f.listen();
+  assert.equal(f.options.positionSecondsRef.current, 37);
+  f.events.get("remote-previous")();
+  assert.equal(f.options.currentSongRef.current.id, "a");
+  await tick();
+});
+
 test("outgoing playing events cannot confirm a different pending song", () => {
   const f = fixture({ activeIndex: 1 });
   const pending = { id: 8, songId: 'c' };

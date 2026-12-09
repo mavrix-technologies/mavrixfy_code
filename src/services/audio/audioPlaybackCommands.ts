@@ -54,7 +54,7 @@ interface UseAudioPlaybackCommandsOptions {
   playSongRef: MutableRefObject<(song: Song, queue?: Song[], startPositionSeconds?: number, sourceRequestId?: number) => Promise<void> | void>;
   togglePlayRef: MutableRefObject<() => Promise<void> | void>;
   nextSongRef: MutableRefObject<() => void>;
-  prevSongRef: MutableRefObject<() => void>;
+  prevSongRef: MutableRefObject<(mode?: "track") => void>;
   seekToRef: MutableRefObject<(progress: number) => Promise<void> | void>;
   triggerAutoplayAppend?: (seedSong: Song, currentQueue: Song[], shouldAppend?: () => boolean) => Promise<Song[]>;
   autoplaySongIdsRef?: MutableRefObject<string[]>;
@@ -588,6 +588,13 @@ export function useAudioPlaybackCommands({
           pendingPlayRequestRef.current = null;
         }
         desiredPlayStateRef.current = false;
+        if (TrackPlayer?.cancelTrackChange) {
+          void enqueueNativeQueueMutation(async () => {
+            if (reqId === playRequestIdRef.current && desiredPlayStateRef.current === false) {
+              await TrackPlayer.cancelTrackChange();
+            }
+          }).catch(error => logger.warn("[Audio] Track-change cleanup failed", error));
+        }
         setIsPlaying(false);
         isPlayingRef.current = false;
         playbackLoadingRef.current = false;
@@ -915,7 +922,7 @@ export function useAudioPlaybackCommands({
     seekToRef.current = seekTo;
   }, [seekTo, seekToRef]);
 
-  const prevSong = useCallback(async () => {
+  const prevSong = useCallback(async (mode?: "track") => {
     const cq = queueRef.current;
     const ci = queueIndexRef.current;
     const restartCurrent = () => {
@@ -936,16 +943,16 @@ export function useAudioPlaybackCommands({
       setNativePosition(0);
     };
 
-    if (positionSecondsRef.current > 3) {
+    if (mode !== "track" && positionSecondsRef.current > 3) {
       restartCurrent();
       return;
     }
 
-    if (cq.length === 0) return;
+    if (cq.length === 0 || (mode === "track" && (cq.length < 2 || ci < 0 || ci >= cq.length))) return;
 
     if (repeatModeRef.current === "all" || ci > 0) {
       void playSong(cq[(ci - 1 + cq.length) % cq.length], cq);
-    } else {
+    } else if (mode !== "track") {
       restartCurrent();
     }
   }, [

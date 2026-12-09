@@ -124,6 +124,7 @@ export const NativePlaybackPlayer = {
     return { remove: () => { group.delete(listener); } };
   },
   beginTrackChange(sourceRequestId?: number) { selection++; void command("begin", { sourceRequestId }).catch(error => logger.warn("[Audio] Track-change pause failed", error)); },
+  async cancelTrackChange() { if (Platform.OS === "ios") await command("cancelBegin"); },
   async setQueue(tracks: NativeTrack[], initialIndex = 0, initialPosition = 0, preserveCurrentTrack = false) {
     selection++;
     await command("setQueue", { tracks, index: initialIndex, position: initialPosition, preserveCurrentTrack });

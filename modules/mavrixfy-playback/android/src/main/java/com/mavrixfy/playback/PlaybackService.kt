@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.Player
 import android.os.Handler
 import android.os.Looper
 import androidx.media3.session.MediaLibraryService
@@ -45,6 +46,27 @@ class PlaybackService : MediaLibraryService() {
     future?.setException(IllegalStateException(message))
   }
   private val engine by lazy(LazyThreadSafetyMode.NONE) { PlaybackEngine.get(this) }
+  private fun isCarController(session: MediaSession, controller: MediaSession.ControllerInfo): Boolean =
+    session.isAutoCompanionController(controller) || session.isAutomotiveController(controller)
+
+  private fun carButtons(): List<CommandButton> {
+    val controls = engine.controls
+    val shuffle = if (controls["shuffled"] == true) CommandButton.ICON_SHUFFLE_ON else CommandButton.ICON_SHUFFLE_OFF
+    val repeat = when (controls["repeat"]) {
+      "one" -> CommandButton.ICON_REPEAT_ONE
+      "all" -> CommandButton.ICON_REPEAT_ALL
+      else -> CommandButton.ICON_REPEAT_OFF
+    }
+    fun button(icon: Int, title: String, action: String) =
+      CommandButton.Builder(icon).setDisplayName(title).setSessionCommand(SessionCommand(action, Bundle.EMPTY)).build()
+    return buildList {
+      add(button(shuffle, "Shuffle", "shuffle"))
+      add(button(repeat, "Repeat", "repeat"))
+      if (engine.carClientReady) {
+        add(button(if (controls["liked"] == true) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED, "Like", "like"))
+      }
+    }
+  }
   private fun item(id: String, title: String, artist: String? = null, cover: String? = null, browsable: Boolean = false): MediaItem =
     MediaItem.Builder().setMediaId(id).setMediaMetadata(MediaMetadata.Builder().setTitle(title).setArtist(artist)
       .setMediaType(if (browsable) MediaMetadata.MEDIA_TYPE_FOLDER_MIXED else MediaMetadata.MEDIA_TYPE_MUSIC)
@@ -117,12 +139,20 @@ class PlaybackService : MediaLibraryService() {
         engine.remoteSelection = true
         action()
         if (resume) engine.player.play()
-        Handler(Looper.getMainLooper()).post { engine.remoteSelection = false }
+        handler.post { engine.remoteSelection = false }
       }
-      override fun seekToNext() { select { engine.player.seekToNext() } }
-      override fun seekToPrevious() { select { engine.player.seekToPrevious() } }
-      override fun seekToNextMediaItem() { select { engine.player.seekToNextMediaItem() } }
-      override fun seekToPreviousMediaItem() { select { engine.player.seekToPreviousMediaItem() } }
+      override fun seekToNext() = seekToNextMediaItem()
+      override fun seekToPrevious() = seekToPreviousMediaItem()
+      override fun seekToNextMediaItem() {
+        if (engine.player.hasNextMediaItem() && engine.player.nextMediaItemIndex != engine.player.currentMediaItemIndex) {
+          select { engine.player.seekToNextMediaItem() }
+        }
+      }
+      override fun seekToPreviousMediaItem() {
+        if (engine.player.hasPreviousMediaItem() && engine.player.previousMediaItemIndex != engine.player.currentMediaItemIndex) {
+          select { engine.player.seekToPreviousMediaItem() }
+        }
+      }
       override fun seekTo(mediaItemIndex: Int, positionMs: Long) { select { engine.player.seekTo(mediaItemIndex, positionMs) } }
       override fun seekToDefaultPosition(mediaItemIndex: Int) { select { engine.player.seekToDefaultPosition(mediaItemIndex) } }
     }
@@ -130,7 +160,15 @@ class PlaybackService : MediaLibraryService() {
       override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
         val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
         for (action in listOf("shuffle", "repeat") + if (engine.carClientReady) listOf("like") else emptyList()) commands.add(SessionCommand(action, Bundle.EMPTY))
-        return MediaSession.ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(commands.build()).build()
+        val playerCommands = MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS.buildUpon()
+          .remove(Player.COMMAND_SEEK_BACK)
+          .remove(Player.COMMAND_SEEK_FORWARD)
+          .build()
+        return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+          .setAvailableSessionCommands(commands.build())
+          .setAvailablePlayerCommands(playerCommands)
+          .setMediaButtonPreferences(if (isCarController(session, controller)) carButtons() else emptyList())
+          .build()
       }
       override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo, customCommand: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
         if (engine.carClientReady) engine.event("car-action", mapOf("action" to customCommand.customAction, "id" to (engine.controls["id"] ?: "")))
@@ -227,12 +265,14 @@ class PlaybackService : MediaLibraryService() {
       session?.setSessionActivity(PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
     }
     engine.controlsChanged = {
-      val controls = engine.controls
-      val buttons = listOf(
-        CommandButton.Builder(if (controls["shuffled"] == true) CommandButton.ICON_SHUFFLE_ON else CommandButton.ICON_SHUFFLE_OFF).setDisplayName("Shuffle").setSessionCommand(SessionCommand("shuffle", Bundle.EMPTY)).build(),
-        CommandButton.Builder(when (controls["repeat"]) { "one" -> CommandButton.ICON_REPEAT_ONE; "all" -> CommandButton.ICON_REPEAT_ALL; else -> CommandButton.ICON_REPEAT_OFF }).setDisplayName("Repeat").setSessionCommand(SessionCommand("repeat", Bundle.EMPTY)).build()) +
-        if (engine.carClientReady) listOf(CommandButton.Builder(if (controls["liked"] == true) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED).setDisplayName("Like").setSessionCommand(SessionCommand("like", Bundle.EMPTY)).build()) else emptyList()
-      session?.setCustomLayout(buttons)
+      // Per-controller preferences keep car buttons out of the phone's
+      // notification and lock-screen transport slots.
+      session?.let { current ->
+        val buttons = carButtons()
+        current.connectedControllers.filter { isCarController(current, it) }.forEach {
+          current.setMediaButtonPreferences(it, buttons)
+        }
+      }
     }
     engine.controlsChanged?.invoke()
   }

@@ -23,15 +23,8 @@ module.exports = function withAndroidAuto(config) {
     const app = mod.modResults.manifest.application[0];
     app["meta-data"] = (app["meta-data"] || []).filter(entry => entry.$["android:name"] !== "com.google.android.gms.car.application");
     app["meta-data"].push({ $: { "android:name": "com.google.android.gms.car.application", "android:resource": "@xml/automotive_app_desc" } });
-    app.service = (app.service || []).filter(entry => entry.$["android:name"] !== "com.mavrixfy.app.MavrixfyMediaBrowserService");
-    // The Expo Go fallback runs in Expo Go's binary, never in this build.
-    let service = app.service.find(entry => entry.$["android:name"] === "expo.modules.audio.service.AudioControlsService");
-    if (!service) { service = { $: { "android:name": "expo.modules.audio.service.AudioControlsService", "android:exported": "false", "android:foregroundServiceType": "mediaPlayback" } }; app.service.push(service); }
-    {
-      mod.modResults.manifest.$["xmlns:tools"] = "http://schemas.android.com/tools";
-      service.$["android:enabled"] = "false";
-      service.$["tools:replace"] = [...new Set((service.$["tools:replace"] || "").split(",").filter(Boolean).concat("android:enabled"))].join(",");
-    }
+    app.service = (app.service || []).filter(entry =>
+      entry.$["android:name"] !== "com.mavrixfy.app.MavrixfyMediaBrowserService");
     return mod;
   });
   config = withMainApplication(config, mod => {

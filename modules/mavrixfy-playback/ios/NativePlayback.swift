@@ -19,6 +19,7 @@ final class NativePlayback {
   private var interruptionRevision: Int?
   private var repeatMode = "off"
   private var sourceChangePending = false
+  private var remoteResolutionTask: UIBackgroundTaskIdentifier = .invalid
   private weak var publishedItem: AVPlayerItem?
   private var publishedIndex = -1
   private weak var observedItem: AVPlayerItem?
@@ -48,7 +49,6 @@ final class NativePlayback {
         let currentIndex = self.itemIndices[ObjectIdentifier(item)], self.tracks.indices.contains(currentIndex) else { return }
       if currentIndex != self.index { self.reconcileItem() }
       self.event("playback-progress", ["position": self.position(), "duration": self.duration(), "buffered": self.bufferedPosition(), "track": currentIndex, "trackId": self.tracks[currentIndex]["id"] ?? ""])
-      self.nowPlaying()
     }
     let center = NotificationCenter.default
     notifications.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] event in
@@ -108,50 +108,97 @@ final class NativePlayback {
       self.failItem(item, error: event.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error)
     })
     let commands = MPRemoteCommandCenter.shared()
+    // Music uses previous/next tracks. Keep the scrubber as a separate action.
+    commands.skipBackwardCommand.isEnabled = false
+    commands.skipForwardCommand.isEnabled = false
+    commands.seekBackwardCommand.isEnabled = false
+    commands.seekForwardCommand.isEnabled = false
+    updateRemoteCommands(currentIndex: nil)
     commands.playCommand.addTarget { [weak self] _ in
       guard let self else { return .commandFailed }
       return self.onMain {
-        do { self.event("remote-play"); try self.play(); return .success }
-        catch { self.fail(error.localizedDescription); return .commandFailed }
+        self.remotePlay()
       }
     }
     commands.pauseCommand.addTarget { [weak self] _ in
       guard let self else { return .commandFailed }
-      return self.onMain { self.event("remote-pause"); self.pause(); return .success }
+      return self.onMain { self.remotePause() }
+    }
+    commands.togglePlayPauseCommand.addTarget { [weak self] _ in
+      guard let self else { return .commandFailed }
+      return self.onMain {
+        let shouldPause = self.sourceChangePending ? self.intendedPlay : self.player.timeControlStatus != .paused
+        return shouldPause ? self.remotePause() : self.remotePlay()
+      }
     }
     commands.stopCommand.addTarget { [weak self] _ in
       guard let self else { return .commandFailed }
-      return self.onMain { self.event("remote-stop"); self.pause(); return .success }
+      return self.onMain { self.remotePause(eventName: "remote-stop") }
     }
     commands.nextTrackCommand.addTarget { [weak self] _ in self?.remoteSkip(forward: true) ?? .commandFailed }
     commands.previousTrackCommand.addTarget { [weak self] _ in self?.remoteSkip(forward: false) ?? .commandFailed }
     commands.changePlaybackPositionCommand.addTarget { [weak self] event in
       guard let self, let change = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
-      return self.onMain { self.reconcileItem(); self.seek(change.positionTime); return .success }
+      return self.onMain {
+        guard !self.sourceChangePending, self.player.currentItem != nil, change.positionTime.isFinite else { return .noActionableNowPlayingItem }
+        self.reconcileItem(); self.seek(change.positionTime); return .success
+      }
     }
   }
   private func onMain(_ action: () -> MPRemoteCommandHandlerStatus) -> MPRemoteCommandHandlerStatus {
     Thread.isMainThread ? action() : DispatchQueue.main.sync(execute: action)
+  }
+  private func remotePlay() -> MPRemoteCommandHandlerStatus {
+    guard tracks.indices.contains(index) else { return .noActionableNowPlayingItem }
+    event("remote-play")
+    do { try play(); return .success }
+    catch { fail(error.localizedDescription); return .commandFailed }
+  }
+  private func remotePause(eventName: String = "remote-pause") -> MPRemoteCommandHandlerStatus {
+    guard tracks.indices.contains(index) else { return .noActionableNowPlayingItem }
+    event(eventName)
+    pause()
+    return .success
+  }
+  private func adjacentTrack(from index: Int, forward: Bool) -> Int? {
+    guard tracks.count > 1, tracks.indices.contains(index) else { return nil }
+    let target = index + (forward ? 1 : -1)
+    if tracks.indices.contains(target) { return target }
+    return repeatMode == "queue" ? (forward ? 0 : tracks.count - 1) : nil
+  }
+  private func requestRemoteTrack(forward: Bool) -> MPRemoteCommandHandlerStatus {
+    guard emit != nil else { return .commandFailed }
+    // A locked phone may suspend JavaScript as soon as the outgoing audio
+    // pauses. Give this user-initiated handoff the system's finite allowance.
+    MainActor.assumeIsolated {
+      let application = UIApplication.shared
+      if remoteResolutionTask == .invalid, application.applicationState != .active {
+        remoteResolutionTask = application.beginBackgroundTask(withName: "Resolve selected song") { [weak self] in
+          self?.endRemoteResolution()
+        }
+      }
+    }
+    event(forward ? "remote-next" : "remote-previous")
+    return .success
+  }
+  private func endRemoteResolution() {
+    guard remoteResolutionTask != .invalid else { return }
+    let task = remoteResolutionTask
+    remoteResolutionTask = .invalid
+    MainActor.assumeIsolated { UIApplication.shared.endBackgroundTask(task) }
   }
   func remoteSkip(forward: Bool) -> MPRemoteCommandHandlerStatus {
     if !Thread.isMainThread { return DispatchQueue.main.sync { self.remoteSkip(forward: forward) } }
     // A second lock-screen tap during JS resolution belongs to that pending
     // selection, rather than the outgoing item still retained by AVPlayer.
     if sourceChangePending {
-      guard emit != nil else { return .commandFailed }
-      event(forward ? "remote-next" : "remote-previous")
-      return .success
+      return requestRemoteTrack(forward: forward)
     }
     reconcileItem()
     guard tracks.indices.contains(index) else { return .noActionableNowPlayingItem }
-    let target: Int
-    if forward { target = index + 1 < tracks.count ? index + 1 : (repeatMode == "queue" ? 0 : -1) }
-    else { target = position() > 3 ? index : (index > 0 ? index - 1 : (repeatMode == "queue" ? tracks.count - 1 : 0)) }
-    guard tracks.indices.contains(target) else { return .noSuchContent }
+    guard let target = adjacentTrack(from: index, forward: forward) else { return .noSuchContent }
     if !isPrepared(tracks[target]) {
-      guard emit != nil else { return .commandFailed }
-      event(forward ? "remote-next" : "remote-previous")
-      return .success
+      return requestRemoteTrack(forward: forward)
     }
     do { try select(target, 0, externalSelection: true); return .success }
     catch { return .commandFailed }
@@ -216,7 +263,15 @@ final class NativePlayback {
     }
     try activate(); player.play(); event("playback-play-when-ready", ["playWhenReady": true]); nowPlaying()
   }
-  private func pause() { revision += 1; interruptionRevision = nil; intendedPlay = false; player.pause(); event("playback-play-when-ready", ["playWhenReady": false, "reason": "pause"]); nowPlaying() }
+  private func pause() {
+    revision += 1
+    interruptionRevision = nil
+    intendedPlay = false
+    endRemoteResolution()
+    player.pause()
+    event("playback-play-when-ready", ["playWhenReady": false, "reason": "pause"])
+    nowPlaying()
+  }
   private func seek(_ seconds: Double) {
     guard seconds.isFinite else { return }
     let item = player.currentItem
@@ -247,7 +302,10 @@ final class NativePlayback {
     guard tracks.indices.contains(next) else { throw NSError(domain: "MavrixfyPlayback", code: 2, userInfo: [NSLocalizedDescriptionKey: "Invalid queue index."]) }
     let retained = preserveCurrent && player.currentItem?.status != .failed ? player.currentItem : nil
     let selected = try retained ?? makeItem(tracks[next])
-    sourceChangePending = false
+    if retained == nil {
+      sourceChangePending = false
+      endRemoteResolution()
+    }
     if retained != nil { PlaybackTimeline.configure(selected, streamDuration: tracks[next]["playbackDurationSeconds"] as? Double) }
     // Updating only the upcoming window must preserve an active interruption's
     // resume intent. Only an actual source/selection change invalidates it.
@@ -294,6 +352,7 @@ final class NativePlayback {
             let resolved = track["playbackDurationSeconds"] as? Double ?? 0
             let catalog = track["duration"] as? Double ?? 0
             self.playbackLog.info("Ready track=\(track["id"] as? String ?? "unknown", privacy: .public) itemSeconds=\(measured) streamSeconds=\(resolved) catalogSeconds=\(catalog)")
+            self.nowPlaying()
           }
         }
       }
@@ -331,12 +390,22 @@ final class NativePlayback {
     }
     event("playback-error", details)
   }
+  private func updateRemoteCommands(currentIndex: Int?) {
+    let commands = MPRemoteCommandCenter.shared()
+    commands.playCommand.isEnabled = currentIndex != nil
+    commands.pauseCommand.isEnabled = currentIndex != nil
+    commands.togglePlayPauseCommand.isEnabled = currentIndex != nil
+    commands.stopCommand.isEnabled = currentIndex != nil
+    let navigating = sourceChangePending && tracks.count > 1 && currentIndex != nil
+    commands.changePlaybackPositionCommand.isEnabled = currentIndex != nil && !sourceChangePending && player.currentItem != nil && duration() > 0
+    commands.nextTrackCommand.isEnabled = navigating || (currentIndex.flatMap { adjacentTrack(from: $0, forward: true) } != nil)
+    commands.previousTrackCommand.isEnabled = navigating || (currentIndex.flatMap { adjacentTrack(from: $0, forward: false) } != nil)
+  }
   private func nowPlaying() {
     guard tracks.indices.contains(index) else {
       artworkTask?.cancel(); artworkTask = nil; artworkURL = nil; artwork = nil
       MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
-      MPRemoteCommandCenter.shared().nextTrackCommand.isEnabled = false
-      MPRemoteCommandCenter.shared().previousTrackCommand.isEnabled = false
+      updateRemoteCommands(currentIndex: nil)
       return
     }
     let currentIndex = player.currentItem.flatMap { itemIndices[ObjectIdentifier($0)] } ?? index
@@ -362,13 +431,15 @@ final class NativePlayback {
     info[MPMediaItemPropertyAlbumTitle] = track["album"] ?? ""
     info[MPMediaItemPropertyPlaybackDuration] = duration()
     info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = position()
-    info[MPNowPlayingInfoPropertyPlaybackRate] = player.timeControlStatus == .playing ? 1.0 : 0.0
+    info[MPNowPlayingInfoPropertyDefaultPlaybackRate] = 1.0
+    info[MPNowPlayingInfoPropertyPlaybackRate] = player.timeControlStatus == .playing ? player.rate : 0
+    info[MPNowPlayingInfoPropertyMediaType] = MPNowPlayingInfoMediaType.audio.rawValue
+    info[MPNowPlayingInfoPropertyIsLiveStream] = false
     info[MPMediaItemPropertyArtwork] = artwork
     info[MPNowPlayingInfoPropertyExternalContentIdentifier] = track["id"] ?? ""
     info[MPNowPlayingInfoPropertyPlaybackQueueIndex] = currentIndex
     info[MPNowPlayingInfoPropertyPlaybackQueueCount] = tracks.count
-    MPRemoteCommandCenter.shared().nextTrackCommand.isEnabled = currentIndex + 1 < tracks.count || repeatMode == "queue"
-    MPRemoteCommandCenter.shared().previousTrackCommand.isEnabled = true
+    updateRemoteCommands(currentIndex: currentIndex)
     MPNowPlayingInfoCenter.default().nowPlayingInfo = info
   }
   func command(_ name: String, _ args: [String: Any]) throws -> [String: Any] {
@@ -387,9 +458,11 @@ final class NativePlayback {
       }
       let preserve = args["preserveCurrentTrack"] as? Bool == true && incoming.indices.contains(next) && old?["id"] as? String == incoming[next]["id"] as? String && old?["url"] as? String == incoming[next]["url"] as? String && (old?["headers"] as? [String: String] ?? [:]) == (incoming[next]["headers"] as? [String: String] ?? [:])
       tracks = incoming
-      if tracks.isEmpty { pause(); player.removeAllItems(); itemIndices = [:]; index = -1 } else { try select(next, seconds, preserveCurrent: preserve) }
+      if tracks.isEmpty { pause(); sourceChangePending = false; player.removeAllItems(); itemIndices = [:]; index = -1 } else { try select(next, seconds, preserveCurrent: preserve) }
     case "play": try play()
     case "begin": revision += 1; sourceChangePending = true; intendedPlay = true; player.pause(); event("playback-play-when-ready", ["playWhenReady": false, "reason": "source-change"])
+    case "cancelBegin":
+      if sourceChangePending { sourceChangePending = false; pause() }
     case "pause": pause()
     case "stop": pause(); seek(0)
     case "seek": seek(seconds)

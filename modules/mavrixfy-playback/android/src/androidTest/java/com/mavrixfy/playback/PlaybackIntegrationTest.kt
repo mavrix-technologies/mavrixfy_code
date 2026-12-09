@@ -165,9 +165,30 @@ class PlaybackIntegrationTest {
       awaitCondition { state(engine)["state"] == "playing" }
       key(KeyEvent.KEYCODE_MEDIA_NEXT)
       awaitCondition { state(engine)["index"] == 1 && state(engine)["state"] == "playing" }
+      awaitCondition {
+        val actions = remote.get().playbackState?.actions ?: 0L
+        (actions and android.media.session.PlaybackState.ACTION_SKIP_TO_PREVIOUS) != 0L
+      }
+      val actions = remote.get().playbackState?.actions ?: 0L
+      assertTrue((actions and android.media.session.PlaybackState.ACTION_FAST_FORWARD) == 0L)
+      assertTrue((actions and android.media.session.PlaybackState.ACTION_REWIND) == 0L)
+      onMain { engine.command("seek", mapOf("position" to 8.0)) }
+      awaitCondition { (state(engine)["position"] as? Number)?.toDouble()?.let { it >= 8.0 } == true }
+      key(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+      awaitCondition { state(engine)["index"] == 0 && state(engine)["state"] == "playing" }
       key(KeyEvent.KEYCODE_HEADSETHOOK)
       awaitCondition { state(engine)["playWhenReady"] == false }
       assertTrue(events.contains("remote-pause")); assertTrue(events.contains("remote-play"))
+
+      onMain {
+        engine.command("setQueue", mapOf("tracks" to listOf(files[0], mapOf("id" to "b", "url" to ""))))
+        engine.command("play", emptyMap())
+      }
+      awaitCondition { state(engine)["state"] == "playing" }
+      key(KeyEvent.KEYCODE_MEDIA_NEXT)
+      awaitCondition { (state(engine)["sourceRequest"] as? Map<*, *>)?.get("trackId") == "b" }
+      onMain { engine.command("update", mapOf("index" to 1, "expectedTrackId" to "b", "onlyCurrent" to true, "metadata" to files[1])) }
+      awaitCondition { state(engine)["index"] == 1 && state(engine)["state"] == "playing" }
     } finally {
       onMain { browser?.disconnect(); engine.command("reset", emptyMap()); engine.emit = null }
       scenario.close()

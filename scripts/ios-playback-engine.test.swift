@@ -91,12 +91,20 @@ struct NativePlaybackTests {
     let selected = events.filter { $0.0 == "playback-active-track" }
     precondition(selected.count == 1 && selected[0].1["externalSelection"] as? Bool == true)
     precondition(title() == "c")
+    let commands = MPRemoteCommandCenter.shared()
+    precondition(commands.togglePlayPauseCommand.isEnabled)
+    precondition(!commands.skipForwardCommand.isEnabled && !commands.skipBackwardCommand.isEnabled)
+    precondition(!commands.seekForwardCommand.isEnabled && !commands.seekBackwardCommand.isEnabled)
+    precondition(!commands.nextTrackCommand.isEnabled && commands.previousTrackCommand.isEnabled)
+    precondition(engine.remoteSkip(forward: false) == .success)
+    precondition(engine.snapshot()["index"] as? Int == 1 && title() == "b")
 
     // Unprepared songs remain visible in the logical playlist and use the
     // shared resolver once. A failed native selection must never silently win.
     _ = try engine.command("setQueue", ["tracks": [track("a"), track("b", prepared: false)], "index": 0])
     events.removeAll()
     precondition(MPRemoteCommandCenter.shared().nextTrackCommand.isEnabled)
+    precondition(!commands.previousTrackCommand.isEnabled)
     precondition(engine.remoteSkip(forward: true) == .success)
     precondition(events.filter { $0.0 == "remote-next" }.count == 1)
     precondition(engine.snapshot()["index"] as? Int == 0 && queue().count == 2)
@@ -110,6 +118,8 @@ struct NativePlaybackTests {
       userInfo: [AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.ended.rawValue,
         AVAudioSessionInterruptionOptionKey: AVAudioSession.InterruptionOptions.shouldResume.rawValue])
     precondition(engine.player.rate == 0, "Interruption resume must also respect pending source resolution")
+    _ = try engine.command("cancelBegin", [:])
+    precondition(engine.snapshot()["playWhenReady"] as? Bool == false && !commands.previousTrackCommand.isEnabled)
 
     // EOF notifications may precede AVQueuePlayer's current-item removal.
     // The unresolved-next event must survive that ordering, without replaying A.
@@ -130,6 +140,7 @@ struct NativePlaybackTests {
     _ = try engine.command("reset", [:])
     precondition(MPNowPlayingInfoCenter.default().nowPlayingInfo == nil)
     precondition(!MPRemoteCommandCenter.shared().nextTrackCommand.isEnabled)
+    precondition(!commands.togglePlayPauseCommand.isEnabled && !commands.changePlaybackPositionCommand.isEnabled)
     print("iOS native queue identity, lock-screen selection, metadata, conditional source updates and EOF tests passed")
   }
 }

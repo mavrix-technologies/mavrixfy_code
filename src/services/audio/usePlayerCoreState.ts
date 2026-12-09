@@ -83,7 +83,7 @@ export function usePlayerCoreState({
   const playerSetupPromiseRef = useRef<Promise<boolean> | null>(null);
   const lastPlaybackNoticeAtRef = useRef(0);
   const nextSongRef = useRef<() => void>(() => {});
-  const prevSongRef = useRef<() => void>(() => {});
+  const prevSongRef = useRef<(mode?: "track") => void>(() => {});
   const togglePlayRef = useRef<() => Promise<void> | void>(() => {});
   const seekToRef = useRef<(progress: number) => Promise<void> | void>(() => {});
   const playSongRef = useRef<(song: Song, queue?: Song[]) => Promise<void> | void>(() => {});

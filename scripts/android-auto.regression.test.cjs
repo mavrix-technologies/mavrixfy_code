@@ -22,21 +22,18 @@ test("prebuild retires the old car browser and leaves playback ownership to the 
     },
   });
   module.exports({});
-  const expoService = { $: {
-    "android:name": "expo.modules.audio.service.AudioControlsService",
-    "android:exported": "false",
-    "android:foregroundServiceType": "mediaPlayback",
-    "tools:replace": "android:foregroundServiceType",
-  } };
-  const mod = { modResults: { manifest: { $: {}, application: [{ service: [expoService] }] } } };
+  const oldBrowser = { $: { "android:name": "com.mavrixfy.app.MavrixfyMediaBrowserService" } };
+  const mod = { modResults: { manifest: { application: [{ service: [oldBrowser] }] } } };
   manifestMod(mod);
   manifestMod(mod);
   const app = mod.modResults.manifest.application[0];
-  assert.equal(expoService.$["android:enabled"], "false");
-  assert.equal(expoService.$["android:foregroundServiceType"], "mediaPlayback");
-  assert.equal(expoService.$["tools:replace"], "android:foregroundServiceType,android:enabled");
-  assert.equal(app.service.filter(service => service.$["android:name"] === "com.mavrixfy.app.MavrixfyMediaBrowserService").length, 0);
+  assert.equal(app.service.length, 0);
   assert.equal(app["meta-data"].length, 1);
+  const { expo } = require("../app.json");
+  const [, expoAudio] = expo.plugins.find(plugin => Array.isArray(plugin) && plugin[0] === "expo-audio");
+  assert.equal(expoAudio.enableBackgroundPlayback, false);
+  assert.ok(expo.ios.infoPlist.UIBackgroundModes.includes("audio"));
+  assert.doesNotMatch(fs.readFileSync("android/app/src/main/AndroidManifest.xml", "utf8"), /AudioControlsService/);
 });
 
 test("car controls publish app state and ignore actions for an old track", async () => {

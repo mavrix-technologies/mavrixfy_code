@@ -47,7 +47,7 @@ interface UseAudioSyncListenersOptions {
   showPlaybackNotice: (msg: string) => void;
   playSongRef: MutableRefObject<(song: Song, queue?: Song[], startPositionSeconds?: number, sourceRequestId?: number) => Promise<void> | void>;
   nextSongRef: MutableRefObject<() => void>;
-  prevSongRef: MutableRefObject<() => void>;
+  prevSongRef: MutableRefObject<(mode?: "track") => void>;
   isNativeQueueSyncedRef?: MutableRefObject<boolean>;
   triggerAutoplayAppend?: (seedSong: Song, currentQueue: Song[], shouldAppend?: () => boolean) => Promise<Song[]>;
   repeatMode?: "off" | "all" | "one";
@@ -339,7 +339,7 @@ export function useAudioSyncListeners({
         pauseIntent();
       }),
       subscribeTrackPlayerEvent(Event.RemoteNext, () => void nextSongRef.current()),
-      subscribeTrackPlayerEvent(Event.RemotePrevious, () => void prevSongRef.current()),
+      subscribeTrackPlayerEvent(Event.RemotePrevious, () => void prevSongRef.current("track")),
       subscribeTrackPlayerEvent(Event.PlaybackInterruption, (event: { resumed: boolean }) => {
         if (event.resumed) {
           if (desiredPlayStateRef.current === false) return;
