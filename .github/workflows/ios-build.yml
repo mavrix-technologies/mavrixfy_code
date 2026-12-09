@@ -32,7 +32,6 @@ jobs:
         shell: bash
     env:
       CI: '1'
-      NODE_ENV: production
       EXPO_NO_TELEMETRY: '1'
       COCOAPODS_DISABLE_STATS: 'true'
       BUILD_TARGET: ${{ inputs.target || 'device' }}
@@ -59,9 +58,13 @@ jobs:
             cocoapods-v1-${{ runner.os }}-
 
       - name: Prebuild iOS & install Pods
+        env:
+          NODE_ENV: production
         run: npx expo prebuild --platform ios --clean
 
       - name: Build iOS app (no codesign)
+        env:
+          NODE_ENV: production
         run: |
           set -euo pipefail
           cd ios
