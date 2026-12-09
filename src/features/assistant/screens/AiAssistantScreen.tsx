@@ -17,7 +17,7 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
 import { LinearGradient } from "expo-linear-gradient";
-import { router, Stack } from "expo-router";
+import { router, Stack, useIsFocused } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
@@ -25,9 +25,7 @@ import Animated, {
   Easing,
   useAnimatedStyle,
   useSharedValue,
-  withDelay,
   withRepeat,
-  withSequence,
   withTiming,
 } from "react-native-reanimated";
 import { AppTopHeaderIconButton } from "@/components/AppTopHeader";
@@ -41,6 +39,8 @@ import {
 } from "@/contexts/PlayerContext";
 import { HomeAmbientBackdrop } from "@/features/home/components/HomeAmbientBackdrop";
 import { auth } from "@/lib/firebase";
+import { usePlaybackPlayState } from "@/services/audio/PlaybackEngine";
+import { useVoiceMode } from "../hooks/useVoiceMode";
 import { addSongToFirestorePlaylist, createFirestorePlaylist } from "@/lib/firestore";
 import { getFollowedArtists } from "@/lib/followedArtists";
 import type { Song } from "@/lib/musicData";
@@ -65,6 +65,8 @@ import { showGlobalToast } from "@/utils/globalToast";
 import AssistantResults from "../components/AssistantResults";
 import AssistantSources from "../components/AssistantSources";
 import SuggestionChip from "../components/SuggestionChip";
+import ThinkingShimmerText from "../components/ThinkingShimmerText";
+import VoiceAssistantModal from "../components/VoiceAssistantModal";
 
 interface AssistantMessage {
   id: string;
@@ -192,44 +194,6 @@ function AiSparkleAvatar({ size = 28, spinning = false }: { size?: number; spinn
   );
 }
 
-function BouncingDot({ index, color }: { index: number; color: string }) {
-  const progress = useSharedValue(0);
-
-  useEffect(() => {
-    progress.value = withDelay(
-      index * 160,
-      withRepeat(
-        withSequence(
-          withTiming(1, { duration: 360, easing: Easing.out(Easing.cubic) }),
-          withTiming(0, { duration: 420, easing: Easing.inOut(Easing.ease) }),
-          withTiming(0, { duration: 420 })
-        ),
-        -1,
-        false
-      )
-    );
-  }, [index, progress]);
-
-  const dotStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: -5 * progress.value }],
-    opacity: 0.45 + 0.55 * progress.value,
-  }));
-
-  return (
-    <Animated.View
-      style={[
-        {
-          width: 7,
-          height: 7,
-          borderRadius: 3.5,
-          backgroundColor: color,
-        },
-        dotStyle,
-      ]}
-    />
-  );
-}
-
 const STAGE_LABELS: Record<AiChatStage, string> = {
   "checking-catalog": "Checking Mavrixfy catalog…",
   thinking: "AI is thinking…",
@@ -247,7 +211,7 @@ function AiThinkingBubble({ stage, onStop }: { stage?: AiChatStage; onStop: () =
     if (stage && stage !== "thinking") return;
     const interval = setInterval(() => {
       setPhaseIdx((prev) => (prev + 1) % THINKING_PHASES.length);
-    }, 2200);
+    }, 3000);
     return () => clearInterval(interval);
   }, [stage]);
 
@@ -256,20 +220,18 @@ function AiThinkingBubble({ stage, onStop }: { stage?: AiChatStage; onStop: () =
     : THINKING_PHASES[phaseIdx];
 
   const aiAccent = Colors.darkMode ? "#C4B5FD" : "#6D28D9";
-  const aiDotColor = Colors.darkMode ? "#A78BFA" : "#7C3AED";
 
   return (
     <View style={styles.thinkingRow} accessibilityLiveRegion="polite">
       <Ionicons name="sparkles" size={18} color={aiAccent} />
       <View style={styles.thinkingContent}>
-        <View style={styles.thinkingDotsRow}>
-          <BouncingDot index={0} color={aiDotColor} />
-          <BouncingDot index={1} color={aiDotColor} />
-          <BouncingDot index={2} color={aiDotColor} />
-        </View>
-        <Text style={[styles.thinkingPhaseText, { color: Colors.subtext }]}>
-          {label}
-        </Text>
+        <ThinkingShimmerText
+          text={label}
+          fontSize={14}
+          lineHeight={20}
+          fontWeight="500"
+          variant="violet"
+        />
       </View>
 
       <Pressable
@@ -388,6 +350,15 @@ function formatFriendlyError(raw: string, code?: string): string {
   if (lower.includes("incomplete") || lower.includes("unreadable")) {
     return "Ask AI returned an incomplete reply.";
   }
+  if (lower.includes("could not read")) {
+    return "Ask AI could not read the reply.";
+  }
+  if (lower.includes("oversized")) {
+    return raw;
+  }
+  if (lower.includes("temporarily busy")) {
+    return "Gemini is temporarily busy. Please try again in a moment.";
+  }
   if (lower.includes("server is not configured")) {
     return "Mavrixfy AI is unavailable in this build.";
   }
@@ -435,6 +406,7 @@ function AssistantPrivacyModal({
 }) {
   const Colors = useAppColors();
   const [geminiKeyInput, setGeminiKeyInput] = useState("");
+  const [geminiKeyError, setGeminiKeyError] = useState<string | null>(null);
   const [savingGeminiKey, setSavingGeminiKey] = useState(false);
   const [savingPrivacy, setSavingPrivacy] = useState(false);
 
@@ -453,37 +425,46 @@ function AssistantPrivacyModal({
           <TextInput
             accessibilityLabel="Personal Gemini API key"
             value={geminiKeyInput}
-            onChangeText={setGeminiKeyInput}
-            placeholder={savedGeminiKeyHint ? `Saved (${savedGeminiKeyHint}) — paste to replace` : "Paste Gemini API key (AIza...)"}
+            onChangeText={(text) => {
+              setGeminiKeyInput(text);
+              if (geminiKeyError) setGeminiKeyError(null);
+            }}
+            placeholder={savedGeminiKeyHint ? `Saved (${savedGeminiKeyHint}) — paste to replace` : "Paste Gemini API key (AIza... or AQ...)"}
             placeholderTextColor={Colors.subtext}
             secureTextEntry
             autoCapitalize="none"
             autoCorrect={false}
             style={[styles.modalInput, styles.flex]}
-            maxLength={200}
+            maxLength={240}
           />
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Save Gemini key"
             disabled={savingGeminiKey || geminiKeyInput.trim().length < 20}
             onPress={async () => {
-              const trimmed = geminiKeyInput.trim();
-              if (!/^[A-Za-z0-9_-]{20,200}$/.test(trimmed)) {
+              const cleaned = geminiKeyInput
+                .replace(/^(?:GEMINI_API_KEY|X-Gemini-API-Key)\s*[:=]\s*/i, "")
+                .replace(/[\s\u200B-\u200D\uFEFF"'`]+/g, "");
+              if (!/^[A-Za-z0-9_.-]{20,240}$/.test(cleaned)) {
+                setGeminiKeyError("Enter a valid Gemini API key.");
                 showGlobalToast("Enter a valid Gemini API key");
                 return;
               }
+              setGeminiKeyError(null);
               setSavingGeminiKey(true);
               try {
                 const store = await openGeminiKeyStore(userId);
                 if (!store) {
+                  setGeminiKeyError("Secure key storage is unavailable on this device.");
                   showGlobalToast("Secure key storage is unavailable on this device");
                   return;
                 }
-                await store.save(trimmed);
-                onSavedGeminiKeyHintChange(`••••${trimmed.slice(-4)}`);
+                await store.save(cleaned);
+                onSavedGeminiKeyHintChange(`••••${cleaned.slice(-4)}`);
                 setGeminiKeyInput("");
                 showGlobalToast("Gemini API key saved");
               } catch {
+                setGeminiKeyError("Could not save Gemini key.");
                 showGlobalToast("Could not save Gemini key");
               } finally {
                 setSavingGeminiKey(false);
@@ -494,6 +475,9 @@ function AssistantPrivacyModal({
             <Text style={styles.keySaveLabel}>Save</Text>
           </Pressable>
         </View>
+        {geminiKeyError ? (
+          <Text style={styles.keyRemoveText}>{geminiKeyError}</Text>
+        ) : null}
         {savedGeminiKeyHint ? (
           <Pressable
             accessibilityRole="button"
@@ -792,11 +776,27 @@ function useAiAssistantController() {
       });
   }, []);
 
+  const isFocused = useIsFocused();
+
+  const readSavedGeminiKey = useCallback(async () => {
+    try {
+      const store = await openGeminiKeyStore(user?.id);
+      return (await store?.read())?.trim() || null;
+    } catch {
+      return null;
+    }
+  }, [user]);
+
+  const { isPlaying } = usePlaybackPlayState();
+  const { togglePlay } = usePlayerBrowse();
+  const stopSpeakingRef = useRef<() => void>(() => { });
+
   const sendPrompt = useCallback(
     async (rawPrompt: string, options?: { skipUserBubble?: boolean; replaceId?: string }) => {
       const prompt = rawPrompt.trim();
       if (!prompt || abortRef.current) return;
 
+      stopSpeakingRef.current();
       Haptics.selectionAsync().catch(() => { });
       const controller = new AbortController();
       abortRef.current = controller;
@@ -840,14 +840,7 @@ function useAiAssistantController() {
           history,
           tasteProfile: personalize ? buildTasteProfile() : undefined,
           signal: controller.signal,
-          getGeminiKey: async () => {
-            try {
-              const store = await openGeminiKeyStore(user?.id);
-              return (await store?.read())?.trim() || null;
-            } catch {
-              return null;
-            }
-          },
+          getGeminiKey: readSavedGeminiKey,
           getIdToken: auth.currentUser ? () => auth.currentUser!.getIdToken() : undefined,
           onProgress: (stage) => {
             if (controller.signal.aborted || abortRef.current !== controller) return;
@@ -882,6 +875,7 @@ function useAiAssistantController() {
           (plan.action === "play_song" || plan.action === "queue_song")
         ) {
           if (plan.action === "play_song") {
+            stopSpeakingRef.current();
             playSong(resolvedSongs[0], resolvedSongs);
             showGlobalToast(`Playing ${resolvedSongs[0].title}`);
           } else {
@@ -921,12 +915,13 @@ function useAiAssistantController() {
       playSong,
       preferredLanguages,
       personalize,
+      readSavedGeminiKey,
       scrollToBottom,
-      user,
     ]
   );
 
   const handleStopRequest = useCallback(() => {
+    stopSpeakingRef.current();
     abortRef.current?.abort();
     abortRef.current = null;
     setMessages((prev) =>
@@ -943,6 +938,7 @@ function useAiAssistantController() {
   }, []);
 
   const clearChatConfirmed = useCallback(() => {
+    stopSpeakingRef.current();
     Haptics.selectionAsync().catch(() => { });
     abortRef.current?.abort();
     abortRef.current = null;
@@ -1015,6 +1011,88 @@ function useAiAssistantController() {
     [addToQueue]
   );
 
+  const getVoiceHistory = useCallback(
+    () => buildHistory(messagesRef.current),
+    [buildHistory]
+  );
+  const currentSongLabel = currentSong
+    ? currentSong.artist
+      ? `${currentSong.title} - ${currentSong.artist}`
+      : currentSong.title
+    : undefined;
+  const getIdToken = useMemo(
+    () => (auth.currentUser ? () => auth.currentUser!.getIdToken() : undefined),
+    []
+  );
+  const onVoiceTurnStart = useCallback(
+    (userMsgId: string, assistantId: string, transcript: string, earlyPlan: AiMusicPlan) => {
+      setMessages((prev) => [
+        ...prev,
+        { id: userMsgId, role: "user", text: transcript },
+        {
+          id: assistantId,
+          role: "assistant",
+          text: earlyPlan.reply,
+          plan: earlyPlan,
+          isLoading: earlyPlan.action !== "chat" && earlyPlan.queries.length > 0,
+          promptForRetry: transcript,
+        },
+      ]);
+      scrollToBottom();
+    },
+    [scrollToBottom]
+  );
+  const onVoiceTurnComplete = useCallback(
+    (assistantId: string, plan: AiMusicPlan, songs: Song[]) => {
+      setMessages((prev) =>
+        prev.map((msg) =>
+          msg.id === assistantId
+            ? { ...msg, text: plan.reply, plan, songs, isLoading: false, error: undefined }
+            : msg
+        )
+      );
+      scrollToBottom();
+    },
+    [scrollToBottom]
+  );
+  const onVoiceTurnError = useCallback(
+    (assistantId: string, errorMessage: string, errorCode?: string) => {
+      setMessages((prev) =>
+        prev.map((msg) =>
+          msg.id === assistantId
+            ? { ...msg, text: "", isLoading: false, error: errorMessage, errorCode }
+            : msg
+        )
+      );
+    },
+    []
+  );
+
+  const voiceMode = useVoiceMode({
+    isFocused,
+    isPlaying,
+    isGenerating,
+    preferredLanguages,
+    currentSongTitle: currentSongLabel,
+    personalize,
+    buildHistory: getVoiceHistory,
+    buildTasteProfile,
+    readSavedGeminiKey,
+    getIdToken,
+    togglePlay,
+    playSong,
+    addToQueue,
+    onStopTextRequest: handleStopRequest,
+    onVoiceTurnStart,
+    onVoiceTurnComplete,
+    onVoiceTurnError,
+    formatError: formatFriendlyError,
+  });
+
+  useEffect(() => {
+    stopSpeakingRef.current = voiceMode.stopSpeaking;
+  }, [voiceMode.stopSpeaking]);
+
   return {
     user,
     playSong,
@@ -1045,6 +1123,7 @@ function useAiAssistantController() {
     openSaveModal,
     confirmSavePlaylist,
     handleQueueAll,
+    ...voiceMode,
   };
 }
 
@@ -1052,6 +1131,9 @@ function AssistantMessageItem({
   msg,
   aiAccent,
   savedGeminiKeyHint,
+  speakingMessageId,
+  isPreparingSpeech,
+  onToggleSpeak,
   onOpenPrivacy,
   onStopRequest,
   onSendPrompt,
@@ -1064,6 +1146,9 @@ function AssistantMessageItem({
   msg: AssistantMessage;
   aiAccent: string;
   savedGeminiKeyHint: string | null;
+  speakingMessageId: string | null;
+  isPreparingSpeech: boolean;
+  onToggleSpeak: (messageId: string, text: string) => void;
   onOpenPrivacy: () => void;
   onStopRequest: () => void;
   onSendPrompt: (prompt: string, options?: { skipUserBubble?: boolean; replaceId?: string }) => void;
@@ -1074,6 +1159,7 @@ function AssistantMessageItem({
   styles: ReturnType<typeof useStyles>;
 }) {
   const Colors = useAppColors();
+  const isSpeakingThis = speakingMessageId === msg.id;
 
   if (msg.role === "user") {
     return (
@@ -1176,6 +1262,27 @@ function AssistantMessageItem({
         {msg.text ? (
           <Pressable
             accessibilityRole="button"
+            accessibilityLabel={isSpeakingThis ? "Stop speaking" : "Listen to reply"}
+            onPress={() => onToggleSpeak(msg.id, msg.text)}
+            style={({ pressed }) => [styles.metaActionBtn, pressed && styles.pressedSurface]}
+          >
+            {isSpeakingThis && isPreparingSpeech ? (
+              <ActivityIndicator size={12} color={aiAccent} />
+            ) : (
+              <Ionicons
+                name={isSpeakingThis ? "stop-circle-outline" : "volume-high-outline"}
+                size={15}
+                color={isSpeakingThis ? aiAccent : Colors.subtext}
+              />
+            )}
+            <Text style={[styles.metaActionText, isSpeakingThis && { color: aiAccent }]}>
+              {isSpeakingThis ? (isPreparingSpeech ? "Speaking…" : "Stop") : "Listen"}
+            </Text>
+          </Pressable>
+        ) : null}
+        {msg.text ? (
+          <Pressable
+            accessibilityRole="button"
             accessibilityLabel="Copy reply"
             onPress={() => {
               void Clipboard.setStringAsync(msg.text);
@@ -1215,6 +1322,100 @@ function AssistantMessageItem({
   );
 }
 
+function buildAssistantHeaderOptions({
+  Colors,
+  hasMessages,
+  goBack,
+  handleClearChat,
+  onOpenPrivacy,
+  styles,
+}: {
+  Colors: ReturnType<typeof useAppColors>;
+  hasMessages: boolean;
+  goBack: () => void;
+  handleClearChat: () => void;
+  onOpenPrivacy: () => void;
+  styles: ReturnType<typeof useStyles>;
+}) {
+  return {
+    title: "Ask AI",
+    headerShown: true,
+    headerTransparent: true,
+    headerTitleAlign: "center" as const,
+    headerBackButtonDisplayMode: "minimal" as const,
+    ...(Platform.OS === "ios" ? {
+      unstable_headerRightItems: () => [
+        {
+          type: "button" as const,
+          label: "New chat",
+          icon: { type: "sfSymbol" as const, name: "square.and.pencil" as const },
+          hidesSharedBackground: true,
+          onPress: handleClearChat,
+          accessibilityLabel: "New chat",
+        },
+        {
+          type: "menu" as const,
+          label: "More",
+          icon: { type: "sfSymbol" as const, name: "ellipsis" as const },
+          hidesSharedBackground: true,
+          accessibilityLabel: "More options",
+          menu: {
+            items: [
+              {
+                type: "action" as const,
+                label: "Ask AI settings",
+                icon: { type: "sfSymbol" as const, name: "slider.horizontal.3" as const },
+                onPress: onOpenPrivacy,
+              },
+              ...(hasMessages ? [{
+                type: "action" as const,
+                label: "Clear chat",
+                icon: { type: "sfSymbol" as const, name: "trash" as const },
+                destructive: true,
+                onPress: handleClearChat,
+              }] : []),
+            ],
+          },
+        },
+      ],
+    } : {
+      headerBackVisible: false,
+      headerLeft: () => <AppTopHeaderIconButton onPress={goBack} accessibilityLabel="Back" />,
+      headerRight: () => (
+        <View style={styles.headerGroup}>
+          <AppTopHeaderIconButton
+            iconName="create-outline"
+            iconSize={19}
+            iconColor={hasMessages ? Colors.text : Colors.subtext}
+            onPress={handleClearChat}
+            accessibilityLabel="New chat"
+          />
+          <AppTopHeaderIconButton
+            iconName="ellipsis-horizontal"
+            iconSize={19}
+            onPress={onOpenPrivacy}
+            accessibilityLabel="More options"
+          />
+        </View>
+      ),
+    }),
+    headerShadowVisible: false,
+    headerStyle: { backgroundColor: "transparent" },
+    headerBackground: () => null,
+    ...(Platform.OS === "ios" ? { scrollEdgeEffects: { top: "hidden" as const, bottom: "hidden" as const } } : {}),
+    headerTintColor: Colors.text,
+    headerTitle: () => (
+      <View style={styles.headerTitleRow}>
+        <Text style={styles.headerTitle} numberOfLines={1}>Ask AI</Text>
+        <View style={styles.betaBadge}>
+          <Text style={styles.betaBadgeText}>BETA</Text>
+        </View>
+      </View>
+    ),
+    headerTitleStyle: styles.headerTitle,
+  };
+}
+
 export default function AiAssistantScreen() {
   const Colors = useAppColors();
   const { scheme } = useAppAppearance();
@@ -1251,6 +1452,22 @@ export default function AiAssistantScreen() {
     openSaveModal,
     confirmSavePlaylist,
     handleQueueAll,
+    speakingMessageId,
+    isPreparingSpeech,
+    speakMessage,
+    voiceModalOpen,
+    voicePhase,
+    voiceLevel,
+    isVoiceMuted,
+    voiceUserText,
+    voiceAssistantText,
+    voiceThinkingText,
+    voicePlaylistTitle,
+    voiceSongs,
+    openVoiceMode,
+    toggleMute,
+    interruptOrToggleMic,
+    closeVoiceMode,
   } = useAiAssistantController();
 
   const aiAccent = Colors.darkMode ? "#C4B5FD" : "#6D28D9";
@@ -1260,83 +1477,14 @@ export default function AiAssistantScreen() {
     if (router.canGoBack()) router.back();
     else router.replace("/(tabs)");
   }, []);
-  const headerOptions = useMemo(() => ({
-    title: "Ask AI",
-    headerShown: true,
-    headerTransparent: true,
-    headerTitleAlign: "center" as const,
-    headerBackButtonDisplayMode: "minimal" as const,
-    ...(Platform.OS === "ios" ? {
-      unstable_headerRightItems: () => [
-        {
-          type: "button" as const,
-          label: "New chat",
-          icon: { type: "sfSymbol" as const, name: "square.and.pencil" as const },
-          hidesSharedBackground: true,
-          onPress: handleClearChat,
-          accessibilityLabel: "New chat",
-        },
-        {
-          type: "menu" as const,
-          label: "More",
-          icon: { type: "sfSymbol" as const, name: "ellipsis" as const },
-          hidesSharedBackground: true,
-          accessibilityLabel: "More options",
-          menu: {
-            items: [
-              {
-                type: "action" as const,
-                label: "Ask AI settings",
-                icon: { type: "sfSymbol" as const, name: "slider.horizontal.3" as const },
-                onPress: () => setPrivacyOpen(true),
-              },
-              ...(hasMessages ? [{
-                type: "action" as const,
-                label: "Clear chat",
-                icon: { type: "sfSymbol" as const, name: "trash" as const },
-                destructive: true,
-                onPress: handleClearChat,
-              }] : []),
-            ],
-          },
-        },
-      ],
-    } : {
-      headerBackVisible: false,
-      headerLeft: () => <AppTopHeaderIconButton onPress={goBack} accessibilityLabel="Back" />,
-      headerRight: () => (
-        <View style={styles.headerGroup}>
-          <AppTopHeaderIconButton
-            iconName="create-outline"
-            iconSize={19}
-            iconColor={hasMessages ? Colors.text : Colors.subtext}
-            onPress={handleClearChat}
-            accessibilityLabel="New chat"
-          />
-          <AppTopHeaderIconButton
-            iconName="ellipsis-horizontal"
-            iconSize={19}
-            onPress={() => setPrivacyOpen(true)}
-            accessibilityLabel="More options"
-          />
-        </View>
-      ),
-    }),
-    headerShadowVisible: false,
-    headerStyle: { backgroundColor: "transparent" },
-    headerBackground: () => null,
-    ...(Platform.OS === "ios" ? { scrollEdgeEffects: { top: "hidden" as const, bottom: "hidden" as const } } : {}),
-    headerTintColor: Colors.text,
-    headerTitle: () => (
-      <View style={styles.headerTitleRow}>
-        <Text style={styles.headerTitle} numberOfLines={1}>Ask AI</Text>
-        <View style={styles.betaBadge}>
-          <Text style={styles.betaBadgeText}>BETA</Text>
-        </View>
-      </View>
-    ),
-    headerTitleStyle: styles.headerTitle,
-  }), [Colors.subtext, Colors.text, goBack, handleClearChat, hasMessages, setPrivacyOpen, styles.betaBadge, styles.betaBadgeText, styles.headerGroup, styles.headerTitle, styles.headerTitleRow]);
+  const headerOptions = useMemo(() => buildAssistantHeaderOptions({
+    Colors,
+    hasMessages,
+    goBack,
+    handleClearChat,
+    onOpenPrivacy: () => setPrivacyOpen(true),
+    styles,
+  }), [Colors, goBack, handleClearChat, hasMessages, setPrivacyOpen, styles]);
 
   return (
     <View style={styles.root}>
@@ -1380,6 +1528,9 @@ export default function AiAssistantScreen() {
               msg={msg}
               aiAccent={aiAccent}
               savedGeminiKeyHint={savedGeminiKeyHint}
+              speakingMessageId={speakingMessageId}
+              isPreparingSpeech={isPreparingSpeech}
+              onToggleSpeak={(id, text) => { void speakMessage(id, text); }}
               onOpenPrivacy={() => setPrivacyOpen(true)}
               onStopRequest={handleStopRequest}
               onSendPrompt={sendPrompt}
@@ -1430,6 +1581,20 @@ export default function AiAssistantScreen() {
             />
             <Pressable
               accessibilityRole="button"
+              accessibilityLabel="Open Mav Voice assistant"
+              accessibilityState={{ disabled: isGenerating }}
+              disabled={isGenerating}
+              onPress={openVoiceMode}
+              style={({ pressed }) => [
+                styles.sendButton,
+                isGenerating && styles.faded,
+                pressed && styles.faded,
+              ]}
+            >
+              <Ionicons name="mic-outline" size={19} color={Colors.text} />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
               accessibilityLabel={isGenerating ? "Stop generating" : "Send"}
               accessibilityState={{ disabled: !isGenerating && !canSend }}
               disabled={!isGenerating && !canSend}
@@ -1474,6 +1639,55 @@ export default function AiAssistantScreen() {
         saving={savingPlaylist}
         onConfirm={confirmSavePlaylist}
         styles={styles}
+      />
+
+      <VoiceAssistantModal
+        visible={voiceModalOpen}
+        phase={voicePhase}
+        voiceLevel={voiceLevel}
+        isMuted={isVoiceMuted}
+        userText={voiceUserText}
+        assistantText={voiceAssistantText}
+        thinkingText={voiceThinkingText}
+        playlistTitle={voicePlaylistTitle}
+        songs={voiceSongs}
+        onPlaySong={(song) => {
+          closeVoiceMode();
+          playSong(song, voiceSongs);
+        }}
+        onPlayPlaylist={() => {
+          if (!voiceSongs.length) return;
+          closeVoiceMode();
+          playSong(voiceSongs[0], voiceSongs);
+        }}
+        onShufflePlaylist={() => {
+          if (!voiceSongs.length) return;
+          closeVoiceMode();
+          shufflePlay(voiceSongs);
+        }}
+        onQueuePlaylist={() => {
+          if (!voiceSongs.length) return;
+          handleQueueAll(voiceSongs);
+        }}
+        onSavePlaylist={() => {
+          if (!voiceSongs.length) return;
+          closeVoiceMode();
+          openSaveModal({
+            id: "voice_playlist",
+            role: "assistant",
+            text: voiceAssistantText,
+            plan: {
+              action: "create_playlist",
+              reply: voiceAssistantText,
+              playlistTitle: voicePlaylistTitle,
+              queries: [],
+            },
+            songs: voiceSongs,
+          });
+        }}
+        onToggleMute={toggleMute}
+        onInterruptOrToggleMic={interruptOrToggleMic}
+        onClose={closeVoiceMode}
       />
     </View>
   );

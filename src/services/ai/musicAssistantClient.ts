@@ -86,17 +86,58 @@ function normalizeStringArray(raw: unknown, maxItems: number): string[] | undefi
 export function normalizeAiPlanObject(
   parsedObj: Record<string, unknown>
 ): AiMusicPlan {
-  const action = parsedObj.action as AiMusicAction;
-  if (!VALID_ACTIONS.has(action) || typeof parsedObj.reply !== "string" || !parsedObj.reply.trim()) {
+  const sourceObj =
+    parsedObj && typeof parsedObj === "object" && !Array.isArray(parsedObj)
+      ? ((parsedObj.result && typeof parsedObj.result === "object" && !Array.isArray(parsedObj.result)
+          ? parsedObj.result
+          : parsedObj.plan && typeof parsedObj.plan === "object" && !Array.isArray(parsedObj.plan)
+            ? parsedObj.plan
+            : parsedObj) as Record<string, unknown>)
+      : ({} as Record<string, unknown>);
+
+  const queries = normalizeQueryList(sourceObj.queries);
+  const songIds = normalizeStringArray(sourceObj.songIds, 50);
+  const hasTracks = queries.length > 0 || Boolean(songIds?.length);
+  const rawReply =
+    typeof sourceObj.reply === "string" && sourceObj.reply.trim()
+      ? sourceObj.reply.trim()
+      : typeof sourceObj.text === "string" && sourceObj.text.trim()
+        ? sourceObj.text.trim()
+        : typeof sourceObj.message === "string" && sourceObj.message.trim()
+          ? sourceObj.message.trim()
+          : "";
+  const rawAction = typeof sourceObj.action === "string" ? sourceObj.action.trim() : "";
+
+  let action: AiMusicAction;
+  if (VALID_ACTIONS.has(rawAction as AiMusicAction)) {
+    action = rawAction as AiMusicAction;
+  } else if (hasTracks) {
+    if (/play/i.test(rawAction)) action = "play_song";
+    else if (/queue/i.test(rawAction)) action = "queue_song";
+    else if (/playlist|mix/i.test(rawAction)) action = "create_playlist";
+    else action = "suggest_songs";
+  } else if (rawReply) {
+    action = "chat";
+  } else {
     throw new Error("Mavrixfy AI returned an incomplete response.");
   }
 
+  const reply =
+    rawReply ||
+    (action === "play_song"
+      ? "Playing that for you."
+      : action === "queue_song"
+        ? "Added to your queue."
+        : action === "create_playlist"
+          ? "Here's a playlist for you."
+          : "Here are some picks for you.");
+
   const optionalStr = (key: string) => {
-    const v = parsedObj[key];
+    const v = sourceObj[key];
     return typeof v === "string" && v.trim() ? v.trim() : undefined;
   };
-  const liveProvider = parsedObj.liveProvider === "google" || parsedObj.liveProvider === "apple-chart" ? parsedObj.liveProvider : undefined;
-  const sources = liveProvider && Array.isArray(parsedObj.sources) ? parsedObj.sources.flatMap(source => {
+  const liveProvider = sourceObj.liveProvider === "google" || sourceObj.liveProvider === "apple-chart" ? sourceObj.liveProvider : undefined;
+  const sources = liveProvider && Array.isArray(sourceObj.sources) ? sourceObj.sources.flatMap(source => {
     try {
       if (typeof source?.url !== "string" || typeof source.title !== "string") return [];
       const url = new URL(source.url);
@@ -106,29 +147,29 @@ export function normalizeAiPlanObject(
       return [];
     }
   }).slice(0, 20) : undefined;
-  const liveTracks = liveProvider && Array.isArray(parsedObj.liveTracks) ? parsedObj.liveTracks.flatMap(track =>
+  const liveTracks = liveProvider && Array.isArray(sourceObj.liveTracks) ? sourceObj.liveTracks.flatMap(track =>
     typeof track?.title === "string" && track.title.trim() && typeof track.artist === "string" && track.artist.trim()
       ? [{ title: track.title.trim().slice(0, 220), artist: track.artist.trim().slice(0, 220) }]
       : []).slice(0, 20) : undefined;
-  const duration = parsedObj.searchDurationMs;
+  const duration = sourceObj.searchDurationMs;
   const searchDurationMs = typeof duration === "number" && Number.isFinite(duration) && duration >= 0 ? duration : undefined;
 
   return {
     action,
-    reply: parsedObj.reply.trim(),
+    reply,
     vibeSummary: optionalStr("vibeSummary"),
     mood: optionalStr("mood"),
     energy: optionalStr("energy")?.toLowerCase(),
     playlistTitle: optionalStr("playlistTitle"),
     playlistDescription: optionalStr("playlistDescription"),
-    tags: normalizeStringArray(parsedObj.tags, 4),
-    followUpSuggestions: normalizeStringArray(parsedObj.followUpSuggestions, 5),
-    queries: normalizeQueryList(parsedObj.queries),
-    songIds: normalizeStringArray(parsedObj.songIds, 50),
+    tags: normalizeStringArray(sourceObj.tags, 4),
+    followUpSuggestions: normalizeStringArray(sourceObj.followUpSuggestions, 5),
+    queries,
+    songIds,
     ...(liveProvider ? { liveProvider, sources, liveTracks, searchedAt: optionalStr("searchedAt"), searchDurationMs } : {}),
     ...(liveProvider === "google" ? {
       searchSuggestions: optionalStr("searchSuggestions"),
-      searchQueries: normalizeStringArray(parsedObj.searchQueries, 5),
+      searchQueries: normalizeStringArray(sourceObj.searchQueries, 5),
     } : {}),
   };
 }
@@ -199,9 +240,59 @@ export class AiChatRequestError extends Error {
   }
 }
 
+function parseNdjsonLine(
+  line: string,
+  onProgress?: (stage: AiChatStage) => void,
+): AiMusicPlan | undefined {
+  let trimmed = line.trim();
+  if (!trimmed || trimmed.startsWith(":")) return undefined;
+  if (trimmed.startsWith("data:")) trimmed = trimmed.slice(5).trim();
+  if (!trimmed || trimmed === "[DONE]") return undefined;
+
+  let event: Record<string, unknown>;
+  try {
+    event = JSON.parse(trimmed) as Record<string, unknown>;
+  } catch {
+    return undefined;
+  }
+
+  if (event.stage === "thinking" || event.stage === "searching-google" || event.stage === "checking-chart") {
+    onProgress?.(event.stage);
+    return undefined;
+  }
+  if (event.result && typeof event.result === "object" && !Array.isArray(event.result)) {
+    return normalizeAiPlanObject(event.result as Record<string, unknown>);
+  }
+  if (typeof event.error === "string") {
+    throw new AiChatRequestError(event.error, typeof event.code === "string" ? event.code : undefined);
+  }
+  if ("action" in event || "reply" in event || "queries" in event || "plan" in event) {
+    return normalizeAiPlanObject(event);
+  }
+  return undefined;
+}
+
 async function readChatStream(response: Response, onProgress?: (stage: AiChatStage) => void): Promise<AiMusicPlan> {
-  const reader = response.body?.getReader();
-  if (!reader) throw new AiChatRequestError("Ask AI could not read the reply.");
+  const reader = typeof response.body?.getReader === "function" ? response.body.getReader() : null;
+  if (!reader) {
+    // React Native fetch responses often omit ReadableStream.getReader().
+    const raw = await response.text();
+    if (raw.length > 512_000) throw new AiChatRequestError("Ask AI returned an oversized reply.");
+    let result: AiMusicPlan | undefined;
+    for (const line of raw.split("\n")) {
+      result = parseNdjsonLine(line, onProgress);
+      if (result) break;
+    }
+    if (!result && raw.trim().startsWith("{")) {
+      try {
+        result = normalizeAiPlanObject(JSON.parse(raw) as Record<string, unknown>);
+      } catch {
+        // Fall through to incomplete reply error
+      }
+    }
+    if (!result) throw new AiChatRequestError("Ask AI returned an incomplete reply.");
+    return result;
+  }
   const decoder = new TextDecoder();
   let pending = "";
   let result: AiMusicPlan | undefined;
@@ -213,16 +304,8 @@ async function readChatStream(response: Response, onProgress?: (stage: AiChatSta
       const lines = pending.split("\n");
       pending = lines.pop() ?? "";
       for (const line of lines) {
-        if (!line.trim()) continue;
-        const event = JSON.parse(line);
-        if (event.stage === "thinking" || event.stage === "searching-google" || event.stage === "checking-chart") {
-          onProgress?.(event.stage);
-        } else if (event.result) {
-          result = normalizeAiPlanObject(event.result);
-          break;
-        } else if (typeof event.error === "string") {
-          throw new AiChatRequestError(event.error, typeof event.code === "string" ? event.code : undefined);
-        }
+        result = parseNdjsonLine(line, onProgress);
+        if (result) break;
       }
       if (done) break;
     }
@@ -616,6 +699,7 @@ export async function askMavrixfyAi(params: {
   baseUrl?: string;
   catalog?: readonly Song[];
   appContext?: boolean;
+  voiceMode?: boolean;
   signal?: AbortSignal;
   fetchImpl?: typeof fetch;
   getGeminiKey?: () => Promise<string | null>;
@@ -656,6 +740,7 @@ export async function askMavrixfyAi(params: {
           dominantLanguages: params.tasteProfile.dominantLanguages?.slice(0, 5),
         }
       } : {}),
+      ...(params.voiceMode ? { voiceMode: true } : {}),
       ...(params.history?.length ? {
         history: params.history.slice(-6).map(turn => ({
           role: turn.role,
@@ -772,7 +857,9 @@ export async function resolveAiSongQueries(
   return [...picks.values()].slice(0, targetCount);
 }
 
-export async function askMavrixfyMusic(params: Parameters<typeof askMavrixfyAi>[0]) {
+export async function askMavrixfyMusic(
+  params: Parameters<typeof askMavrixfyAi>[0] & { onPlanReady?: (plan: AiMusicPlan) => void }
+) {
   const fact = songFactRequest(params.prompt);
   const bareTitle = bareSongTitle(params.prompt);
   const titleLookup = fact ?? (bareTitle ? { title: bareTitle, artist: undefined } : undefined);
@@ -809,27 +896,35 @@ export async function askMavrixfyMusic(params: Parameters<typeof askMavrixfyAi>[
       queries: [],
       ...(followUpSuggestions ? { followUpSuggestions } : {}),
     };
+    params.onPlanReady?.(plan);
     return { plan, songs: catalog };
   }
   if (fact) {
     const plan: AiMusicPlan = { action: "chat", reply: `I couldn't verify ${fact.title} in the catalog. Try the exact title and artist.`, queries: [] };
+    params.onPlanReady?.(plan);
     return { plan, songs: [] as Song[] };
   }
   const modelPlan = await askMavrixfyAi({ ...params, baseUrl, appContext: true, catalog });
   if (modelPlan.liveProvider && modelPlan.sources?.length) {
+    const livePlan = { ...modelPlan, action: "suggest_songs" as const };
+    params.onPlanReady?.(livePlan);
     params.onProgress?.("matching-tracks");
     const songs = await resolveAiSongQueries(modelPlan.queries, undefined, params.signal, {
-      targetCount: Math.min(20, requestedSongCount(params.prompt, "suggest_songs")),
+      targetCount: Math.min(params.voiceMode ? 8 : 20, requestedSongCount(params.prompt, "suggest_songs")),
       live: true, liveTracks: modelPlan.liveTracks,
     });
-    return { plan: { ...modelPlan, action: "suggest_songs" as const }, songs };
+    return { plan: livePlan, songs };
   }
   const requestedAction = requestedPlaybackAction(params.prompt);
   const action = (modelPlan.action === "play_song" || modelPlan.action === "queue_song") && modelPlan.action !== requestedAction
     ? "suggest_songs"
     : modelPlan.action;
   const plan = { ...modelPlan, action };
-  const targetCount = requestedSongCount(params.prompt, action);
+  params.onPlanReady?.(plan);
+  const rawTargetCount = requestedSongCount(params.prompt, action);
+  const targetCount = params.voiceMode && action !== "play_song" && action !== "queue_song"
+    ? Math.min(rawTargetCount, 8)
+    : rawTargetCount;
   if (action === "chat") return { plan, songs: [] as Song[] };
 
   const candidates = new Map(catalog.map(song => [song.id, song]));
@@ -865,4 +960,290 @@ export async function askMavrixfyMusic(params: Parameters<typeof askMavrixfyAi>[
     };
   }
   return { plan, songs };
+}
+
+async function buildAssistantAuthHeaders(params: {
+  getGeminiKey?: () => Promise<string | null>;
+  getIdToken?: () => Promise<string | null>;
+}): Promise<Record<string, string>> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const geminiKey = (await params.getGeminiKey?.())?.trim();
+  if (geminiKey) {
+    headers["X-Gemini-API-Key"] = geminiKey;
+  } else {
+    const idToken = (await params.getIdToken?.())?.trim();
+    if (idToken) headers.Authorization = `Bearer ${idToken}`;
+  }
+  return headers;
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  externalSignal: AbortSignal | undefined,
+  timeoutMs: number,
+  timeoutMessage: string
+): Promise<Response> {
+  const controller = new AbortController();
+  const onAbort = () => controller.abort();
+  if (externalSignal?.aborted) {
+    controller.abort();
+  } else {
+    externalSignal?.addEventListener("abort", onAbort, { once: true });
+  }
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (err) {
+    if (isAbortLikeError(err) && !externalSignal?.aborted) {
+      throw new AiChatRequestError(timeoutMessage, "TIMEOUT");
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeout);
+    externalSignal?.removeEventListener("abort", onAbort);
+  }
+}
+
+function isTransientFetchError(err: unknown): boolean {
+  if (err instanceof AiChatRequestError) return err.code === "TIMEOUT";
+  if (!(err instanceof Error)) return false;
+  const msg = err.message.toLowerCase();
+  return msg.includes("network") || msg.includes("failed to fetch") || msg.includes("timed out");
+}
+
+function waitMs(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new Error("Request cancelled."));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new Error("Request cancelled."));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+async function postWithTimeoutAndRetry(
+  url: string,
+  headers: Record<string, string>,
+  body: string,
+  signal: AbortSignal | undefined,
+  timeoutMs: number,
+  timeoutMessage: string,
+  fallbackError: string
+): Promise<Response> {
+  let response: Response | null = null;
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      response = await fetchWithTimeout(
+        url,
+        { method: "POST", headers, body },
+        signal,
+        timeoutMs,
+        timeoutMessage
+      );
+      if (response.ok || (response.status < 500 && response.status !== 429) || attempt === 1) {
+        return response;
+      }
+    } catch (err) {
+      lastError = err;
+      if (signal?.aborted || !isTransientFetchError(err) || attempt === 1) {
+        throw err;
+      }
+    }
+    await waitMs(350, signal);
+  }
+  if (response) return response;
+  throw lastError instanceof Error ? lastError : new AiChatRequestError(fallbackError);
+}
+
+export async function transcribeVoicePrompt(params: {
+  audioBase64: string;
+  mimeType?: string;
+  baseUrl?: string;
+  signal?: AbortSignal;
+  getGeminiKey?: () => Promise<string | null>;
+  getIdToken?: () => Promise<string | null>;
+}): Promise<string> {
+  const baseUrl = requireAssistantUrl(params.baseUrl);
+  const endpoint = new URL("/api/transcribe", baseUrl).toString();
+  const headers = await buildAssistantAuthHeaders(params);
+
+  const response = await postWithTimeoutAndRetry(
+    endpoint,
+    headers,
+    JSON.stringify({
+      audioBase64: params.audioBase64,
+      mimeType: params.mimeType || "audio/mp4",
+    }),
+    params.signal,
+    15_000,
+    "Voice transcription took too long.",
+    "Could not transcribe voice input right now."
+  );
+
+  if (!response.ok) {
+    const errPayload = await response.json().catch(() => ({} as Record<string, unknown>)) as {
+      error?: unknown;
+      code?: unknown;
+    };
+    const message = typeof errPayload.error === "string" && errPayload.error.trim()
+      ? errPayload.error.trim()
+      : "Could not transcribe voice input right now.";
+    const code = typeof errPayload.code === "string" ? errPayload.code : undefined;
+    throw new AiChatRequestError(message, code);
+  }
+  const payload = await response.json().catch(() => ({} as Record<string, unknown>)) as {
+    transcript?: unknown;
+  };
+  return typeof payload.transcript === "string" ? payload.transcript.trim() : "";
+}
+
+export async function speakAssistantReply(params: {
+  text: string;
+  voiceName?: "Kore" | "Aoede" | "Puck" | "Charon" | "Fenrir";
+  baseUrl?: string;
+  signal?: AbortSignal;
+  getGeminiKey?: () => Promise<string | null>;
+  getIdToken?: () => Promise<string | null>;
+}): Promise<{ audioBase64: string; mimeType: string }> {
+  const baseUrl = requireAssistantUrl(params.baseUrl);
+  const endpoint = new URL("/api/speak", baseUrl).toString();
+  const headers = await buildAssistantAuthHeaders(params);
+
+  const response = await postWithTimeoutAndRetry(
+    endpoint,
+    headers,
+    JSON.stringify({
+      text: params.text,
+      voiceName: params.voiceName || "Kore",
+    }),
+    params.signal,
+    14_000,
+    "Voice audio took too long.",
+    "Could not generate AI voice right now."
+  );
+
+  if (!response.ok) {
+    const errPayload = await response.json().catch(() => ({} as Record<string, unknown>)) as {
+      error?: unknown;
+      code?: unknown;
+    };
+    const message = typeof errPayload.error === "string" && errPayload.error.trim()
+      ? errPayload.error.trim()
+      : "Could not generate AI voice right now.";
+    const code = typeof errPayload.code === "string" ? errPayload.code : undefined;
+    throw new AiChatRequestError(message, code);
+  }
+  const payload = await response.json().catch(() => ({} as Record<string, unknown>)) as {
+    audioBase64?: unknown;
+    mimeType?: unknown;
+  };
+  if (typeof payload.audioBase64 !== "string" || !payload.audioBase64) {
+    throw new AiChatRequestError("Could not generate AI voice right now.");
+  }
+  return {
+    audioBase64: payload.audioBase64,
+    mimeType: typeof payload.mimeType === "string" ? payload.mimeType : "audio/wav",
+  };
+}
+
+export async function askMavrixfyVoiceAudio(params: {
+  audioBase64: string;
+  mimeType?: string;
+  languages?: readonly string[];
+  currentSongTitle?: string;
+  history?: readonly AiChatTurn[];
+  tasteProfile?: AiUserTasteProfile;
+  baseUrl?: string;
+  signal?: AbortSignal;
+  getGeminiKey?: () => Promise<string | null>;
+  getIdToken?: () => Promise<string | null>;
+  onPlanReady?: (transcript: string, plan: AiMusicPlan) => void;
+}): Promise<{ transcript: string; plan: AiMusicPlan; songs: Song[] }> {
+  const baseUrl = requireAssistantUrl(params.baseUrl);
+  const endpoint = new URL("/api/voice-chat", baseUrl).toString();
+  const headers = await buildAssistantAuthHeaders(params);
+
+  const response = await postWithTimeoutAndRetry(
+    endpoint,
+    headers,
+    JSON.stringify({
+      audioBase64: params.audioBase64,
+      mimeType: params.mimeType || "audio/mp4",
+      languages: (params.languages?.length ? params.languages : ["Hindi", "English"]).slice(0, 6).join(", "),
+      context: {
+        voiceMode: true,
+        ...(params.currentSongTitle ? { currentSong: params.currentSongTitle.slice(0, 240) } : {}),
+        ...(params.tasteProfile ? {
+          tasteProfile: {
+            topArtists: params.tasteProfile.topArtists?.slice(0, 8),
+            dominantLanguages: params.tasteProfile.dominantLanguages?.slice(0, 5),
+          },
+        } : {}),
+        ...(params.history?.length ? {
+          history: params.history.slice(-4).map(turn => ({
+            role: turn.role,
+            content: redactContactDetails(turn.content).slice(0, 500),
+          })),
+        } : {}),
+      },
+    }),
+    params.signal,
+    24_000,
+    "Voice response took too long.",
+    "Mavrixfy AI could not complete the request."
+  );
+
+  if (!response.ok) {
+    const errPayload = await response.json().catch(() => ({} as Record<string, unknown>)) as {
+      error?: unknown;
+      code?: unknown;
+    };
+    const message = typeof errPayload.error === "string" && errPayload.error.trim()
+      ? errPayload.error.trim()
+      : "Mavrixfy AI could not complete the request.";
+    const code = typeof errPayload.code === "string" ? errPayload.code : undefined;
+    throw new AiChatRequestError(message, code);
+  }
+
+  const raw = await response.json() as Record<string, unknown>;
+  const transcript = typeof raw.transcript === "string" ? raw.transcript.trim() : "";
+  if (!transcript) {
+    return {
+      transcript: "",
+      plan: { action: "chat", reply: "", queries: [] },
+      songs: [],
+    };
+  }
+
+  const modelPlan = normalizeAiPlanObject(raw);
+  const requestedAction = requestedPlaybackAction(transcript);
+  const action = (modelPlan.action === "play_song" || modelPlan.action === "queue_song") && modelPlan.action !== requestedAction
+    ? "suggest_songs"
+    : modelPlan.action;
+  const plan: AiMusicPlan = { ...modelPlan, action };
+
+  params.onPlanReady?.(transcript, plan);
+
+  if (action === "chat" || !plan.queries.length) {
+    return { transcript, plan, songs: [] };
+  }
+
+  const targetCount = Math.min(requestedSongCount(transcript, action), 8);
+  try {
+    const songs = await resolveAiSongQueries(plan.queries, params.languages, params.signal, { targetCount });
+    return { transcript, plan, songs };
+  } catch (err) {
+    if (params.signal?.aborted || isAbortLikeError(err)) throw err;
+    return { transcript, plan, songs: [] };
+  }
 }

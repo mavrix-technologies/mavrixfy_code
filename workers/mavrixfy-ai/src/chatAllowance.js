@@ -41,7 +41,10 @@ export class AiChatAllowance {
         sql.exec("INSERT INTO counters VALUES ('day', ?)", day);
       }
       const userKey = `user:${userId}`;
-      if (read(userKey) >= this.perUser || read("total") >= this.global) return false;
+      if ((this.perUser > 0 && read(userKey) >= this.perUser) ||
+          (this.global > 0 && read("total") >= this.global)) {
+        return false;
+      }
       sql.exec("INSERT INTO counters VALUES (?, 1), ('total', 1) ON CONFLICT(key) DO UPDATE SET count = count + 1", userKey);
       return true;
     });
