@@ -164,8 +164,8 @@ const styles = StyleSheet.create({
   queueSong: { flex: 1, minWidth: 0 },
   queueTitle: { fontSize: 14, fontFamily: "Inter_600SemiBold" },
   queueArtist: { fontSize: 12, fontFamily: "Inter_400Regular", marginTop: 3 },
-  lyricRow: { justifyContent: "center", paddingVertical: 7 },
-  lyricText: { fontSize: 22, lineHeight: 30, fontFamily: "Inter_600SemiBold" },
+  lyricRow: { justifyContent: "center", paddingVertical: 8 },
+  lyricText: { fontSize: 24, lineHeight: 32, fontFamily: "Inter_700Bold", letterSpacing: -0.3 },
   empty: { flexGrow: 1, alignItems: "center", justifyContent: "center", gap: 12, paddingVertical: 20 },
   emptyText: { fontSize: 12, fontFamily: "Inter_500Medium", textAlign: "center", lineHeight: 18 },
 });

@@ -1,35 +1,38 @@
 import { PingPongScroll } from "@/components/PingPongScroll";
-import { IS_ANDROID,IS_IOS,IS_WEB } from "@/constants/platform";
+import { IS_ANDROID, IS_IOS, IS_WEB } from "@/constants/platform";
 import { useOptionalPlayerActions } from "@/contexts/PlayerContext";
-import { compactMap,mapFilter } from "@/lib/arrayUtils";
+import { compactMap, mapFilter } from "@/lib/arrayUtils";
 import {
-useArtworkPalette,
+  useArtworkPalette,
 } from "@/lib/colorExtractor";
 import { triggerImpact } from "@/lib/haptics";
 import { globalHomeScrollRef } from "@/lib/homeScrollRef";
 import { useLastMix } from "@/lib/lastMix";
 import * as Animated from "@/lib/nativeAnimated";
-import { expandPlayerFromMiniPlayer, expandPlayerFromMiniPlayerBounds } from "@/lib/playerUIState";
+import { expandPlayerFromMiniPlayerBounds } from "@/lib/playerUIState";
 import Reanimated from "react-native-reanimated";
 import { usePlayerDockMotion } from "./usePlayerDockMotion";
+import { prefetchPlayerArtwork } from "@/features/player/lib/prefetchPlayerArtwork";
 import { globalQueueSheetRef } from "@/lib/queueRef";
 import { useMiniPlayerSecondaryControl } from "@/lib/storage";
-import { usePlaybackNowPlaying,usePlaybackPlayState } from "@/services/audio/PlaybackEngine";
+import { usePlaybackNowPlaying, usePlaybackPlayState } from "@/services/audio/PlaybackEngine";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import * as Haptics from "expo-haptics";
 import { MusicArtwork } from "@/components/MusicArtwork";
 import { scheduleArtworkPreload } from "@/lib/artworkPreload";
+import { artworkCandidates, artworkPixelSize } from "@/services/youtube/YouTubeArtwork";
 import { useRouter } from "expo-router";
-import { useCallback,useEffect,useMemo,useRef,useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-Pressable,
-Keyboard,
-StyleSheet,
-View,
-useWindowDimensions,
-type ViewInstance,
+  Pressable,
+  Keyboard,
+  PixelRatio,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+  type ViewInstance,
 } from "react-native";
-import { Gesture,GestureDetector } from "react-native-gesture-handler";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppColors } from "@/contexts/AppearanceContext";
 import {
@@ -39,34 +42,33 @@ import {
 import { useStyles } from "./layoutStyles";
 
 import {
-MiniPlayerProgressBar,
-MiniPlayerSecondaryControlButton,
+  MiniPlayerProgressBar,
+  MiniPlayerSecondaryControlButton,
 } from "./miniPlayerComponents";
 import { useMixChipDrag } from "./useMixChipDrag";
 
 import {
-noopLongPress,
-noopPlayerAction,
+  noopLongPress,
+  noopPlayerAction,
 } from "./layoutUtils";
 import {
-NAV_ITEMS,
-getTabHref,
-type VisibleRoute,
+  NAV_ITEMS,
+  getTabHref,
+  type VisibleRoute,
 } from "./navTabConstants";
 import { MemoizedNavTabItem } from "./NavTabItem";
 import { useActiveNavTab } from "./useActiveNavTab";
 
 const MINI_SWIPE_THRESHOLD = 26;
 const miniCoverSize = 44;
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 export type AppNavBarProps = {
   hidden?: boolean;
-  /** Reuse the unchanged mini row while the route morphs; no duplicate controls. */
-  transitionPreview?: boolean;
 };
 
 // react-doctor-disable-next-line react-doctor/no-giant-component -- navigation bar component
-export function AppNavBar({ hidden = false, transitionPreview = false }: AppNavBarProps) {
+export function AppNavBar({ hidden = false }: AppNavBarProps) {
   const Colors = useAppColors();
   const styles = useStyles();
   const { push: routerPush, navigate: routerNavigate } = useRouter();
@@ -83,7 +85,7 @@ export function AppNavBar({ hidden = false, transitionPreview = false }: AppNavB
   const isIOS = IS_IOS;
   const safeInsets = useSafeAreaInsets();
   const bottomInset = Math.max(safeInsets.bottom ?? 0, 0);
-  const { width } = useWindowDimensions();
+  const { width, height: windowHeight } = useWindowDimensions();
   const isAndroid = IS_ANDROID;
   const isNarrowMobile = !isWeb && width <= 380;
   const { currentSong, queue, queueIndex } = usePlaybackNowPlaying();
@@ -97,15 +99,24 @@ export function AppNavBar({ hidden = false, transitionPreview = false }: AppNavB
   const miniPlayerSecondaryControl = useMiniPlayerSecondaryControl();
   const activeSong = currentSong ?? queue[queueIndex] ?? queue[0] ?? null;
   const hasActiveMiniPlayer = Boolean(activeSong);
+  // Warm the full-size artwork the player will request, while the mini player is idle,
+  // so the morph overlay is sharp on its very first frame (no blurry-to-sharp pop).
+  const activeCoverUrl = activeSong?.coverUrl;
+  useEffect(() => {
+    prefetchPlayerArtwork(activeCoverUrl, { width, height: windowHeight });
+  }, [activeCoverUrl, width, windowHeight]);
   const miniPlayerRef = useRef<ViewInstance>(null);
   const miniPlayerBoundsRef = useRef<{ x: number; y: number; width: number; height: number } | null>(null);
+  const loadedCoverRef = useRef<{ songId: string; coverUrl: string; uri: string } | null>(null);
   const handleMiniPlayerLayout = useCallback(() => {
     miniPlayerRef.current?.measureInWindow((x, y, width, height) => {
-      if (width > 0 && height > 0) {
-        miniPlayerBoundsRef.current = { x, y, width, height };
-      }
+      if (width > 0 && height > 0) miniPlayerBoundsRef.current = { x, y, width, height };
     });
   }, []);
+  useEffect(() => {
+    miniPlayerBoundsRef.current = null;
+    handleMiniPlayerLayout();
+  }, [bottomInset, width, windowHeight, handleMiniPlayerLayout]);
   const [failedCoverUrl, setFailedCoverUrl] = useState<string>();
   const coverFailed = failedCoverUrl === activeSong?.coverUrl;
   const artworkPalette = useArtworkPalette(activeSong?.coverUrl);
@@ -128,7 +139,7 @@ export function AppNavBar({ hidden = false, transitionPreview = false }: AppNavB
         }
         return;
       }
-      
+
       const href = getTabHref(route);
       routerNavigate(href as any);
     },
@@ -136,13 +147,14 @@ export function AppNavBar({ hidden = false, transitionPreview = false }: AppNavB
   );
 
   const openPlayer = useCallback(() => {
-    const cached = miniPlayerBoundsRef.current;
-    if (cached && activeSong?.id) {
-      expandPlayerFromMiniPlayerBounds(cached, activeSong.id, playerSectionBg, 10);
-    } else {
-      expandPlayerFromMiniPlayer(miniPlayerRef.current, activeSong?.id, playerSectionBg, 10);
-    }
-  }, [activeSong, playerSectionBg]);
+    const loaded = loadedCoverRef.current;
+    const coverUrl = activeSong?.coverUrl?.trim();
+    const loadedUri = loaded && loaded.songId === activeSong?.id && loaded.coverUrl === coverUrl ? loaded.uri : undefined;
+    const artworkUri = coverFailed ? undefined
+      : loadedUri || artworkCandidates(coverUrl, artworkPixelSize(miniCoverSize, PixelRatio.get()))[0];
+    expandPlayerFromMiniPlayerBounds(miniPlayerBoundsRef.current, activeSong?.id, playerSectionBg, 10, artworkUri);
+    if (!IS_WEB) void triggerImpact(Haptics.ImpactFeedbackStyle.Light);
+  }, [activeSong, coverFailed, playerSectionBg]);
 
   const openMiniPlayerQueue = useCallback(() => {
     globalQueueSheetRef.current?.expand();
@@ -228,8 +240,8 @@ export function AppNavBar({ hidden = false, transitionPreview = false }: AppNavB
     () =>
       Gesture.Pan()
         // Match tap slop: a small finger drift must not steal an opening tap.
-        .activeOffsetX([-10, 10])
-        .failOffsetY([-12, 12])
+        .activeOffsetX([-14, 14])
+        .failOffsetY([-14, 14])
         .runOnJS(true)
         .onUpdate((event) => {
           const rawDx = event.translationX;
@@ -288,25 +300,6 @@ export function AppNavBar({ hidden = false, transitionPreview = false }: AppNavB
     [miniSwipeX, nextSong, prevSong]
   );
 
-  const miniTapGesture = useMemo(
-    () =>
-      Gesture.Tap()
-        .runOnJS(true)
-        // eslint-disable-next-line react-hooks/refs -- The gesture invokes this callback after the tap, outside render.
-        .onEnd((_event, success) => {
-          if (!success) return;
-          openPlayer();
-          if (!IS_WEB) {
-            void triggerImpact(Haptics.ImpactFeedbackStyle.Light);
-          }
-        }),
-    [openPlayer]
-  );
-  const miniSwipeGesture = useMemo(
-    () => Gesture.Exclusive(miniPanGesture, miniTapGesture),
-    [miniPanGesture, miniTapGesture]
-  );
-
   const lastAccentRef = useRef("");
   const lastTextRef = useRef("");
 
@@ -323,7 +316,7 @@ export function AppNavBar({ hidden = false, transitionPreview = false }: AppNavB
 
   const TAB_BAR_HEIGHT = 50;
   const resolvedBottomInset = isWeb ? 0 : Math.max(bottomInset, 0);
-  const { navStyle, miniStyle } = usePlayerDockMotion(TAB_BAR_HEIGHT + resolvedBottomInset, transitionPreview);
+  const { navStyle, coverStyle } = usePlayerDockMotion(TAB_BAR_HEIGHT + resolvedBottomInset);
   const navIconSize = isNarrowMobile ? 22 : 24;
   const navLabelSize = isNarrowMobile ? 9.5 : 10.5;
   const navLabelLineHeight = 13;
@@ -368,14 +361,13 @@ export function AppNavBar({ hidden = false, transitionPreview = false }: AppNavB
   return (
     <>
       <View
-        pointerEvents={navHidden || transitionPreview ? "none" : "box-none"}
+        pointerEvents={navHidden ? "none" : "box-none"}
         accessibilityElementsHidden={navHidden}
         importantForAccessibility={navHidden ? "no-hide-descendants" : "auto"}
         style={[
           styles.wrapper,
           { bottom: 0 },
           navHidden && styles.wrapperHidden,
-          transitionPreview && { position: "relative", bottom: undefined },
         ]}
       >
         <View
@@ -387,7 +379,7 @@ export function AppNavBar({ hidden = false, transitionPreview = false }: AppNavB
             !hasActiveMiniPlayer && isIOS && styles.containerNavOnlyIOS,
           ]}
         >
-          <Reanimated.View pointerEvents="none" style={[styles.glassLayer, { backgroundColor: containerGlassBase }, miniStyle]} />
+          <View pointerEvents="none" style={[styles.glassLayer, { backgroundColor: containerGlassBase }]} />
 
           {hasActiveMiniPlayer && activeSong ? (
             <Reanimated.View
@@ -398,12 +390,15 @@ export function AppNavBar({ hidden = false, transitionPreview = false }: AppNavB
                 styles.playerSection,
                 isIOS && styles.playerSectionIOS,
                 { backgroundColor: playerSectionBg, borderBottomColor: playerSectionDivider },
-                miniStyle,
               ]}
             >
               <View style={[styles.playerRow, { height: miniPlayerHeight }]}>
-                <GestureDetector gesture={miniSwipeGesture}>
-                  <Animated.View
+                <GestureDetector gesture={miniPanGesture}>
+                  <AnimatedPressable
+                    onPress={openPlayer}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Open player, ${activeSong.title}`}
+                    hitSlop={{ top: 5, bottom: 5 }}
                     style={[
                       styles.playerLeft,
                       {
@@ -415,7 +410,7 @@ export function AppNavBar({ hidden = false, transitionPreview = false }: AppNavB
                       },
                     ]}
                   >
-                    <View style={[styles.coverWrap, { width: miniCoverSlotSize }, transitionPreview && { opacity: 0 }]}>
+                    <Reanimated.View style={[styles.coverWrap, { width: miniCoverSlotSize }, coverStyle]}>
                       {coverUrl && !coverFailed ? (
                         <MusicArtwork
                           key={activeSong.id}
@@ -430,6 +425,9 @@ export function AppNavBar({ hidden = false, transitionPreview = false }: AppNavB
                           priority="high"
                           decodeFormat="argb"
                           transition={60}
+                          onLoad={({ source }) => {
+                            loadedCoverRef.current = { songId: activeSong.id, coverUrl, uri: source.url };
+                          }}
                           onError={() => setFailedCoverUrl(coverUrl)}
                         />
                       ) : (
@@ -443,7 +441,7 @@ export function AppNavBar({ hidden = false, transitionPreview = false }: AppNavB
                           <Ionicons name="musical-notes" size={20} color={Colors.darkMode ? "rgba(255,255,255,0.72)" : Colors.subtext} />
                         </View>
                       )}
-                    </View>
+                    </Reanimated.View>
                     <View style={[styles.songInfo, isDragging && styles.songInfoDuringMixDrag]}>
                       <PingPongScroll
                         text={activeSong.title}
@@ -458,7 +456,7 @@ export function AppNavBar({ hidden = false, transitionPreview = false }: AppNavB
                         showFade={false}
                       />
                     </View>
-                  </Animated.View>
+                  </AnimatedPressable>
                 </GestureDetector>
 
                 <View style={styles.playerControls}>
@@ -598,10 +596,9 @@ export function AppNavBar({ hidden = false, transitionPreview = false }: AppNavB
               },
               !hasActiveMiniPlayer && styles.navContentNavOnly,
               navStyle,
-              transitionPreview && { display: "none" },
             ]}
           >
-            {!transitionPreview && NAV_ITEMS.map((item) => {
+            {NAV_ITEMS.map((item) => {
               const isFocused = item.route === activeTab;
 
               return (

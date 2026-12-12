@@ -5,7 +5,7 @@ import { memo,useEffect,useState } from "react";
 import { StyleSheet,View } from "react-native";
 
 const BANNER_AD_UNIT_ID = AD_UNITS.BANNER || AD_UNITS.NATIVE;
-const REQUEST_OPTIONS = { requestNonPersonalizedAdsOnly: true };
+const REQUEST_OPTIONS = { requestNonPersonalizedAdsOnly: false };
 
 interface AdMobBannerProps {
   loadDelayMs?: number;

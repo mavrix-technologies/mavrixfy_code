@@ -8,10 +8,12 @@ function load(file, dependencies, globals = {}) {
   const module = { exports: {} };
   vm.runInNewContext(ts.transpileModule(fs.readFileSync(file, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
-  }).outputText, { module, exports: module.exports, ...globals, require: withAppearanceMocks(name => {
-    if (!(name in dependencies)) throw Error(name);
-    return dependencies[name];
-  }) });
+  }).outputText, {
+    module, exports: module.exports, ...globals, require: withAppearanceMocks(name => {
+      if (!(name in dependencies)) throw Error(name);
+      return dependencies[name];
+    })
+  });
   return module.exports;
 }
 function navigationFixture() {
@@ -20,25 +22,30 @@ function navigationFixture() {
 }
 test('opening uses the existing 55px mini row and 44px artwork without changing visibility before route focus', () => {
   const f = navigationFixture();
-  f.expandPlayerFromMiniPlayer({ measureInWindow: cb => cb(0, 700, 390, 55) }, 'track', '#161616', 10);
+  const bounds = { x: 0, y: 700, width: 390, height: 55 };
+  f.expandPlayerFromMiniPlayerBounds(bounds, 'track', '#161616', 10);
   const origin = f.readMiniPlayerOrigin(f.actions[0].params.miniOrigin, 'track');
   assert.equal(origin.sheet.height, 55);
   assert.equal(origin.artwork.x, 10);
   assert.equal(origin.artwork.y, 5.5);
   assert.equal(origin.artwork.width, 44);
   assert.equal(f.playerUIStateStore.current, 'hidden');
-  f.playerUIStateStore.expandPlayer(); f.playerUIStateStore.beginCollapse();
+  f.playerUIStateStore.expandPlayer();
+  f.expandPlayerFromMiniPlayerBounds(bounds, 'track', '#161616', 10);
+  f.playerUIStateStore.beginCollapse();
+  f.expandPlayerFromMiniPlayerBounds(bounds, 'track', '#161616', 10);
+  assert.equal(f.actions.length, 1, 'an active route cannot be opened again by a repeated tap');
   assert.equal(f.playerUIStateStore.current, 'collapsing');
   f.playerUIStateStore.collapsePlayer();
   assert.equal(f.playerUIStateStore.current, 'mini');
 });
 test('deep links, invalid measurements, unrelated tracks and stale bounds fall back safely', () => {
   const f = navigationFixture();
-  f.expandPlayer(); f.expandPlayerFromMiniPlayer(null, 'track', '#161616', 10);
-  f.expandPlayerFromMiniPlayer({ measureInWindow: cb => cb(0, 0, 0, 0) }, 'track', '#161616', 10);
+  f.expandPlayer(); f.expandPlayerFromMiniPlayerBounds(null, 'track', '#161616', 10);
+  f.expandPlayerFromMiniPlayerBounds({ x: 0, y: 0, width: 0, height: 0 }, 'track', '#161616', 10);
   assert.deepEqual(f.actions, ['/player', '/player', '/player']);
   for (const input of [undefined, 'bad-json', '{}', 'null']) assert.equal(f.readMiniPlayerOrigin(input, 'track'), null);
-  f.expandPlayerFromMiniPlayer({ measureInWindow: cb => cb(0, 700, 390, 55) }, 'track', '#161616', 10);
+  f.expandPlayerFromMiniPlayerBounds({ x: 0, y: 700, width: 390, height: 55 }, 'track', '#161616', 10);
   const source = JSON.parse(f.actions.at(-1).params.miniOrigin);
   assert.equal(f.readMiniPlayerOrigin(JSON.stringify(source), 'different-track'), null);
   assert.equal(f.readMiniPlayerOrigin(JSON.stringify({ ...source, capturedAt: Date.now() - 120000 }), 'track'), null);
@@ -46,54 +53,88 @@ test('deep links, invalid measurements, unrelated tracks and stale bounds fall b
 const metrics = load('src/features/player/hooks/usePlayerLayoutMetrics.ts', {
   react: { useMemo: fn => fn() }, '@/constants/platform': { IS_WEB: false },
 });
-function frame({ entered, closing = false, moving = true, destinationArtworkReady = true, reducedMotion = false,
-  artwork = { x: 24, y: 100, width: 342, height: 342 } } = {}) {
-  const effects = [], callbacks = [], configs = [], frames = new Map(), timers = new Map(); let nextFrame = 0, nextTimer = 0;
+function frame({ reducedMotion = false, artworkUri = 'cached-mini-cover', dockMotion, deferPaint = false } = {}) {
+  const effects = [], callbacks = [], configs = [], artworkAnimations = [], timers = new Map();
+  const paintFrames = [];
   const states = [], refs = [], shared = [], deps = [], cleanups = [];
-  let stateIndex = 0, refIndex = 0, sharedIndex = 0, effectIndex = 0;
+  let nextTimer = 0, stateIndex = 0, refIndex = 0, sharedIndex = 0, effectIndex = 0;
   let dirty = false;
   const jsx = (type, props) => ({ type, props });
+  const mutable = initial => ({
+    value: initial,
+    get() { return this.value; },
+    set(value) {
+      if (value?.register) value.register(this);
+      else this.value = value;
+    },
+  });
+  const { progress, dockHidden } = dockMotion ?? { progress: mutable(0), dockHidden: mutable(0) };
+  const artworkVisibility = mutable(1), scrollY = mutable(0);
+  const artworkObscured = mutable(false);
   const component = load('src/features/player/components/PlayerContainerTransition.tsx', {
-    '@/constants/colors': require('../src/constants/colors.ts'),
     react: {
       useState: initial => {
         const slot = stateIndex++;
-        if (!(slot in states)) states[slot] = slot === 0 && entered !== undefined ? entered : initial;
-        return [states[slot], next => { if (states[slot] !== next) { states[slot] = next; dirty = true; } }];
+        if (!(slot in states)) states[slot] = initial;
+        return [states[slot], value => {
+          if (!Object.is(states[slot], value)) { states[slot] = value; dirty = true; }
+        }];
       },
-      useRef: initial => refs[refIndex++] ??= { current: initial },
       useMemo: fn => fn(),
-      useEffect: (fn, nextDeps) => {
+      useCallback: fn => fn,
+      useRef: initial => refs[refIndex++] ??= { current: initial },
+      useEffect: (fn, next) => {
         const slot = effectIndex++;
-        if (deps[slot] && nextDeps.every((value, i) => Object.is(value, deps[slot][i]))) return;
-        deps[slot] = nextDeps;
+        if (deps[slot] && next.every((value, i) => Object.is(value, deps[slot][i]))) return;
+        deps[slot] = next;
         effects.push(() => { cleanups[slot]?.(); cleanups[slot] = fn(); });
       },
     },
     'react/jsx-runtime': { jsx, jsxs: jsx },
-    'react-native': { View: 'View', PixelRatio: { get: () => 2 }, StyleSheet: { absoluteFill: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0 }, create: value => value } },
-    'react-native-reanimated': { __esModule: true, default: { View: 'Animated.View' },
-      Easing: { bezier: (...points) => points }, useAnimatedStyle: fn => ({ evaluate: fn }),
-      useReducedMotion: () => reducedMotion, useSharedValue: initial => shared[sharedIndex++] ??= {
-        current: initial, get() { return this.current; }, set(value) { this.current = value; },
-      }, cancelAnimation: () => {},
-      withDelay: (delay, value) => { configs.at(-1).delay = delay; return value; },
-      withTiming: (value, config, callback) => { if (callback) callbacks.push(callback); configs.push(config); return value; } },
+    'react-native': { View: 'View', StyleSheet: { absoluteFillObject: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0 }, create: value => value } },
+    'expo-image': { Image: 'Image' },
+    'react-native-reanimated': {
+      __esModule: true, default: { View: 'Animated.View' },
+      Easing: { bezier: (...points) => points },
+      Extrapolation: { CLAMP: 'clamp' },
+      interpolate: (value, [lo, hi], [from, to]) => from + (to - from) * Math.min(1, Math.max(0, (value - lo) / (hi - lo))),
+      useAnimatedStyle: fn => ({ evaluate: fn }), useReducedMotion: () => reducedMotion,
+      useSharedValue: initial => shared[sharedIndex++] ??= mutable(initial), cancelAnimation: () => {},
+      withTiming: (target, config, callback) => ({
+        register: sharedValue => {
+          const finish = finished => {
+            if (finished) sharedValue.set(target);
+            callback?.(finished);
+          };
+          if (sharedValue === progress) { configs.push(config); callbacks.push(finish); }
+          else artworkAnimations.push({ config, finish });
+        },
+      }),
+    },
     'react-native-worklets': { scheduleOnRN: fn => fn(), scheduleOnUI: fn => fn() },
     '../hooks/usePlayerLayoutMetrics': metrics,
-    '@/components/MusicArtwork': { MusicArtwork: 'Artwork' },
-    '@/services/youtube/YouTubeArtwork': { artworkCandidates: uri => [uri], artworkPixelSize: size => size },
-    '@/features/navigation/AppNavBar': { AppNavBar: 'OriginalAppNavBar' },
-  }, { requestAnimationFrame: fn => { frames.set(++nextFrame, fn); return nextFrame; }, cancelAnimationFrame: id => frames.delete(id),
-    setTimeout: (fn, delay) => { timers.set(++nextTimer, { fn, delay }); return nextTimer; }, clearTimeout: id => timers.delete(id) });
+    '../lib/playerMotion': {
+      PLAYER_MORPH_MS: 480,
+      playerMorphProgress: progress, playerDockArtworkHidden: dockHidden,
+    },
+  }, {
+    setTimeout: (fn, delay) => { timers.set(++nextTimer, { fn, delay }); return nextTimer; },
+    clearTimeout: id => timers.delete(id),
+    requestAnimationFrame: fn => { if (deferPaint) paintFrames.push(fn); else fn(); },
+  });
   let opened = 0, closed = 0;
-  let destinationVisibility = 0;
-  const artworkVisibility = { get: () => destinationVisibility, set: value => { destinationVisibility = value; } };
-  let props = { origin: {
-    sheet: { x: 0, y: 700, width: 390, height: 55 }, artwork: { x: 10, y: 5.5, width: 44, height: 44 }, backgroundColor: '#161616',
-  }, song: { coverUrl: 'cover' }, viewport: { width: 390, height: 854 }, routeOffset: { x: 0, y: 24 }, artwork,
-  closing, moving, artworkVisibility, destinationArtworkReady,
-  onOpenComplete: () => opened++, onCloseComplete: () => closed++, children: 'Original player content' };
+  let props = {
+    origin: {
+      sheet: { x: 13, y: 700, width: 365, height: 55 },
+      artwork: { x: 10, y: 5.5, width: 44, height: 44 },
+      backgroundColor: '#161616', artworkUri,
+    },
+    viewport: { width: 390, height: 854 }, routeOffset: { x: 3, y: 24 },
+    artwork: { x: 41, y: 150, width: 308, height: 308 },
+    closing: false, opened: false,
+    destinationArtworkReady: false, matchingTrack: true, artworkVisibility, artworkObscured, scrollY,
+    onOpenComplete: () => opened++, onCloseComplete: () => closed++, children: 'Original player content',
+  };
   const flatten = node => Object.assign({}, ...node.props.style.filter(Boolean).map(style => style.evaluate ? style.evaluate() : style));
   const render = (updates = {}) => {
     props = { ...props, ...updates };
@@ -104,21 +145,18 @@ function frame({ entered, closing = false, moving = true, destinationArtworkRead
       tree = component.PlayerContainerTransition(props);
       effects.splice(0).forEach(fn => fn());
     } while (dirty);
-    const sheet = tree.props.children;
-    const artNode = sheet.props.children[2];
-    const art = artNode && flatten(artNode);
-    const transform = art && Object.assign({}, ...art.transform);
-    return { sheet: flatten(sheet), ui: flatten(sheet.props.children[0]),
-      mini: sheet.props.children[1] && flatten(sheet.props.children[1]),
-      contentProps: sheet.props.children[0].props,
-      art: art && { ...art, width: art.width * transform.scaleX, height: art.height * transform.scaleY,
-        left: transform.translateX, top: transform.translateY, borderRadius: art.borderRadius * transform.scaleX },
-      image: artNode && artNode.props.children,
-      content: sheet.props.children[0].props.children, miniContent: sheet.props.children[1]?.props?.children };
+    const [sheet, artwork] = tree.props.children;
+    const viewport = sheet.props.children;
+    const content = viewport.props.children;
+    return { sheet: flatten(sheet), viewport: flatten(viewport), content, art: artwork && flatten(artwork), image: artwork?.props.children };
   };
-  return { ...render(), render, destinationVisibility: () => destinationVisibility,
-    effects, callbacks, configs, cleanups, frames, timers, opened: () => opened, closed: () => closed,
-    flushFrames: () => { const pending = [...frames.values()]; frames.clear(); pending.forEach(fn => fn()); },
+  return {
+    render, callbacks, configs, artworkAnimations, timers, progress, dockHidden, artworkVisibility, artworkObscured, scrollY,
+    setFlightProgress: value => shared[2].set(value),
+    paint: () => paintFrames.splice(0).forEach(fn => fn()),
+    opened: () => opened, closed: () => closed,
+    play: () => { render().image.props.onLoad(); return render(); },
+    cleanup: () => cleanups.forEach(fn => fn?.()),
     fireTimer: delay => {
       const entry = [...timers].find(([, timer]) => timer.delay === delay);
       assert(entry, `expected a ${delay}ms timer`);
@@ -126,61 +164,256 @@ function frame({ entered, closing = false, moving = true, destinationArtworkRead
     },
   };
 }
-test('the sheet morphs between measured endpoints, preserving original player content and its final layout', () => {
-  const mini = frame(), full = frame({ entered: true }), close = frame({ entered: true, closing: true });
-  assert.equal(mini.sheet.height, 55);
-  assert.equal(mini.sheet.bottom, 123);
-  assert.equal(mini.art.width, 44);
-  assert.equal(mini.art.left, 10);
-  assert.equal(full.sheet.height, 854);
-  assert.equal(full.sheet.bottom, 0);
-  assert.equal(full.sheet.borderTopLeftRadius, 24);
-  assert.equal(full.art.width, 342);
-  assert.equal(full.art.top, 100);
-  assert.equal(full.art.borderRadius, 32);
-  assert.equal(close.sheet.height, mini.sheet.height);
-  assert.equal(close.art.width, mini.art.width);
-  assert.equal(close.art.left, mini.art.left);
-  for (const f of [mini, full, close]) {
-    assert.equal(f.content, 'Original player content');
-    assert.equal(f.ui.width, 390); assert.equal(f.ui.height, 854);
-    assert.equal(f.miniContent.type, 'OriginalAppNavBar');
-    assert.equal(f.miniContent.props.transitionPreview, true);
+
+test('zoom uses fixed layout, exact dock coordinates and one image source throughout the flight', () => {
+  const f = frame();
+  const initial = f.render({ routeOffset: null });
+  initial.image.props.onLoad();
+  assert.equal(f.render().art.opacity, 0);
+  assert.equal(f.callbacks.length, 0, 'wait for the route coordinate space');
+  const start = f.render({ routeOffset: { x: 3, y: 24 } });
+  assert.deepEqual({ ...Object.assign({}, ...start.art.transform) }, {
+    translateX: 20, translateY: 681.5, scale: 44 / 308,
+  });
+  assert.equal(Object.assign({}, ...start.sheet.transform).translateY, 676);
+  assert.equal(Object.assign({}, ...start.viewport.transform).translateY, -854);
+  assert.equal(f.dockHidden.get(), 1);
+  assert.equal(f.artworkVisibility.get(), 0);
+  for (const progress of [0, 0.27, 0.51, 0.8, 1]) {
+    f.progress.set(progress);
+    f.setFlightProgress(progress);
+    const current = f.render();
+    assert.equal(current.sheet.width, undefined);
+    assert.equal(current.sheet.height, undefined);
+    assert.equal(current.sheet.opacity, undefined);
+    assert.equal(current.viewport.opacity, undefined);
+    assert.equal(current.art.width, 308);
+    assert.equal(current.image.props.source.uri, 'cached-mini-cover');
+    assert.equal(current.art.opacity, 1);
+    const controls = current.content.props.style[1].evaluate();
+    const sheetY = Object.assign({}, ...current.sheet.transform).translateY;
+    const viewportY = Object.assign({}, ...current.viewport.transform).translateY;
+    const controlsY = sheetY + viewportY + Object.assign({}, ...controls.transform).translateY;
+    const cover = Object.assign({}, ...current.art.transform);
+    assert.equal(controls.opacity, undefined);
+    assert.ok(Math.abs(854 + viewportY - 854 * progress) < 0.001, 'the visible panel expands without relayout');
+    assert.ok(cover.translateY + current.art.height * cover.scale < controlsY + 480);
   }
-  assert.equal(frame({ entered: true, moving: false }).art.opacity, 0, 'the normal carousel owns artwork after opening');
+  assert.equal(Object.assign({}, ...f.render().viewport.transform).translateY + 854, 854);
+  assert.equal(f.configs.length, 1);
+  assert.equal(f.configs[0].duration, 480);
+  assert.deepEqual(Array.from(f.configs[0].easing), [0.25, 0.1, 0.25, 1]);
 });
-test('restored smooth motion keeps the reference easing, symmetric duration and staggered fades', () => {
-  const open = frame({ entered: true }), close = frame({ entered: true, closing: true });
-  assert.equal(open.configs.at(-1).duration, 520);
-  assert.equal(close.configs.at(-1).duration, 520);
-  assert.deepEqual(Array.from(open.configs.at(-1).easing), [0.22, 1, 0.36, 1]);
-  assert.deepEqual(open.configs.map(config => config.duration), [320, 200, 280, 520]);
-  assert.equal(open.configs[0].delay, 80);
-  assert.equal(close.configs[0].delay, 0);
-  assert.equal(close.ui.opacity, 0);
-  assert.equal(close.mini.opacity, 1);
+
+test('flight waits for measured bounds and hands off in place when the carousel paints', () => {
+  const f = frame();
+  f.render({ artwork: null }).image.props.onLoad();
+  assert.equal(f.render().art.opacity, 0);
+  assert.equal(f.callbacks.length, 1, 'measuring artwork never blocks the container');
+  assert.equal(f.render().content.props.children, 'Original player content');
+  assert.equal(f.artworkVisibility.get(), 0);
+  const measured = { x: 40.75, y: 146.5, width: 308.5, height: 308.5 };
+  f.progress.set(0.12);
+  const early = f.render({ artwork: measured });
+  assert.equal(Object.assign({}, ...early.art.transform).translateY, 681.5, 'the cover starts at the dock when it joins');
+  f.callbacks[0](true);
+  f.artworkAnimations[0].finish(true);
+  const landed = f.render({ opened: true });
+  assert.equal(landed.content.props.children, 'Original player content');
+  assert.equal(landed.art.opacity, 1);
+  assert.equal(f.artworkVisibility.get(), 0);
+  const transform = Object.assign({}, ...landed.art.transform);
+  assert.equal(transform.translateX, 40.75);
+  assert.equal(transform.translateY, 146.5);
+  assert.equal(transform.scale, 308.5 / 308);
+  const lateLayout = f.render({ artwork: { ...measured, y: 180 } });
+  assert.equal(Object.assign({}, ...lateLayout.art.transform).translateY, 146.5);
+  assert.equal(f.render({ destinationArtworkReady: true }).art.opacity, 0);
+  assert.equal(f.artworkVisibility.get(), 1);
+  assert.equal(f.opened(), 1);
+  assert.equal(f.configs.length, 1, 'late artwork never restarts the zoom');
 });
-test('the transition image keeps the carousel request size before measurement and throughout both directions', () => {
-  const waiting = frame({ artwork: null }), open = frame({ entered: true }), close = frame({ entered: true, closing: true });
-  for (const f of [waiting, open, close]) {
-    assert.equal(f.image.props.size, metrics.getPlayerArtworkSize(390, 854));
-    assert.equal(f.image.props.allowDownscaling, false);
-    assert.equal(f.image.props.uri, 'cover');
+
+test('artwork handoff lets the carousel paint and keeps the overlay if closing starts between frames', () => {
+  for (const closeDuringHandoff of [false, true]) {
+    const f = frame({ deferPaint: true });
+    f.play();
+    f.callbacks[0](true);
+    f.artworkAnimations[0].finish(true);
+    assert.equal(f.render({ opened: true, destinationArtworkReady: true }).art.opacity, 1);
+    assert.equal(f.artworkVisibility.get(), 1);
+    f.paint();
+    assert.equal(f.render().art.opacity, 1);
+    if (closeDuringHandoff) f.render({ closing: true });
+    f.paint();
+    assert.equal(f.render().art.opacity, closeDuringHandoff ? 1 : 0);
   }
 });
-test('an unfinished destination retains the overlay; a decoded destination is revealed before the overlay fades', () => {
-  const waiting = frame({ entered: true, moving: false, destinationArtworkReady: false });
-  assert.equal(waiting.art.opacity, 1);
-  assert.equal(waiting.destinationVisibility(), 0);
-  assert.equal(waiting.destinationVisibility(), 0, 'the animation watchdog does not reveal an undecoded image');
-  const ready = frame({ entered: true, moving: false, destinationArtworkReady: true });
-  assert.equal(ready.destinationVisibility(), 1);
-  assert.equal(ready.art.opacity, 0);
-  assert.equal(ready.configs.at(-1).duration, 80);
-  const close = frame({ entered: true, closing: true });
-  assert.equal(close.art.opacity, 1);
-  assert.equal(close.destinationVisibility(), 0);
+
+test('a late-decoded image still zooms after the sheet lands and stays clear of the controls', () => {
+  const f = frame();
+  f.render();
+  f.progress.set(0.5);
+  assert.equal(f.render().art.opacity, 0);
+  assert.equal(f.dockHidden.get(), 0);
+  assert.equal(f.artworkVisibility.get(), 0);
+  f.callbacks[0](true);
+  f.render({ opened: true, destinationArtworkReady: true });
+  assert.equal(f.play().art.opacity, 1);
+  assert.equal(f.artworkAnimations[0].config.duration, 160);
+  const source = Object.assign({}, ...f.render().art.transform);
+  assert.equal(source.scale, 44 / 308);
+  assert.ok(source.translateY + 44 <= 458);
+  f.artworkAnimations[0].finish(true);
+  assert.equal(f.render().art.opacity, 0);
+  assert.equal(f.artworkVisibility.get(), 1);
+  assert.equal(f.opened(), 1);
 });
+
+test('an unavailable cover releases the live artwork and never starts a belated zoom', () => {
+  const f = frame();
+  f.render();
+  f.callbacks[0](true);
+  f.render({ opened: true });
+  f.fireTimer(1200);
+  assert.equal(f.render().art.opacity, 0);
+  assert.equal(f.artworkVisibility.get(), 1);
+  f.play();
+  assert.equal(f.artworkAnimations.length, 0);
+});
+
+test('reverse zoom restores the real dock and only flies visible artwork', () => {
+  for (const [offset, video] of [[0, false], [80, false], [0, true]]) {
+    const f = frame();
+    f.play();
+    f.callbacks[0](true);
+    f.artworkAnimations[0].finish(true);
+    f.render({ opened: true, destinationArtworkReady: true });
+    f.scrollY.set(offset);
+    f.artworkObscured.set(video);
+    const closing = f.render({ closing: true });
+    assert.equal(closing.art.opacity, offset === 0 && !video ? 1 : 0);
+    assert.equal(f.configs[1].duration, f.configs[0].duration);
+    assert.deepEqual(f.configs[1].easing, f.configs[0].easing);
+    f.progress.set(0.25);
+    assert.equal(Object.assign({}, ...f.render().viewport.transform).translateY, -640.5,
+      'the reverse uses the same geometry as opening');
+    f.callbacks[1](true);
+    assert.equal(f.closed(), 1);
+    assert.equal(f.dockHidden.get(), 0);
+    assert.equal(f.render().art.opacity, 0);
+  }
+});
+
+test('closing during an image handoff keeps the visible cover through the reverse zoom', () => {
+  const f = frame();
+  f.play();
+  f.callbacks[0](true);
+  f.render({ opened: true });
+  const closing = f.render({ closing: true });
+  assert.equal(closing.art.opacity, 1);
+  assert.equal(f.artworkVisibility.get(), 0);
+  f.progress.set(0.5);
+  assert.equal(f.render().art.opacity, 1);
+  f.callbacks[1](true);
+  assert.equal(f.dockHidden.get(), 0);
+});
+
+test('a late dock measurement and image decode still enable a measured reverse zoom', () => {
+  const f = frame();
+  f.render({ routeOffset: null, artwork: null });
+  f.fireTimer(34);
+  f.render();
+  f.callbacks[0](true);
+  f.play();
+  const bounds = { x: 41, y: 150, width: 308, height: 308 };
+  f.render({ opened: true, artwork: bounds, routeOffset: { x: 3, y: 24 } });
+  f.artworkAnimations[0].finish(true);
+  f.render({ destinationArtworkReady: true });
+  const closing = f.render({ closing: true });
+  assert.equal(closing.art.opacity, 1);
+  assert.equal(Object.assign({}, ...closing.art.transform).translateY, bounds.y);
+  f.progress.set(0.5);
+  f.setFlightProgress(0.5);
+  const halfway = Object.assign({}, ...f.render().art.transform);
+  assert.equal(halfway.translateY, (681.5 + bounds.y) / 2);
+  assert.equal(f.closed(), 0);
+  f.callbacks[1](true);
+  assert.equal(f.closed(), 1);
+});
+
+test('rapid open, reverse, and reopen share a clean dock across repeated cycles', () => {
+  const { progress, dockHidden } = frame();
+  for (const interruption of [0.08, 0.45, 0.95]) {
+    const f = frame({ dockMotion: { progress, dockHidden } });
+    const start = f.play();
+    assert.equal(start.art.opacity, 1);
+    assert.equal(progress.get(), 0);
+    progress.set(interruption);
+    f.render({ closing: true });
+    assert.equal(progress.get(), interruption);
+    f.callbacks[0](false);
+    assert.equal(f.opened(), 0);
+    f.callbacks[1](true);
+    assert.equal(f.closed(), 1);
+    assert.equal(progress.get(), 0);
+    assert.equal(dockHidden.get(), 0);
+    f.cleanup();
+    assert.equal(f.timers.size, 0);
+  }
+});
+
+test('an interrupted open cannot complete after closing and watchdogs release the dock', () => {
+  const f = frame();
+  f.play();
+  f.progress.set(0.5);
+  f.render({ closing: true });
+  f.callbacks[0](false);
+  f.callbacks[0](true);
+  assert.equal(f.opened(), 0);
+  f.fireTimer(1280);
+  assert.equal(f.closed(), 0, 'a missed callback cannot jump to the dock');
+  assert.equal(f.configs.length, 3, 'the remaining motion is retried');
+  f.callbacks.at(-1)(true);
+  assert.equal(f.closed(), 1);
+  assert.equal(f.dockHidden.get(), 0);
+  f.callbacks[1](true);
+  assert.equal(f.closed(), 1);
+  f.cleanup();
+  assert.equal(f.timers.size, 0);
+});
+
+test('a missed callback after the dock is reached finishes without replaying the transition', () => {
+  const f = frame();
+  f.play();
+  f.callbacks[0](true);
+  f.render({ opened: true, destinationArtworkReady: true });
+  f.render({ closing: true });
+  f.progress.set(0);
+  f.fireTimer(1280);
+  assert.equal(f.closed(), 1);
+  assert.equal(f.dockHidden.get(), 0);
+  assert.equal(f.configs.length, 2);
+});
+
+test('reduced motion and deep links skip artwork preparation and preserve the slide path', () => {
+  for (const [options, props, duration] of [
+    [{ reducedMotion: true }, {}, 0],
+    [{}, { origin: null }, 480],
+  ]) {
+    const f = frame(options);
+    const opened = f.render({ ...props, opened: true });
+    assert.equal(opened.image, undefined);
+    assert.equal(opened.sheet.opacity, undefined);
+    assert.equal(Object.assign({}, ...opened.sheet.transform).translateY, 854);
+    assert.equal(f.configs[0].duration, duration);
+    f.callbacks[0](true);
+    assert.equal(f.opened(), 1);
+    f.cleanup();
+    assert.equal(f.timers.size, 0);
+  }
+});
+
 test('artwork coordinates use the visible scrolled card, independent of queue index and sheet translation', () => {
   const { getRelativeArtworkRect } = load('src/features/player/hooks/usePlayerArtworkMeasurement.ts', {
     react: {}, 'react-native': {}, 'react-native-reanimated': {}, 'react-native-worklets': {}, './usePlayerLayoutMetrics': metrics,
@@ -200,137 +433,23 @@ test('artwork coordinates use the visible scrolled card, independent of queue in
   assert.equal(getRelativeArtworkRect({ ...card, pageX: 365 }, container, 308, 2), null, 'wait for initialScrollIndex');
   assert.equal(getRelativeArtworkRect({ ...card, width: 231, height: 231 }, container, 308, 2), null, 'ignore carousel scaling during alignment');
   assert.equal(getRelativeArtworkRect({ ...card, pageY: NaN }, container, 308, 2), null);
-  assert.equal(getRelativeArtworkRect({ ...card, pageY: 374 }, container, 308, 2), null, 'reject mid-translation offset overlapping controls');
-  assert.equal(getRelativeArtworkRect({ ...card, pageY: 50 }, container, 308, 2), null, 'reject card offset overlapping header');
+  assert.equal(getRelativeArtworkRect({ ...card, pageY: 650 }, container, 308, 2), null, 'reject a card clipped by the viewport');
+  assert.equal(getRelativeArtworkRect({ ...card, pageY: 12 }, container, 308, 2), null, 'reject a card above the viewport');
 });
-test('opening waits for artwork layout; interrupted closing cannot remove the native route', () => {
-  const waiting = frame({ artwork: null });
-  assert.equal(waiting.frames.size, 0);
-  assert.equal(waiting.timers.size, 1, 'slow layout gets a bounded fallback without guessed artwork coordinates');
-  assert.equal(waiting.art.left, 10);
-  assert.equal(waiting.art.top, 5.5);
-  const f = frame({ entered: true, closing: true });
-  assert.equal(f.closed(), 0);
-  f.callbacks[0](false); assert.equal(f.closed(), 0);
-  f.callbacks[0](true); assert.equal(f.closed(), 1);
-  f.cleanups.forEach(cleanup => cleanup?.());
-});
-
-test('a queued successful completion cannot navigate after cleanup', () => {
-  for (const closing of [false, true]) {
-    const f = frame({ entered: true, closing });
-    f.cleanups.forEach(cleanup => cleanup?.());
-    f.callbacks[0](true);
-    assert.equal(f.opened(), 0);
-    assert.equal(f.closed(), 0);
-  }
-});
-
-test('missing artwork bounds fall back to a usable full player and can still close', () => {
-  const f = frame({ artwork: null });
-  assert.equal(f.opened(), 0);
-  f.fireTimer(400);
-  const opened = f.render();
-  assert.equal(opened.sheet.height, 854);
-  assert.equal(opened.art, false, 'fallback never invents a destination for the shared image');
-  assert.equal(f.destinationVisibility(), 1);
-  f.callbacks.at(-1)(true);
-  assert.equal(f.opened(), 1);
-  f.render({ moving: false });
-  f.render({ closing: true, moving: true });
-  f.callbacks.at(-1)(true);
-  assert.equal(f.closed(), 1);
-  assert.equal(f.timers.size, 0);
-});
-
-test('a late valid layout takes the measured morph and cancels the layout fallback', () => {
-  const f = frame({ artwork: null });
-  f.render({ artwork: { x: 30, y: 110, width: 330, height: 330 } });
-  f.flushFrames();
-  const opened = f.render();
-  assert.equal(opened.art.left, 30);
-  assert.equal(opened.art.top, 110);
-  assert.equal(opened.art.width, 330);
-  assert.equal([...f.timers.values()].some(timer => timer.delay === 400), false);
-  f.callbacks.at(-1)(true);
-  assert.equal(f.timers.size, 0);
-});
-
-test('callback and layout changes cannot restart an in-flight morph or shift its image', () => {
-  const f = frame({ entered: true });
-  const initialAnimations = f.configs.length;
-  let completed = 0;
-  for (let i = 0; i < 20; i++) {
-    const next = f.render({ onOpenComplete: () => completed++,
-      artwork: { x: 80 + i, y: 140, width: 230, height: 230 } });
-    assert.equal(next.art.left, 24);
-    assert.equal(next.art.width, 342);
-  }
-  assert.equal(f.configs.length, initialAnimations);
-  f.callbacks[0](true);
-  assert.equal(completed, 1, 'the latest callback receives the original completion');
-  assert.equal(f.timers.size, 0);
-});
-
-test('lost native completions settle opening and closing exactly once', () => {
-  for (const closing of [false, true]) {
-    const f = frame({ entered: true, closing });
-    f.callbacks[0](false);
-    assert.equal(f.opened() + f.closed(), 0);
-    f.fireTimer(820);
-    assert.equal(f.opened(), closing ? 0 : 1);
-    assert.equal(f.closed(), closing ? 1 : 0);
-    f.callbacks[0](true);
-    assert.equal(f.opened() + f.closed(), 1, 'a delayed success cannot complete twice');
-    assert.equal(f.timers.size, 0);
-  }
-});
-
-test('rapid close during mounting or opening cancels stale completions and releases recovery timers', () => {
-  for (let i = 0; i < 25; i++) {
-    const f = frame({ artwork: i % 2 ? null : { x: 24, y: 100, width: 342, height: 342 } });
-    if (i % 2 === 0) { f.flushFrames(); f.render(); }
-    const oldCallbacks = [...f.callbacks];
-    f.render({ closing: true });
-    oldCallbacks.forEach(callback => callback(true));
-    assert.equal(f.opened(), 0);
-    f.fireTimer(820);
-    assert.equal(f.closed(), 1);
-    f.cleanups.forEach(cleanup => cleanup?.());
-    assert.equal(f.frames.size, 0);
-    assert.equal(f.timers.size, 0);
-  }
-});
-
-test('unmount cancels layout and completion recovery; reduced motion needs no shared image', () => {
-  for (const entered of [false, true]) {
-    const f = frame({ entered });
-    const queuedTimers = [...f.timers.values()];
-    f.cleanups.forEach(cleanup => cleanup?.());
-    assert.equal(f.timers.size, 0);
-    assert.equal(f.frames.size, 0);
-    queuedTimers.forEach(timer => timer.fn());
-    f.callbacks.forEach(callback => callback(true));
-    assert.equal(f.opened() + f.closed(), 0);
-  }
-  const reduced = frame({ reducedMotion: true, artwork: null });
-  assert.equal(reduced.sheet.height, 854);
-  assert.equal(reduced.art, false);
-  assert.equal(reduced.destinationVisibility(), 1);
-  reduced.callbacks[0](true);
-  assert.equal(reduced.opened(), 1);
-});
-
 function measurementFixture(web) {
   const refs = [], effects = [], frames = new Map(), commits = [], containerCallbacks = [], artCallbacks = [];
   let nextFrame = 0, value = null;
   const hook = load('src/features/player/hooks/usePlayerArtworkMeasurement.ts', {
-    react: { useCallback: fn => fn, useRef: initial => ({ current: initial }),
+    react: {
+      useCallback: fn => fn, useRef: initial => ({ current: initial }),
       useState: initial => [initial, update => { value = typeof update === 'function' ? update(value) : update; }],
-      useEffect: fn => effects.push(fn) },
+      useEffect: fn => effects.push(fn)
+    },
     'react-native': { PixelRatio: { get: () => 2 } },
-    'react-native-reanimated': { useAnimatedRef: () => { const ref = { current: null }; refs.push(ref); return ref; },
-      measure: ref => ref.current.bounds },
+    'react-native-reanimated': {
+      useAnimatedRef: () => { const ref = { current: null }; refs.push(ref); return ref; },
+      measure: ref => ref.current.bounds
+    },
     'react-native-worklets': { scheduleOnUI: fn => fn(), scheduleOnRN: (fn, ...args) => commits.push(() => fn(...args)) },
     './usePlayerLayoutMetrics': metrics, '@/constants/platform': { IS_WEB: web },
   }, { requestAnimationFrame: fn => { frames.set(++nextFrame, fn); return nextFrame; }, cancelAnimationFrame: id => frames.delete(id) });
@@ -344,8 +463,10 @@ function measurementFixture(web) {
     containerCallbacks.shift()(0, 24, 390, 854);
     artCallbacks.shift()((390 - size) / 2, 24 + y, size, size);
   };
-  return { ...result, refs, frames, flushFrames, commits, respondWeb, value: () => value,
-    cleanup: () => cleanups.forEach(fn => fn?.()) };
+  return {
+    ...result, refs, frames, flushFrames, commits, respondWeb, value: () => value?.rect ?? null,
+    cleanup: () => cleanups.forEach(fn => fn?.())
+  };
 }
 
 test('measurement requests coalesce and reject stale results from the UI runtime', () => {
@@ -413,21 +534,23 @@ test('artwork measurement attaches outside the animated scale/parallax layer', (
   const jsx = (type, props) => ({ type, props });
   const interpolated = { interpolate: () => interpolated };
   const { PlayerTrackCarousel } = load('src/features/player/components/PlayerTrackCarousel.tsx', {
-    react: { memo: fn => fn, useCallback: fn => fn, useEffect() {}, useState: fn => [fn()] },
+    react: { memo: fn => fn, useCallback: fn => fn, useEffect() { }, useState: fn => [fn()] },
     'react/jsx-runtime': { jsx, jsxs: jsx },
     'react-native': { View: 'View' },
     'react-native-gesture-handler': { FlatList: 'List', Pressable: 'Pressable' },
     'react-native-reanimated': { __esModule: true, default: { View: 'ReanimatedView' }, useAnimatedStyle: fn => fn() },
-    '@/lib/nativeAnimated': { Value: function () {}, createAnimatedComponent: value => value, add: () => interpolated, multiply: () => interpolated },
+    '@/lib/nativeAnimated': { Value: function () { }, createAnimatedComponent: value => value, add: () => interpolated, multiply: () => interpolated },
     '@expo/vector-icons/Ionicons': { __esModule: true, default: 'Icon' },
     '@/constants/colors': { __esModule: true, default: {} },
     '../styles/playerScreenStyles': { styles: {} },
     './PlayerArtworkViews': { StableArtworkImage: 'Image' },
   });
-  const ref = { current: null }, onLayout = () => {};
+  const ref = { current: null }, onLayout = () => { };
   const item = { song: { id: 'track', coverUrl: 'cover' }, artworkKey: 'track' };
-  const tree = PlayerTrackCarousel({ artworkQueue: [item], artworkSize: 308, activeQueueIndex: 0,
-    scrollX: interpolated, pageSnapInterval: 324, transitionArtworkRef: ref, onArtworkLayout: onLayout });
+  const tree = PlayerTrackCarousel({
+    artworkQueue: [item], artworkSize: 308, activeQueueIndex: 0,
+    scrollX: interpolated, pageSnapInterval: 324, transitionArtworkRef: ref, onArtworkLayout: onLayout
+  });
   const card = tree.props.children.props.renderItem({ item, index: 0 });
   assert.equal(card.type, 'Pressable');
   assert.equal(card.props.ref, ref);

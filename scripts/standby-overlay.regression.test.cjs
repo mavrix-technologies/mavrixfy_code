@@ -18,8 +18,9 @@ function load(file, dependencies = {}, globals = {}) {
   return module.exports;
 }
 
-const layoutModule = load("src/features/player/components/standByLayout.ts");
-const { getStandByLayout } = layoutModule;
+const colorMathModule = load("src/lib/colorMath.ts");
+const layoutModule = load("src/features/player/components/standByLayout.ts", { "@/lib/colorMath": colorMathModule });
+const { getStandByBackdropPalette, getStandByLayout } = layoutModule;
 const lyricsModule = load("src/features/player/components/standByLyrics.ts");
 const noInsets = { top: 0, left: 0, right: 0, bottom: 0 };
 
@@ -183,6 +184,10 @@ function fixture(options = {}) {
     "expo-battery": { BatteryState: { CHARGING: 2 }, useBatteryLevel: () => batteryLevel, useBatteryState: () => batteryState },
     "@expo/vector-icons": { MaterialIcons: "MaterialIcons", Ionicons: "Ionicons", MaterialCommunityIcons: "MaterialCommunityIcons" },
     "react-native-safe-area-context": { SafeAreaProvider: "SafeAreaProvider", SafeAreaView: "SafeAreaView", useSafeAreaInsets: () => options.insets ?? noInsets },
+    "expo-blur": { BlurView: "BlurView" },
+    "expo-linear-gradient": { LinearGradient: "LinearGradient" },
+    "@/lib/colorMath": load("src/lib/colorMath.ts"),
+    "react-native-svg": { __esModule: true, default: "Svg", Defs: "Defs", Image: "SvgImage", LinearGradient: "SvgLinearGradient", Mask: "Mask", Rect: "Rect", Stop: "Stop" },
     "@/lib/nativeAnimated": animated, "@/lib/appActivity": { useAppIsActive: () => foreground },
     "@/components/PingPongScroll": { PingPongScroll: "PingPongScroll" },
     "@/components/PlayerSlider": { PlayerSlider: "PlayerSlider" },
@@ -310,11 +315,12 @@ test("accessibility actions wake controls, expose toggle state, and invoke the e
   const calls = [];
   const overlay = f.mount(f.StandByOverlay, props({ isShuffled: true, repeatMode: "one", onExitStandBy: () => calls.push("exit"), onTouchActivity: () => calls.push("wake") }));
   const tree = overlay.render();
-  find(tree, element => element.props.accessibilityLabel === "Exit StandBy").props.onPress();
-  assert.deepEqual(calls, ["wake", "exit"]);
+  assert.equal(find(tree, element => element.props.accessibilityLabel === "More options"), undefined, "3-dot menu removed");
   assert.equal(find(tree, element => element.props.accessibilityLabel === "Shuffle").props.accessibilityState.selected, true);
   assert.equal(find(tree, element => element.props.accessibilityLabel === "Repeat: one").props.accessibilityState.selected, true);
   assert.ok(find(tree, element => element.type === "ScrollView"));
+  find(tree, element => element.props.accessibilityLabel === "Close StandBy").props.onPress();
+  assert.deepEqual(calls, ["wake", "exit"]);
 });
 
 test("tiny landscape windows keep controls in one accessible horizontally scrollable row", () => {
@@ -335,20 +341,21 @@ function progressFixture(f, overrides) {
   return { component: f.mount(child.type, child.props), props: child.props };
 }
 
-test("the original single night button cycles Classic, Night and Ambient without a style-chip row", () => {
+test("header appearance toggle cycles only between Ambient and Night modes", () => {
   const f = fixture();
   const calls = [];
   const overlayProps = props({ onTouchActivity: () => calls.push("wake"), onSelectStyle: value => calls.push(value) });
   const overlay = f.mount(f.StandByOverlay, overlayProps);
-  for (const [name, value, next] of [["Classic", "classic", "Night"], ["Night", "night", "Ambient"], ["Ambient", "ambient", "Classic"]]) {
+  for (const [name, value, next] of [["Ambient", "ambient", "Night"], ["Night", "night", "Ambient"], ["Ambient", "classic", "Night"]]) {
     const tree = overlay.render({ ...overlayProps, standByStyle: value });
     const button = find(tree, element => element.props.accessibilityLabel === `StandBy style: ${name}`);
+    assert.ok(button, "appearance toggle is rendered directly in header");
     assert.equal(button.props.accessibilityValue.text, name);
     assert.equal(button.props.accessibilityHint, `Switch to ${next}`);
-    assert.equal(find(tree, element => element.props.accessibilityLabel === "StandBy Classic style"), undefined);
+    assert.equal(find(tree, element => element.props.accessibilityLabel === "StandBy style: Classic"), undefined);
     button.props.onPress();
   }
-  assert.deepEqual(calls, ["wake", "night", "wake", "ambient", "wake", "classic"]);
+  assert.deepEqual(calls, ["wake", "night", "wake", "ambient", "wake", "night"]);
 });
 
 test("only visible Ambient mounts the backdrop; all styles retain identical controls geometry", async () => {
@@ -385,40 +392,77 @@ test("Ambient content is open over the full-screen background with no bordered p
   overlay.unmount();
 });
 
-test("clock shows midnight, noon and afternoon in twelve-hour time with AM/PM", () => {
-  for (const [hour, minute, expected] of [[0, 0, "12:00 AM"], [12, 0, "12:00 PM"], [13, 5, "1:05 PM"], [23, 59, "11:59 PM"]]) {
-    const f = fixture();
-    f.setTime(new Date(2026, 9, 10, hour, minute).getTime());
-    const overlay = f.mount(f.StandByOverlay, props());
-    const child = find(overlay.render(), element => element.type?.name === "StandByClock");
-    const clock = f.mount(child.type, child.props);
-    const time = find(clock.render(), element => element.type === "Text" && element.props.adjustsFontSizeToFit);
-    assert.equal(time.props.children[0], expected);
-    clock.unmount(); overlay.unmount();
-  }
+test("StandBy omits top indicator line and exits directly from header close button", () => {
+  const f = fixture();
+  const calls = [];
+  const overlay = f.mount(f.StandByOverlay, props({ onExitStandBy: () => calls.push("exit"), onTouchActivity: () => calls.push("wake") }));
+  const tree = overlay.render();
+  assert.equal(find(tree, element => element.props.accessibilityLabel === "Exit StandBy"), undefined);
+  const close = find(tree, element => element.props.accessibilityLabel === "Close StandBy");
+  assert.ok(close, "header provides Close StandBy exit action directly");
+  close.props.onPress();
+  assert.deepEqual(calls, ["wake", "exit"]);
+  overlay.unmount();
 });
 
-test("only Queue and Lyrics remain in the action row and both open inline", () => {
+test("Night appearance applies non-black crimson surface with seamless left-right gradient and red sliders", () => {
+  const f = fixture();
+  const overlay = f.mount(f.StandByOverlay, props({ standByStyle: "night", onChangeVolume: () => {}, song: { id: "s1", title: "Track", artist: "Artist", coverUrl: "https://example.test/cover.jpg", duration: 180 } }));
+  const tree = overlay.render();
+  assert.notEqual(tree.props.style[1].backgroundColor, "#000000");
+  assert.equal(tree.props.style[1].backgroundColor, "#2B080E");
+  const gradients = [];
+  const collectGradients = (node) => {
+    if (!node || typeof node !== "object") return;
+    if (node.type === "LinearGradient") gradients.push(node);
+    const children = Array.isArray(node.props?.children) ? node.props.children : [node.props?.children];
+    for (const child of children) collectGradients(child);
+  };
+  collectGradients(tree);
+  assert.ok(gradients.length >= 2, "night mode renders crimson bridge gradient and full-width glaze");
+  const marquees = [];
+  const collectMarquees = (node) => {
+    if (!node || typeof node !== "object") return;
+    if (node.type === "PingPongScroll") marquees.push(node);
+    const children = Array.isArray(node.props?.children) ? node.props.children : [node.props?.children];
+    for (const child of children) collectMarquees(child);
+  };
+  collectMarquees(tree);
+  assert.ok(marquees.every(el => el.props.showFade === false), "night mode avoids black text fade boxes over artwork backdrop");
+  const progress = f.mount(find(tree, el => el.type?.name === "StandByProgress").type, find(tree, el => el.type?.name === "StandByProgress").props);
+  assert.equal(find(progress.render(), el => el.type === "PlayerSlider").props.fillColor, "#FF3B30");
+  const volume = find(tree, el => el.props.testID === "standby-volume");
+  assert.equal(find(volume, el => el.type === "PlayerSlider").props.fillColor, "#FF3B30");
+  assert.equal(find(tree, el => el.type === "StandByActions").props.isNightMode, true);
+  progress.unmount();
+  overlay.unmount();
+});
+
+test("StandBy right panel palette maintains readable white contrast even on pure white artwork", () => {
+  const lightPalette = getStandByBackdropPalette("#FFFFFF", "#FFFFFF");
+  assert.equal(lightPalette.isLightCover, true);
+  assert.ok(colorMathModule.getContrastRatio("#FFFFFF", lightPalette.panelHex) >= 5.2);
+  assert.ok(colorMathModule.getContrastRatio("#FFFFFF", lightPalette.deepHex) >= 5.2);
+  const skyPalette = getStandByBackdropPalette("#243B55", "#6D8992");
+  assert.ok(colorMathModule.getContrastRatio("#FFFFFF", skyPalette.panelHex) >= 5.2);
+});
+
+test("Apple Music bottom action bar centers Lyrics, Timer and Queue icons with active state", () => {
   const f = fixture(); const calls = [];
   const { StandByActions } = load("src/features/player/components/StandByActions.tsx", {
     react: f.react, "react-native": f.native,
-    "@expo/vector-icons": { MaterialIcons: "MaterialIcons", Ionicons: "Ionicons" },
+    "@expo/vector-icons": { MaterialIcons: "MaterialIcons", MaterialCommunityIcons: "MaterialCommunityIcons", Ionicons: "Ionicons" },
     "./standByLayout": layoutModule,
   }, { React: f.react });
-  const actionsProps = { primaryColor: "#fff", secondaryColor: "#ddd", onSelectPanel: value => calls.push(value), onTouchActivity: () => calls.push("wake") };
+  const actionsProps = { primaryColor: "#fff", secondaryColor: "#ddd", activePanel: "lyrics", isShuffled: true, onSelectPanel: value => calls.push(value), onTouchActivity: () => calls.push("wake") };
   const actions = f.mount(StandByActions, actionsProps);
   const tree = actions.render();
   assert.equal(tree.props.style.flexWrap, undefined, "the default single row needs no wrapping override");
-  assert.equal(tree.props.style.alignItems, "flex-start");
+  assert.equal(tree.props.style.alignItems, "center");
   assert.equal(tree.props.style.justifyContent, "space-between");
-  const overlay = f.mount(f.StandByOverlay, props());
-  const playback = overlay.render();
-  const shuffle = find(playback, element => element.props.accessibilityLabel === "Shuffle");
-  const repeat = find(playback, element => element.props.accessibilityLabel === "Repeat: off");
   const buttons = tree.props.children.filter(child => child?.type === "Pressable");
-  assert.equal(buttons[0].props.children[0].props.style[0].width, shuffle.props.style[0].width, "Queue shares Shuffle's left-edge center");
-  assert.equal(buttons[2].props.children[0].props.style[0].width, repeat.props.style[0].width, "Lyrics shares Repeat's right-edge center");
-  overlay.unmount();
+  assert.equal(buttons[0].props.style.width, layoutModule.STANDBY_CONTROL_SIZE);
+  assert.equal(buttons[0].props.accessibilityState.selected, true);
   assert.equal(find(tree, element => element.type === "Modal"), undefined);
   assert.equal(buttons.length, 3);
   assert.equal(find(tree, element => element.props.accessibilityLabel === "Show song options"), undefined);
@@ -431,8 +475,11 @@ test("StandBy Ambient uses artwork and colors without mounting any media player"
   const f = fixture();
   const { StandByAmbientBackdrop } = load("src/features/player/components/StandByAmbientBackdrop.tsx", {
     react: f.react, "react-native": f.native, "expo-image": { Image: "Image" },
+    "expo-blur": { BlurView: "BlurView" },
     "@/components/MusicArtwork": { MusicArtwork: "MusicArtwork" },
     "expo-linear-gradient": { LinearGradient: "LinearGradient" },
+    "@/lib/colorMath": colorMathModule,
+    "./standByLayout": layoutModule,
   }, { React: f.react });
   const backdropProps = { song: { id: "song", coverUrl: "https://example.test/cover.jpg" }, accentColor: "#3f8faa", backgroundColor: "#223344", reduceMotion: false };
   const backdrop = f.mount(StandByAmbientBackdrop, backdropProps);
@@ -450,10 +497,10 @@ test("StandBy Ambient uses artwork and colors without mounting any media player"
   backdrop.unmount();
 });
 
-test("Queue and Lyrics replace controls in the same half and Back restores controls without moving artwork", () => {
+test("Queue and Lyrics replace controls in the same half and toggling restores controls without moving artwork", () => {
   for (const dimensions of [{ width: 844, height: 390, fontScale: 1 }, { width: 568, height: 320, fontScale: 2 }, { width: 320, height: 240, fontScale: 2 }]) {
     const f = fixture({ dimensions });
-    const overlay = f.mount(f.StandByOverlay, props());
+    const overlay = f.mount(f.StandByOverlay, props({ song: { id: "s1", title: "Track", artist: "Artist", coverUrl: "https://example.test/cover.jpg", duration: 180.5 } }));
     const tree = overlay.render();
     const root = find(tree, element => element.props.testID === "standby-viewport");
     assert.equal(root.props.style[0].alignItems, "stretch", "artwork and controls share top/bottom edges");
@@ -471,10 +518,16 @@ test("Queue and Lyrics replace controls in the same half and Back restores contr
       const switched = overlay.render();
       assert.deepEqual(find(switched, element => element.props.testID === "standby-content").props.style, initialStyle);
       assert.equal(find(switched, element => element.type === "StandBySidePanel").props.panel, view);
+      if (artwork) {
+        assert.ok(find(switched, element => element.type === "Svg"), "seamless full-bleed artwork stays active during Queue/Lyrics");
+        assert.equal(find(find(switched, element => element.props.testID === "standby-artwork"), element => element.type === "Image"), undefined, "artwork does not revert to a plain card");
+      }
       assert.equal(find(switched, element => element.type?.name === "StandByProgress"), undefined);
       assert.equal(find(switched, element => element.props.accessibilityLabel === "Pause"), undefined);
-      find(switched, element => element.props.accessibilityLabel === "Back to player controls").props.onPress();
-      assert.ok(find(overlay.render(), element => element.type === "StandByActions"));
+      find(switched, element => element.type === "StandByActions").props.onSelectPanel(view);
+      const restored = overlay.render();
+      assert.equal(find(restored, element => element.type === "StandBySidePanel"), undefined);
+      assert.ok(find(restored, element => element.props.accessibilityLabel === "Pause"));
     }
     const layout = getStandByLayout(dimensions.width, dimensions.height, dimensions.fontScale, noInsets);
     assert.equal(layout.controlsWidth + layout.artworkColumnWidth + layout.gap, layout.contentWidth);
@@ -493,12 +546,14 @@ test("hardware Back and accessibility escape return to controls before exiting, 
     assert.equal(f.backListenerCount(), 1);
     assert.equal(overlay.render().type, "View");
     assert.equal(f.hardwareBack(), true);
-    assert.ok(find(overlay.render(), element => element.type === "StandByActions"));
+    const restored = overlay.render();
+    assert.equal(find(restored, element => element.type === "StandBySidePanel"), undefined);
+    assert.ok(find(restored, element => element.props.accessibilityLabel === "Pause"));
     assert.equal(f.backListenerCount(), 1);
   }
   find(overlay.render(), element => element.type === "StandByActions").props.onSelectPanel("lyrics");
   find(overlay.render(), element => element.props.testID === "standby-overlay").props.onAccessibilityEscape();
-  assert.ok(find(overlay.render(), element => element.type === "StandByActions"));
+  assert.equal(find(overlay.render(), element => element.type === "StandBySidePanel"), undefined);
   find(overlay.render(), element => element.type === "StandByActions").props.onSelectPanel("queue");
   overlay.render();
   assert.equal(overlay.render(props({ visible: false })), null);
@@ -508,7 +563,7 @@ test("hardware Back and accessibility escape return to controls before exiting, 
   assert.equal(f.backListenerCount(), 0);
 });
 
-test("right-half controls stay visible through Queue, Back and Reduce Motion changes", async () => {
+test("right-half controls stay visible through Queue, toggle back and Reduce Motion changes", async () => {
   const f = fixture();
   const overlay = f.mount(f.StandByOverlay, props());
   overlay.render(); await f.resolveReduceMotion(false);
@@ -516,7 +571,7 @@ test("right-half controls stay visible through Queue, Back and Reduce Motion cha
   find(initial, element => element.type === "StandByActions").props.onSelectPanel("queue");
   const queue = overlay.render();
   assert.equal(find(queue, element => element.props.testID === "standby-content").props.style.opacity, undefined);
-  find(queue, element => element.props.accessibilityLabel === "Back to player controls").props.onPress();
+  find(queue, element => element.type === "StandByActions").props.onSelectPanel("queue");
   overlay.render();
   f.setReduceMotion(true);
   const still = overlay.render();
@@ -618,13 +673,13 @@ test("synced inline lyrics highlight, seek with the latest duration, pause follo
   row.props.onPress();
   assert.deepEqual(seeks, [0.5, 0.25]);
   const text = find(row, element => element.type === "Text");
-  assert.equal(text.props.style[0].fontSize, 22);
-  assert.equal(text.props.style[0].lineHeight, 30);
+  assert.equal(text.props.style[0].fontSize, 24);
+  assert.equal(text.props.style[0].lineHeight, 32);
   assert.equal(text.props.allowFontScaling, true);
   assert.equal(text.props.numberOfLines, undefined, "long lyrics wrap without a hard cutoff");
   assert.equal(list.props.getItemLayout, undefined, "wrapped lyrics use natural height instead of fixed blank space");
   assert.equal(row.props.style[1].minHeight, 44);
-  assert.equal(row.props.style[0].paddingVertical, 7, "single and wrapped lines have identical vertical padding");
+  assert.equal(row.props.style[0].paddingVertical, 8, "single and wrapped lines have identical vertical padding");
   assert.equal(row.props.style[1].height, undefined);
   const offsets = [];
   list.props.ref.current.scrollToOffset = value => offsets.push(value);
@@ -721,38 +776,21 @@ test("unknown duration disables seeking rather than inventing a track length", (
   assert.deepEqual(seeks, []);
 });
 
-test("clock aligns to minute boundaries and clears its timer while hidden or backgrounded", () => {
+test("Apple Music progress bar centers PlaybackInfo between elapsed and remaining timestamps", () => {
   const f = fixture();
-  const overlay = f.mount(f.StandByOverlay, props());
-  const child = find(overlay.render(), element => element.type?.name === "StandByClock");
-  const clock = f.mount(child.type, child.props);
-  clock.render();
-  assert.equal(f.timers.size, 1);
-  const [timerId, timer] = [...f.timers][0];
-  assert.equal(timer.delay, 54_500);
-  f.timers.delete(timerId);
-  f.setTime(180_020);
-  timer.fn();
-  clock.render();
-  assert.equal([...f.timers.values()][0].delay, 59_980);
-  clock.render({ ...child.props, active: false });
-  assert.equal(f.timers.size, 0);
-  clock.render(child.props);
-  f.setForeground(false);
-  clock.render();
-  assert.equal(f.timers.size, 0);
-  f.setForeground(true);
-  clock.render();
-  assert.equal(f.timers.size, 1);
-  clock.unmount();
-  assert.equal(f.timers.size, 0);
+  const progress = progressFixture(f);
+  const progressTree = progress.component.render();
+  assert.ok(find(progressTree, element => element.type === "PlaybackInfo"));
+  const texts = progressTree.props.children[1].props.children.filter(child => child?.type === "Text");
+  assert.equal(texts.length, 2);
+  progress.component.unmount();
 });
 
 
 test("normal landscape keeps seek, playback and actions outside the metadata scroll area", () => {
   for (const dimensions of [{ width: 640, height: 390, fontScale: 1 }, { width: 844, height: 390, fontScale: 1 }, { width: 915, height: 412, fontScale: 1 }]) {
     const f = fixture({ dimensions, insets: { ...noInsets, left: 44, bottom: 21 } });
-    const overlay = f.mount(f.StandByOverlay, props());
+    const overlay = f.mount(f.StandByOverlay, props({ song: { id: "s1", title: "Track", artist: "Artist", coverUrl: "https://example.test/cover.jpg", duration: 180.5 } }));
     const tree = overlay.render();
     const metadata = find(tree, element => element.props.testID === "standby-metadata-scroll");
     assert.ok(metadata);
@@ -761,7 +799,8 @@ test("normal landscape keeps seek, playback and actions outside the metadata scr
     assert.equal(transport.props.style[0].flexShrink, 0);
     assert.ok(find(transport, element => element.type?.name === "StandByProgress"));
     assert.ok(find(transport, element => element.props.accessibilityLabel === "Pause"));
-    assert.ok(find(transport, element => element.type === "StandByActions"));
+    assert.equal(find(metadata, element => element.type === "StandByActions"), undefined);
+    assert.ok(find(tree, element => element.type === "StandByActions"));
     overlay.unmount();
   }
 });
@@ -769,7 +808,7 @@ test("normal landscape keeps seek, playback and actions outside the metadata scr
 test("very short and enlarged-text windows keep every control reachable in the full-pane scroll", () => {
   for (const dimensions of [{ width: 568, height: 240, fontScale: 1 }, { width: 568, height: 320, fontScale: 1 }, { width: 844, height: 390, fontScale: 2 }]) {
     const f = fixture({ dimensions });
-    const overlay = f.mount(f.StandByOverlay, props());
+    const overlay = f.mount(f.StandByOverlay, props({ song: { id: "s1", title: "Track", artist: "Artist", coverUrl: "https://example.test/cover.jpg", duration: 180.5 } }));
     const tree = overlay.render();
     assert.equal(find(tree, element => element.props.testID === "standby-metadata-scroll"), undefined);
     const scroll = find(tree, element => element.type === "ScrollView" && !element.props.horizontal);
@@ -778,24 +817,6 @@ test("very short and enlarged-text windows keep every control reachable in the f
     assert.ok(find(scroll, element => element.props.accessibilityLabel === "Pause"));
     overlay.unmount();
   }
-});
-
-test("battery appears beside the date, reflects charging, and hides unknown values", () => {
-  const f = fixture(); const overlay = f.mount(f.StandByOverlay, props());
-  const clockElement = find(overlay.render(), element => element.type?.name === "StandByClock");
-  const clock = f.mount(clockElement.type, clockElement.props);
-  const clockTree = clock.render();
-  const batteryElement = find(clockTree, element => element.type?.name === "StandByBattery");
-  assert.ok(batteryElement);
-  const battery = f.mount(batteryElement.type, batteryElement.props);
-  assert.equal(battery.render().props.accessibilityLabel, "Battery 78%");
-  f.setBattery(0.8, 2);
-  assert.equal(battery.render().props.accessibilityLabel, "Battery 80%, charging");
-  assert.equal(find(battery.render(), element => element.props.name === "battery-charging-outline").props.size, 14);
-  for (const value of [-1, NaN, 1.1]) { f.setBattery(value); assert.equal(battery.render(), null); }
-  f.setForeground(false);
-  assert.equal(find(clock.render(), element => element.type?.name === "StandByBattery"), undefined);
-  battery.unmount(); clock.unmount(); overlay.unmount();
 });
 
 test("title and progress share an inset that leaves room for the slider thumb, and header buttons are round", () => {
@@ -808,13 +829,13 @@ test("title and progress share an inset that leaves room for the slider thumb, a
   assert.ok(info.props.style.paddingHorizontal >= 6, "thumb including its pressed scale fits at either endpoint");
   const title = find(info, element => element.type === "PingPongScroll");
   assert.ok(title, "title uses PingPongScroll");
-  assert.equal(title.props.style[0].lineHeight, 32);
+  assert.equal(title.props.style[0].lineHeight, 26);
   const timeRow = find(progress.render(), element => element.type === "View" && element.props.style?.marginTop < 0);
   assert.ok(timeRow, "timeRow is pulled close to progress bar with negative margin");
-  for (const label of ["Exit StandBy", "StandBy style: Classic"]) {
+  for (const label of ["Close StandBy", "Save to liked songs", "StandBy style: Ambient"]) {
     const button = find(tree, element => element.props.accessibilityLabel === label);
-    assert.equal(button.props.style.borderRadius, button.props.style.width / 2);
-    assert.ok(button.props.style.backgroundColor);
+    assert.equal(button.props.style.borderRadius ?? button.props.style[0].borderRadius, 17);
+    assert.equal(button.props.style.width ?? button.props.style[0].width, 34);
   }
   progress.unmount(); overlay.unmount();
 });
@@ -863,15 +884,11 @@ test("landscape content balances top and bottom safe-area space without a fixed 
 });
 
 
-test("clock sizing stays consistent when safe-area spacing changes", () => {
-  const insets={...noInsets,bottom:0};const f=fixture({insets});const overlay=f.mount(f.StandByOverlay,props());
-  let tree=overlay.render();let clock=find(tree,node=>node.type?.name==='StandByClock');
-  assert.equal(clock.props.compact,false);
-  insets.bottom=34;tree=overlay.render();clock=find(tree,node=>node.type?.name==='StandByClock');
-  assert.equal(clock.props.compact,false,'safe-area padding does not switch the time font size');
-  const clockView=f.mount(clock.type,clock.props);
-  const date=find(clockView.render(),node=>node.type==='Text'&&node.props.style?.[0]?.fontSize===11);
-  assert.equal(date.props.adjustsFontSizeToFit,undefined);
-  assert.equal(date.props.style[0].lineHeight,14);
-  clockView.unmount();overlay.unmount();
+test("fullscreen BlurView backdrop renders cleanly across landscape safe-area changes", () => {
+  const insets={...noInsets,bottom:0};const f=fixture({insets});const overlay=f.mount(f.StandByOverlay,props({song:{id:"song",title:"Title",artist:"Artist",coverUrl:"https://example.test/cover.jpg",duration:180.5}}));
+  let tree=overlay.render();
+  assert.ok(find(tree,node=>node.type==='BlurView'));
+  insets.bottom=34;tree=overlay.render();
+  assert.ok(find(tree,node=>node.type==='BlurView'));
+  overlay.unmount();
 });

@@ -28,7 +28,7 @@ export async function runRewardedAd(): Promise<RewardResult> {
         try {
           await initializeMobileAds();
           if (finished) return;
-          const ad = ads.RewardedAd.createForAdRequest(AD_UNITS.REWARDED, { requestNonPersonalizedAdsOnly: true });
+          const ad = ads.RewardedAd.createForAdRequest(AD_UNITS.REWARDED, { requestNonPersonalizedAdsOnly: false });
           subscriptions.push(ad.addAdEventListener(ads.RewardedAdEventType.LOADED, () => {
             if (finished) return;
             clearTimeout(timer);

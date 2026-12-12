@@ -203,8 +203,7 @@ export const PlayerTrackCarousel = React.memo(function PlayerTrackCarousel({
                   size={artworkSize}
                   recyclingKey={item.artworkKey}
                   priority={isActiveCard ? "high" : "normal"}
-                  onDisplay={isActiveCard ? () => onArtworkReady?.(item.song.id, item.song.coverUrl) : undefined}
-                  onLoad={isActiveCard ? () => onArtworkReady?.(item.song.id, item.song.coverUrl) : undefined}
+                  onReady={isActiveCard ? () => onArtworkReady?.(item.song.id, item.song.coverUrl) : undefined}
                   onError={isActiveCard ? () => onArtworkReady?.(item.song.id, item.song.coverUrl) : undefined}
                 />
               ) : (

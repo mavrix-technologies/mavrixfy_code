@@ -136,6 +136,7 @@ export function useStandByMode({ isPlayerExpanded, viewport }: UseStandByModeOpt
 
   return {
     isStandByActive,
+    isExiting: exiting && isStandByActive,
     enterStandBy,
     exitStandBy,
     standByStyle,

@@ -47,7 +47,7 @@ function NativeVisual({ videoId, stream, active, initialOffsetMs, onFirstFrame, 
     instance.showNowPlayingNotification = false;
     instance.staysActiveInBackground = false;
     instance.bufferOptions = { preferredForwardBufferDuration: 5 };
-  });
+  }, { enableBasicMediaSession: false });
   const [opacity] = useState(() => new Animated.Value(0));
   const reveal = useRef<Animated.CompositeAnimation | null>(null);
   const hasFrame = useRef(false);

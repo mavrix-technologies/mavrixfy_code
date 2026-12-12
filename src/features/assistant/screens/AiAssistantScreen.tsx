@@ -30,6 +30,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { AppTopHeaderIconButton } from "@/components/AppTopHeader";
 import { LiquidGlassView } from "@/components/LiquidGlassView";
+import { maybeShowInterstitialAd } from "@/services/ads/interstitialAdService";
 import { useAppAppearance, useAppColors, createThemedStyles } from "@/contexts/AppearanceContext";
 import { useAuth } from "@/contexts/AuthContext";
 import {
@@ -994,6 +995,7 @@ function useAiAssistantController() {
       );
       setSaveModalOpen(false);
       showGlobalToast(`Saved "${cleanTitle}"`);
+      void maybeShowInterstitialAd();
     } catch {
       showGlobalToast("Could not save playlist");
     } finally {

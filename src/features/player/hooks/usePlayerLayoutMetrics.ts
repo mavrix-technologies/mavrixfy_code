@@ -2,7 +2,7 @@ import { IS_WEB } from "@/constants/platform";
 import { useMemo } from "react";
 import { type EdgeInsets } from "react-native-safe-area-context";
 
-/** Shared by the real carousel and its transition image so cache variants match. */
+/** Fixed player artwork size used for layout, transitions and image prefetching. */
 export function getPlayerArtworkSize(screenWidth: number, screenHeight: number) {
   const isVeryShortScreen = screenHeight <= 700;
   const targetWidth = Math.max(200, Math.round(screenWidth * 0.79));

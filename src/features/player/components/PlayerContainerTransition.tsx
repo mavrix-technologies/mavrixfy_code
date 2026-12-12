@@ -1,221 +1,301 @@
-import { MusicArtwork } from "@/components/MusicArtwork";
 import { useAppColors } from "@/contexts/AppearanceContext";
-import { AppNavBar } from "@/features/navigation/AppNavBar";
-import type { Song } from "@/lib/musicData";
 import type { MiniPlayerOrigin } from "@/lib/playerUIState";
-import { artworkCandidates, artworkPixelSize } from "@/services/youtube/YouTubeArtwork";
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import { PixelRatio, StyleSheet, View, type LayoutRectangle } from "react-native";
-import Animated, { cancelAnimation, Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withTiming, type SharedValue } from "react-native-reanimated";
+import { Image } from "expo-image";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { StyleSheet, View, type LayoutRectangle } from "react-native";
+import Animated, {
+  cancelAnimation, Easing, useAnimatedStyle, useReducedMotion,
+  useSharedValue, withTiming, type SharedValue,
+} from "react-native-reanimated";
 import { scheduleOnRN, scheduleOnUI } from "react-native-worklets";
 import { getPlayerArtworkSize } from "../hooks/usePlayerLayoutMetrics";
+import {
+  PLAYER_MORPH_MS, playerDockArtworkHidden, playerMorphProgress,
+} from "../lib/playerMotion";
 
-const easing = Easing.bezier(0.22, 1, 0.36, 1);
-const fadeEasing = Easing.bezier(0.25, 0.1, 0.25, 1);
-const LAYOUT_WAIT_MS = 400;
-const COMPLETION_GRACE_MS = 300;
+const EASE = Easing.bezier(0.25, 0.1, 0.25, 1);
+const DOCK_LAYOUT_GRACE_MS = 34;
+const MIN_ARTWORK_MS = 160;
+const HANDOFF_FORCE_MS = 1200;
+const COMPLETION_GRACE_MS = 800;
+
+type ClosePlan = {
+  sheet: LayoutRectangle | null;
+  artwork: LayoutRectangle | null;
+  matchingTrack: boolean;
+};
 
 type Props = {
   origin: MiniPlayerOrigin | null;
-  song: Song | null;
   viewport: { width: number; height: number };
   routeOffset: { x: number; y: number } | null;
   artwork: LayoutRectangle | null;
-  moving: boolean;
+  opened: boolean;
   closing: boolean;
   artworkVisibility: SharedValue<number>;
+  artworkObscured: SharedValue<boolean>;
   destinationArtworkReady: boolean;
+  matchingTrack: boolean;
+  scrollY: SharedValue<number>;
   onOpenComplete: () => void;
   onCloseComplete: () => void;
   children: React.ReactNode;
 };
 
-/** Animate measured bounds only. Both endpoints keep their existing UI and layout. */
-export function PlayerContainerTransition({ origin, song, viewport, routeOffset, artwork, moving,
-  closing, artworkVisibility, destinationArtworkReady, onOpenComplete, onCloseComplete, children }: Props) {
+export function PlayerContainerTransition({
+  origin, viewport, routeOffset, artwork, opened, closing, artworkVisibility, artworkObscured,
+  destinationArtworkReady, matchingTrack, scrollY, onOpenComplete, onCloseComplete, children,
+}: Props) {
   const Colors = useAppColors();
   const reducedMotion = useReducedMotion();
-  const [entered, setEntered] = useState(!origin || reducedMotion);
-  const [skipMorph, setSkipMorph] = useState(!origin || reducedMotion);
-  const morph = Boolean(origin) && !skipMorph;
-  const progress = useSharedValue(entered ? 1 : 0);
-  const fullOpacity = useSharedValue(entered ? 1 : 0);
-  const miniOpacity = useSharedValue(entered ? 0 : 1);
-  const miniTranslate = useSharedValue(entered ? -10 : 0);
-  const overlayOpacity = useSharedValue(morph ? 1 : 0);
-  const duration = reducedMotion ? 0 : morph ? 520 : 180;
+  const progress = playerMorphProgress;
+  const flightVisible = useSharedValue(0);
+  const flightTarget = useSharedValue<LayoutRectangle | null>(null);
+  const flightProgress = useSharedValue(0);
+  const closingOnUI = useSharedValue(false);
+  const [imageLoaded, setImageLoaded] = useState(false);
+  const [imageFailed, setImageFailed] = useState(false);
+  const [artworkLanded, setArtworkLanded] = useState(false);
+  const [handoffExpired, setHandoffExpired] = useState(false);
+  const [layoutGraceExpired, setLayoutGraceExpired] = useState(false);
+  const [openingDock, setOpeningDock] = useState<LayoutRectangle | null | undefined>(undefined);
   const { width, height } = viewport;
-  const source = morph && origin ? origin.sheet : { x: 0, y: 0, width, height };
-  const sourceArt = origin?.artwork;
-  // Keep the native image's layout and request fixed throughout the morph.
   const imageSize = getPlayerArtworkSize(width, height);
-  const miniCover = useMemo(() => artworkCandidates(song?.coverUrl, artworkPixelSize(44, PixelRatio.get()))[0], [song?.coverUrl]);
+  const uri = reducedMotion ? undefined : origin?.artworkUri;
+  const source = useMemo(() => uri ? { uri } : undefined, [uri]);
+  const canFly = Boolean(uri) && matchingTrack && !imageFailed;
+  const [canFlyAtOpen] = useState(canFly);
 
-  // Freeze the destination artwork rect the moment the animation starts.
-  // After `entered` becomes true, mid-flight re-measurements from JS must NOT
-  // reach the worklet — otherwise the overlay image jumps/fluctuates visibly.
-  const frozenTo = useSharedValue<LayoutRectangle | null>(artwork);
+  useEffect(() => {
+    if (openingDock !== undefined || closing || !origin || reducedMotion) return;
+    const timer = setTimeout(() => setLayoutGraceExpired(true), DOCK_LAYOUT_GRACE_MS);
+    return () => clearTimeout(timer);
+  }, [closing, openingDock, origin, reducedMotion]);
+
+  const measuredDock = !reducedMotion && routeOffset && origin
+    ? { ...origin.sheet, x: origin.sheet.x - routeOffset.x, y: origin.sheet.y - routeOffset.y }
+    : null;
+  if (openingDock === undefined && (measuredDock || reducedMotion || !origin || closing || layoutGraceExpired)) {
+    setOpeningDock(measuredDock);
+  }
+
   const callbacks = useRef({ onOpenComplete, onCloseComplete });
   useEffect(() => {
     callbacks.current = { onOpenComplete, onCloseComplete };
   }, [onCloseComplete, onOpenComplete]);
 
-  useEffect(() => {
-    // Pre-load the correct destination while waiting to enter so the first
-    // animation frame immediately has the right target position.
-    if (artwork && !entered) {
-      frozenTo.set({ x: artwork.x, y: artwork.y, width: artwork.width, height: artwork.height });
-    }
-  }, [artwork, entered, frozenTo]);
+  const [closePlan, setClosePlan] = useState<ClosePlan | null>(null);
+  if (closing && openingDock !== undefined && !closePlan) {
+    const sheet = openingDock ?? (opened ? measuredDock : null);
+    setClosePlan({
+      sheet,
+      artwork: opened && sheet && imageLoaded && matchingTrack ? artwork : null,
+      matchingTrack,
+    });
+  }
 
   useEffect(() => {
-    if (entered || !routeOffset || !artwork || closing) return;
-    const frame = requestAnimationFrame(() => setEntered(true));
-    return () => cancelAnimationFrame(frame);
-  }, [artwork, closing, entered, routeOffset]);
-
-  useEffect(() => {
-    if (entered || closing) return;
-    let active = true;
-    // FlatList may never supply a usable card (empty queue, slow native mount,
-    // backgrounding). Fade in the real surface instead of trapping the route.
-    const timeout = setTimeout(() => {
-      if (!active) return;
-      setSkipMorph(true);
-      setEntered(true);
-    }, LAYOUT_WAIT_MS);
-    return () => { active = false; clearTimeout(timeout); };
-  }, [closing, entered]);
-
-  useEffect(() => {
-    if (!entered && !closing) return;
+    if (openingDock === undefined || (closing && !closePlan)) return;
     let active = true;
     let completed = false;
-    let timeout: ReturnType<typeof setTimeout>;
-    // A finished UI callback may already be queued when React cleans up.
+    const target = closing ? 0 : 1;
+    const duration = reducedMotion ? 0 : PLAYER_MORPH_MS;
+    let safety: ReturnType<typeof setTimeout>;
     const complete = () => {
       if (!active || completed) return;
       completed = true;
-      clearTimeout(timeout);
+      clearTimeout(safety);
       if (closing) callbacks.current.onCloseComplete();
       else callbacks.current.onOpenComplete();
     };
-    const settle = () => {
+    const finishOnUI = () => {
       "worklet";
-      cancelAnimation(progress); cancelAnimation(fullOpacity);
-      cancelAnimation(miniOpacity); cancelAnimation(miniTranslate); cancelAnimation(overlayOpacity);
-      progress.set(closing ? 0 : 1);
-      fullOpacity.set(closing ? 0 : 1);
-      miniOpacity.set(closing ? 1 : 0);
-      miniTranslate.set(closing ? 0 : -10);
-      if (!morph) { artworkVisibility.set(1); overlayOpacity.set(0); }
+      if (closing) {
+        closingOnUI.set(true);
+        cancelAnimation(flightProgress);
+        playerDockArtworkHidden.set(0);
+        flightVisible.set(0);
+      }
+      scheduleOnRN(complete);
     };
-    timeout = setTimeout(() => {
+    const animate = (milliseconds: number) => {
+      "worklet";
+      progress.set(withTiming(target, { duration: milliseconds, easing: EASE }, finished => {
+        "worklet";
+        if (finished) finishOnUI();
+      }));
+    };
+    const checkCompletion = () => {
       if (!active || completed) return;
-      // Recover from a cancelled/missing native completion, including resume.
-      scheduleOnUI(settle);
-      complete();
-    }, duration + COMPLETION_GRACE_MS);
+      safety = setTimeout(checkCompletion, duration + COMPLETION_GRACE_MS);
+      scheduleOnUI(() => {
+        "worklet";
+        const remaining = Math.abs(target - progress.get());
+        if (remaining === 0) finishOnUI();
+        else animate(reducedMotion ? 0 : Math.max(100, Math.round(duration * remaining)));
+      });
+    };
+    safety = setTimeout(checkCompletion, duration + COMPLETION_GRACE_MS);
+
     scheduleOnUI(() => {
       "worklet";
-      if (!morph) {
-        overlayOpacity.set(0);
-        artworkVisibility.set(1);
-      } else if (closing) {
-        cancelAnimation(overlayOpacity);
-        overlayOpacity.set(1);
+      if (closing) {
+        closingOnUI.set(true);
+        const continuing = closePlan?.matchingTrack && flightVisible.get() > 0;
+        const targetArtwork = scrollY.get() < 1 && !artworkObscured.get() ? closePlan?.artwork ?? null : null;
+        if (!continuing) {
+          flightTarget.set(targetArtwork);
+          flightProgress.set(1);
+        }
+        const showFlight = continuing || Boolean(targetArtwork);
+        playerDockArtworkHidden.set(showFlight ? 1 : 0);
+        flightVisible.set(showFlight ? 1 : 0);
+        artworkVisibility.set(showFlight ? 0 : 1);
+        if (showFlight) flightProgress.set(withTiming(0, { duration, easing: EASE }));
+      } else if (canFlyAtOpen) {
         artworkVisibility.set(0);
       }
-      const delay = !closing && morph ? 80 : 0;
-      fullOpacity.set(withDelay(delay, withTiming(closing ? 0 : 1, { duration: Math.min(duration, 320), easing: fadeEasing })));
-      miniOpacity.set(withTiming(closing ? 1 : 0, { duration: duration ? 200 : 0, easing: fadeEasing }));
-      miniTranslate.set(withTiming(closing ? 0 : -10, { duration: duration ? 280 : 0, easing: fadeEasing }));
-      progress.set(withTiming(closing ? 0 : 1, { duration, easing },
-        finished => { if (finished) scheduleOnRN(complete); }));
+      animate(duration);
     });
     return () => {
       active = false;
-      clearTimeout(timeout);
-      scheduleOnUI(() => {
-        "worklet";
-        cancelAnimation(progress); cancelAnimation(fullOpacity);
-        cancelAnimation(miniOpacity); cancelAnimation(miniTranslate); cancelAnimation(overlayOpacity);
-      });
+      clearTimeout(safety);
     };
-  }, [artworkVisibility, closing, duration, entered, fullOpacity, miniOpacity, miniTranslate,
-    morph, overlayOpacity, progress]);
+  }, [artworkObscured, artworkVisibility, canFlyAtOpen, closePlan, closing, closingOnUI, flightProgress, flightTarget,
+    flightVisible, openingDock, progress, reducedMotion, scrollY]);
 
-  useEffect(() => {
-    if (!morph || moving || !destinationArtworkReady) return;
+  useEffect(() => () => {
     scheduleOnUI(() => {
       "worklet";
-      // Reveal the decoded destination first; the overlay covers its first frame.
-      artworkVisibility.set(1);
-      overlayOpacity.set(withTiming(0, { duration: reducedMotion ? 0 : 80 }));
+      closingOnUI.set(true);
+      cancelAnimation(progress);
+      cancelAnimation(flightProgress);
+      progress.set(0);
+      playerDockArtworkHidden.set(0);
     });
-  }, [artworkVisibility, destinationArtworkReady, morph, moving, overlayOpacity, reducedMotion]);
+  }, [closingOnUI, flightProgress, progress]);
 
-  const sourceLeft = morph ? source.x - (routeOffset?.x ?? 0) : 0;
-  const sourceBottom = morph ? height - (source.y - (routeOffset?.y ?? 0) + source.height) : 0;
-  const sheetStyle = useAnimatedStyle(() => {
-    const p = progress.get();
-    return {
-      opacity: morph ? 1 : p,
-      left: sourceLeft * (1 - p), bottom: sourceBottom * (1 - p),
-      width: source.width + (width - source.width) * p,
-      height: source.height + (height - source.height) * p,
-      borderTopLeftRadius: 16 + 8 * p, borderTopRightRadius: 16 + 8 * p,
-    };
-  });
+  const artworkDock = closePlan?.sheet ?? openingDock ?? measuredDock;
+  const hasArtworkDock = Boolean(artworkDock);
+  const landArtwork = useCallback(() => setArtworkLanded(true), []);
+  useEffect(() => {
+    if (!hasArtworkDock || !imageLoaded || !artwork || !canFly || handoffExpired || closing) return;
+    scheduleOnUI(() => {
+      "worklet";
+      if (artworkVisibility.get() === 1 || flightVisible.get() > 0 || artworkObscured.get()) return;
+      const duration = Math.max(MIN_ARTWORK_MS, Math.round(PLAYER_MORPH_MS * (1 - progress.get())));
+      flightTarget.set(artwork);
+      playerDockArtworkHidden.set(1);
+      flightVisible.set(1);
+      flightProgress.set(withTiming(1, { duration, easing: EASE }, finished => {
+        "worklet";
+        if (finished) scheduleOnRN(landArtwork);
+      }));
+    });
+  }, [artwork, artworkObscured, artworkVisibility, canFly, closing, flightProgress, flightTarget, flightVisible,
+    handoffExpired, hasArtworkDock, imageLoaded, landArtwork, progress]);
+
+  useEffect(() => {
+    if (!opened || !canFly || closing || (artworkLanded && destinationArtworkReady)) return;
+    const timer = setTimeout(() => setHandoffExpired(true), HANDOFF_FORCE_MS);
+    return () => clearTimeout(timer);
+  }, [artworkLanded, canFly, closing, destinationArtworkReady, opened]);
+
+  // Keep ownership of the artwork until the overlay reaches the actual card.
+  useEffect(() => {
+    if (closing) return;
+    scheduleOnUI(() => {
+      "worklet";
+      const onCard = artworkLanded && (destinationArtworkReady || handoffExpired);
+      if (!canFly || (opened && handoffExpired && flightVisible.get() === 0)) {
+        cancelAnimation(flightProgress);
+        playerDockArtworkHidden.set(0);
+        artworkVisibility.set(1);
+        flightVisible.set(0);
+      } else if (opened && onCard && artworkVisibility.get() === 0) {
+        artworkVisibility.set(1);
+        // Let the carousel paint beneath the overlay before removing it.
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          if (closingOnUI.get()) return;
+          playerDockArtworkHidden.set(0);
+          flightVisible.set(0);
+        }));
+      }
+    });
+  }, [artworkLanded, artworkVisibility, canFly, closing, closingOnUI, destinationArtworkReady, flightProgress, flightVisible,
+    handoffExpired, opened]);
+
+  const dock = closePlan?.sheet ?? openingDock;
+  const startX = dock?.x ?? 0;
+  const startY = dock?.y ?? height;
+  const cropWidth = dock ? width - dock.width : 0;
+  const cropHeight = dock ? height : 0;
+
+  // Two fixed-size clips define the moving edges. The live dock supplies the
+  // initial visible surface while the player grows from its top edge.
+  const sheetStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: startX * (1 - progress.get()) },
+      { translateY: startY * (1 - progress.get()) },
+    ],
+  }));
+  const viewportStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: -cropWidth * (1 - progress.get()) },
+      { translateY: -cropHeight * (1 - progress.get()) },
+    ],
+  }));
+  const contentStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: cropWidth * (1 - progress.get()) },
+      { translateY: (cropHeight + height - startY) * (1 - progress.get()) },
+    ],
+  }));
+  const fromArt = origin?.artwork;
   const artworkStyle = useAnimatedStyle(() => {
-    const p = progress.get();
-    const from = sourceArt ?? { x: 0, y: 0, width: 44, height: 44 };
-    // Read from the frozen shared value — never from the live artwork prop —
-    // so that mid-animation re-measurements cannot teleport the overlay image.
-    const toFrozen = frozenTo.get();
-    const to = toFrozen ?? from;
-    const scaleX = (from.width + (to.width - from.width) * p) / imageSize;
-    const scaleY = (from.height + (to.height - from.height) * p) / imageSize;
+    const toArt = flightTarget.get();
+    if (!artworkDock || !fromArt || !toArt) return { opacity: 0 };
+    const p = flightProgress.get();
+    const startX = artworkDock.x + fromArt.x;
+    const startY = artworkDock.y + fromArt.y;
+    const size = fromArt.width + (toArt.width - fromArt.width) * p;
+    const scale = size / imageSize;
+    const cardBottom = toArt.y + toArt.height + height * (1 - progress.get());
     return {
-      opacity: morph ? overlayOpacity.get() : 0,
-      borderRadius: (9 + 23 * p) / scaleX,
-      transformOrigin: "top left",
+      opacity: flightVisible.get(),
+      borderRadius: (9 + 23 * p) / scale,
       transform: [
-        { translateX: from.x + (to.x - from.x) * p },
-        { translateY: from.y + (to.y - from.y) * p },
-        { scaleX },
-        { scaleY },
+        { translateX: startX + (toArt.x - startX) * p },
+        { translateY: Math.min(startY + (toArt.y - startY) * p, cardBottom - size) },
+        { scale },
       ],
     };
   });
-  const contentStyle = useAnimatedStyle(() => ({ opacity: fullOpacity.get() }));
-  const miniStyle = useAnimatedStyle(() => ({ opacity: miniOpacity.get(), transform: [{ translateY: miniTranslate.get() }] }));
 
-  return <View style={styles.root}>
-    <Animated.View style={[styles.sheet, sheetStyle, {
-      backgroundColor: origin?.backgroundColor ?? Colors.surface,
-    }]}>
-      <Animated.View pointerEvents={closing ? "none" : "auto"}
-        style={[styles.content, { width, height }, contentStyle]}>{children}</Animated.View>
-      {morph && <Animated.View pointerEvents="none" accessibilityElementsHidden
-        importantForAccessibility="no-hide-descendants" style={[StyleSheet.absoluteFill,
-        { zIndex: 1, justifyContent: "center" }, miniStyle]}>
-        <AppNavBar transitionPreview />
+  return (
+    <View style={styles.root}>
+      <Animated.View pointerEvents={closing ? "none" : "auto"} style={[styles.sheet, sheetStyle]}>
+        <Animated.View style={[styles.viewport, viewportStyle, { backgroundColor: origin?.backgroundColor ?? Colors.surface }]}>
+          <Animated.View style={[styles.content, contentStyle]}>
+            {children}
+          </Animated.View>
+        </Animated.View>
+      </Animated.View>
+      {source && <Animated.View pointerEvents="none" style={[styles.artwork,
+        { width: imageSize, height: imageSize }, artworkStyle]}>
+        <Image source={source} style={styles.image} contentFit="cover" contentPosition="center" transition={0}
+          cachePolicy="memory-disk" priority="high" autoplay={false}
+          onLoad={() => setImageLoaded(true)} onError={() => setImageFailed(true)} />
       </Animated.View>}
-      {morph && sourceArt && <Animated.View pointerEvents="none"
-        style={[styles.artwork, { width: imageSize, height: imageSize }, artworkStyle]}>
-        <MusicArtwork uri={song?.coverUrl} size={imageSize} allowDownscaling={false}
-          style={styles.image} contentFit="cover" contentPosition="center" transition={0} priority="high"
-          placeholder={miniCover ? { uri: miniCover } : undefined} placeholderContentFit="cover" />
-      </Animated.View>}
-    </Animated.View>
-  </View>;
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1 },
-  sheet: { position: "absolute", overflow: "hidden" },
-  content: { position: "absolute", left: 0, top: 0, zIndex: 0 },
-  artwork: { position: "absolute", left: 0, top: 0, transformOrigin: "top left", overflow: "hidden", zIndex: 2 },
+  root: { flex: 1, overflow: "hidden" },
+  sheet: { ...StyleSheet.absoluteFillObject, overflow: "hidden", borderTopLeftRadius: 24, borderTopRightRadius: 24 },
+  viewport: { ...StyleSheet.absoluteFillObject, overflow: "hidden" },
+  content: StyleSheet.absoluteFillObject,
+  artwork: { position: "absolute", left: 0, top: 0, transformOrigin: "top left", overflow: "hidden" },
   image: { width: "100%", height: "100%" },
 });

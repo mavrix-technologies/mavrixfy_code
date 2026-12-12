@@ -10,7 +10,7 @@ import { useAuth } from "@/contexts/AuthContext";
 
 const qualityNames = { auto: "Auto", low: "Low", medium: "Medium", high: "High" };
 
-export const PlaybackInfo = memo(function PlaybackInfo({ color: colorProp }: { color?: string }) {
+export const PlaybackInfo = memo(function PlaybackInfo({ color: colorProp, compact }: { color?: string; compact?: boolean }) {
   const Colors = useAppColors();
   const color = colorProp ?? Colors.subtext;
   const [showDetails, setShowDetails] = useState(false);
@@ -38,7 +38,14 @@ export const PlaybackInfo = memo(function PlaybackInfo({ color: colorProp }: { c
   const bitrateStr = Number.isFinite(bitrate) && bitrate > 0 ? `${Math.round(bitrate)} kbps` : "bitrate unavailable";
 
   const quality = [sourceName, preference, codec, bitrateStr].filter(Boolean).join(" · ");
-  const label = isAdmin ? (status ? `${sourceName} · ${status}` : quality) : (status || "Mavrixfy Music");
+  const compactLabel = playbackQuality.codec
+    ? `${playbackQuality.codec.toUpperCase()} Audio`
+    : "Mavrixfy Audio";
+  const label = compact
+    ? (status || compactLabel)
+    : isAdmin
+    ? (status ? `${sourceName} · ${status}` : quality)
+    : (status || "Mavrixfy Music");
 
   return (
     <>

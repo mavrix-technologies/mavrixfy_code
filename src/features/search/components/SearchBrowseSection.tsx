@@ -1,4 +1,3 @@
-import AdMobBanner from "@/components/AdMobBanner";
 import AdMobNativeVideo from "@/components/AdMobNativeVideo";
 import { useAppColors } from "@/contexts/AppearanceContext";
 import { createChillLightAmbientColor } from "@/lib/colorMath";
@@ -87,7 +86,6 @@ export const SearchBrowseSection = React.memo(function SearchBrowseSection({
       scrollEventThrottle={16}
     >
       <AdMobNativeVideo />
-      <AdMobBanner loadDelayMs={400} />
 
       <View style={styles.browseSection}>
         <Text style={styles.browseTitle}>Browse all</Text>
@@ -106,7 +104,6 @@ export const SearchBrowseSection = React.memo(function SearchBrowseSection({
           ))}
         </View>
       </View>
-      <AdMobBanner loadDelayMs={800} />
     </ScrollView>
   );
 });

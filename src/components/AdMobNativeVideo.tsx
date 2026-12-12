@@ -32,7 +32,7 @@ export default function AdMobNativeVideo({ loadDelayMs = 0 }: { loadDelayMs?: nu
 
         const { NativeAd } = adsModule;
         const ad = await NativeAd.createForAdRequest(NATIVE_VIDEO_AD_UNIT_ID, {
-          requestNonPersonalizedAdsOnly: true,
+          requestNonPersonalizedAdsOnly: false,
           startVideoMuted: true,
         });
 

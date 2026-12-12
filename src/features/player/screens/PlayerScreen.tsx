@@ -24,7 +24,7 @@ import BottomSheet, { BottomSheetScrollView, useGestureEventsHandlersDefault, ty
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { StatusBar } from "expo-status-bar";
 import { useKeepAwake } from "expo-keep-awake";
-import { useSharedValue, type SharedValue } from "react-native-reanimated";
+import Animated, { useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { PlayerContainerTransition } from "../components/PlayerContainerTransition";
 import { PlayerAmbientBackdrop } from "../components/PlayerAmbientBackdrop";
@@ -41,18 +41,20 @@ import { useStyles } from "../styles/playerScreenStyles";
 
 type LegacyPlayerProps = {
   interactionReady: boolean;
+  closing: boolean;
   viewport: { width: number; height: number };
   onEnterStandBy: () => void;
   onClose: () => void;
   transitionArtworkRef: React.RefObject<ViewInstance | null>;
   onArtworkLayout: () => void;
   artworkVisibility: SharedValue<number>;
+  artworkObscured: SharedValue<boolean>;
   onArtworkReady: (songId: string, coverUrl: string | undefined) => void;
   scrollY: SharedValue<number>;
 };
 
-const LegacyPlayerScreenView = memo(function LegacyPlayerScreenView({ interactionReady, viewport, onEnterStandBy, onClose,
-  transitionArtworkRef, onArtworkLayout, artworkVisibility, onArtworkReady, scrollY }: LegacyPlayerProps) {
+const LegacyPlayerScreenView = memo(function LegacyPlayerScreenView({ interactionReady, closing, viewport, onEnterStandBy, onClose,
+  transitionArtworkRef, onArtworkLayout, artworkVisibility, artworkObscured, onArtworkReady, scrollY }: LegacyPlayerProps) {
   const styles = useStyles();
   const s = useLegacyPlayerViewState(interactionReady, viewport);
 
@@ -69,6 +71,9 @@ const LegacyPlayerScreenView = memo(function LegacyPlayerScreenView({ interactio
     }
   }
   const videoVisible = s.shouldRenderBackgroundVideo && videoFrameSongId === s.screenSong?.id;
+  useEffect(() => {
+    artworkObscured.set(videoVisible);
+  }, [artworkObscured, videoVisible]);
   const backdropOnVideo = Boolean(
     s.shouldRenderBackgroundVideo &&
     (videoVisible || (hadVideoSession && unavailableSongId !== s.screenSong?.id))
@@ -86,6 +91,21 @@ const LegacyPlayerScreenView = memo(function LegacyPlayerScreenView({ interactio
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Reset the video offset only for a new song/video.
     [s.backgroundVideoId, s.screenSong?.id]
   );
+
+  // Mount lyrics, discovery and any cached native video player once the zoom settles.
+  const [secondaryContentReady, setSecondaryContentReady] = useState(interactionReady);
+  const detailsOffset = useSharedValue(44);
+  const detailsStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: detailsOffset.get() }],
+  }));
+  useEffect(() => {
+    if (!interactionReady || closing || secondaryContentReady) return;
+    const task = requestIdleCallback(() => setSecondaryContentReady(true), { timeout: 250 });
+    return () => cancelIdleCallback(task);
+  }, [closing, interactionReady, secondaryContentReady]);
+  useEffect(() => {
+    if (secondaryContentReady) detailsOffset.set(withTiming(0, { duration: 300 }));
+  }, [detailsOffset, secondaryContentReady]);
 
   const [isHeaderScrolled, setIsHeaderScrolled] = useState(false);
   const headerScrolledRef = useRef(false);
@@ -126,7 +146,8 @@ const LegacyPlayerScreenView = memo(function LegacyPlayerScreenView({ interactio
         contentInsetAdjustmentBehavior="never"
       >
         <PlayerAmbientBackdrop
-          shouldRender={s.shouldRenderBackgroundVideo}
+          shouldRender={secondaryContentReady && s.shouldRenderBackgroundVideo}
+          freezeColors={!interactionReady || closing}
           screenHeight={s.screenHeight}
           screenWidth={s.screenWidth}
           isLowEnd={s.isLowEnd}
@@ -224,21 +245,23 @@ const LegacyPlayerScreenView = memo(function LegacyPlayerScreenView({ interactio
           </View>
         </View>
 
-        {s.screenSong && (
-          <PlayerBottomDetailsSection
-            screenSong={s.screenSong}
-            playbackActive={s.playbackState.isPlaying}
-            accentColor={s.artworkPalette.accent}
-            darkBackdrop={backdropOnVideo}
-            onTogglePlay={s.togglePlay}
-            onLyricSeek={s.handleLyricSeek}
-            onToggleFullScreenLyrics={() => s.setFullscreenLyricsVisible(true)}
-            artistDetails={s.artistDetails}
-            artistLoading={s.artistLoading}
-            onViewArtistProfile={s.handleViewArtistProfile}
-            relatedSongs={s.relatedSongs}
-            onPlayRelatedSong={s.handlePlayRelatedSong}
-          />
+        {s.screenSong && secondaryContentReady && (
+          <Animated.View style={detailsStyle}>
+            <PlayerBottomDetailsSection
+              screenSong={s.screenSong}
+              playbackActive={s.playbackState.isPlaying}
+              accentColor={s.artworkPalette.accent}
+              darkBackdrop={backdropOnVideo}
+              onTogglePlay={s.togglePlay}
+              onLyricSeek={s.handleLyricSeek}
+              onToggleFullScreenLyrics={() => s.setFullscreenLyricsVisible(true)}
+              artistDetails={s.artistDetails}
+              artistLoading={s.artistLoading}
+              onViewArtistProfile={s.handleViewArtistProfile}
+              relatedSongs={s.relatedSongs}
+              onPlayRelatedSong={s.handlePlayRelatedSong}
+            />
+          </Animated.View>
         )}
       </BottomSheetScrollView>
       <PlayerStickyHeader
@@ -304,12 +327,11 @@ export const PlayerScreen = memo(function PlayerScreen() {
   const focused = useIsFocused();
   const navigation = useNavigation();
   const { miniOrigin } = useLocalSearchParams<{ miniOrigin?: string }>();
-  const dismissedRef = useRef(false);
-  const [closing, setClosing] = useState(false);
-  const [canLeave, setCanLeave] = useState(false);
+  const [dismissal, setDismissal] = useState<"idle" | "closing" | "finished">("idle");
+  const closing = dismissal !== "idle";
   const pendingRemoval = useRef<(() => void) | null>(null);
   const routeRef = useRef<ViewInstance>(null);
-  const [routeOffset, setRouteOffset] = useState<{ x: number; y: number } | null>(() => ({ x: 0, y: 0 }));
+  const [routeOffset, setRouteOffset] = useState<{ x: number; y: number } | null>(null);
   const scrollY = useSharedValue(0);
   const { width, height } = useWindowDimensions();
   // Seed the first frame; BottomSheet's hosting container keeps the measured
@@ -319,34 +341,26 @@ export const PlayerScreen = memo(function PlayerScreen() {
     offset: { top: 0, bottom: 0, left: 0, right: 0 },
   });
   const [viewport, setViewport] = useState<{ width: number; height: number }>(() => ({ width, height }));
-  const closeFrameRef = useRef<number | null>(null);
-  useEffect(() => () => {
-    if (closeFrameRef.current !== null) cancelAnimationFrame(closeFrameRef.current);
-  }, []);
   const finishClose = useCallback(() => {
-    // Reveal the original dock underneath the finished overlay before popping.
-    playerUIStateStore.collapsePlayer();
-    closeFrameRef.current = requestAnimationFrame(() => setCanLeave(true));
+    setDismissal(previous => previous === "closing" ? "finished" : previous);
   }, []);
   const closePlayer = useCallback(() => {
-    if (dismissedRef.current) return;
-    dismissedRef.current = true;
-    playerUIStateStore.beginCollapse();
-    setClosing(true);
+    setDismissal(previous => previous === "idle" ? "closing" : previous);
   }, []);
-  usePreventRemove(!canLeave, ({ repeat }) => {
-    pendingRemoval.current = repeat;
+  usePreventRemove(dismissal !== "finished", ({ repeat }) => {
+    pendingRemoval.current ??= repeat;
     closePlayer();
   });
   useEffect(() => {
-    if (!canLeave) return;
-    if (pendingRemoval.current) {
-      const repeat = pendingRemoval.current;
-      pendingRemoval.current = null;
-      repeat();
-    } else if (navigation.canGoBack()) navigation.goBack();
+    if (dismissal === "closing") playerUIStateStore.beginCollapse();
+    if (dismissal !== "finished") return;
+    playerUIStateStore.collapsePlayer();
+    const repeat = pendingRemoval.current;
+    pendingRemoval.current = null;
+    if (repeat) repeat();
+    else if (navigation.canGoBack()) navigation.goBack();
     else router.replace("/(tabs)");
-  }, [canLeave, navigation]);
+  }, [dismissal, navigation]);
   useFocusEffect(useCallback(() => {
     playerUIStateStore.expandPlayer();
     return () => playerUIStateStore.collapsePlayer();
@@ -356,7 +370,8 @@ export const PlayerScreen = memo(function PlayerScreen() {
   const activeSong = currentSong ?? queue[queueIndex] ?? queue[0] ?? null;
   const [origin] = useState(() => readMiniPlayerOrigin(miniOrigin, activeSong?.id));
   const [openComplete, setOpenComplete] = useState(!origin);
-  const artworkVisibility = useSharedValue(origin ? 0 : 1);
+  const artworkVisibility = useSharedValue(1);
+  const artworkObscured = useSharedValue(false);
   const [readyArtwork, setReadyArtwork] = useState<string | null>(null);
   const onArtworkReady = useCallback((songId: string, coverUrl: string | undefined) => {
     setReadyArtwork(JSON.stringify([songId, coverUrl]));
@@ -369,25 +384,21 @@ export const PlayerScreen = memo(function PlayerScreen() {
   const { contentRef, transitionArtworkRef, artwork, measureArtwork } = usePlayerArtworkMeasurement(playerViewport);
   const finishOpen = useCallback(() => {
     setOpenComplete(true);
-    if (!artwork) {
-      measureArtwork();
-    }
-  }, [artwork, measureArtwork]);
-  const moving = Boolean(origin) && (!openComplete || closing);
+  }, []);
   const handleMeasureArtwork = useCallback(() => {
-    if (moving && artwork) return;
     measureArtwork();
-  }, [artwork, measureArtwork, moving]);
+  }, [measureArtwork]);
   // Keep the existing sheet/scroll gesture arbitration. At its top detent a
   // downward release requests the same reverse morph, rather than a second slide.
   const useMorphGestureHandlers: GestureEventsHandlersHookType = function useMorphGestureHandlers() {
     const handlers = useGestureEventsHandlersDefault();
     const handleOnEnd: typeof handlers.handleOnEnd = (source, event) => {
       "worklet";
-      handlers.handleOnEnd(source, event);
       if (scrollY.get() <= 0 && (event.translationY > 65 || (event.translationY > 10 && event.velocityY > 700))) {
         scheduleOnRN(closePlayer);
+        return;
       }
+      handlers.handleOnEnd(source, event);
     };
     return { ...handlers, handleOnEnd };
   };
@@ -398,10 +409,8 @@ export const PlayerScreen = memo(function PlayerScreen() {
       ? previous : { width: layout.width, height: layout.height });
     if (!isStandByActive) setPlayerViewport(previous => previous.width === layout.width && previous.height === layout.height
       ? previous : { width: layout.width, height: layout.height });
-    if (!moving) {
-      routeRef.current?.measureInWindow((x, y) => setRouteOffset(previous => previous?.x === x && previous.y === y ? previous : { x, y }));
-    }
-  }, [isStandByActive, moving]);
+    if (!isStandByActive) routeRef.current?.measureInWindow((x, y) => setRouteOffset(previous => previous?.x === x && previous.y === y ? previous : { x, y }));
+  }, [isStandByActive]);
 
 
   useEffect(() => {
@@ -411,7 +420,7 @@ export const PlayerScreen = memo(function PlayerScreen() {
   }, [standBy.isStandByActive]);
 
   const { isPlaying } = usePlaybackPlayState();
-  const { togglePlay, nextSong, prevSong, seekTo, toggleShuffle, toggleRepeat, toggleLike, isLiked, playSong, sleepTimer } = usePlayerActions();
+  const { togglePlay, nextSong, prevSong, seekTo, toggleShuffle, toggleRepeat, toggleLike, isLiked, playSong, sleepTimer, volume, setVolume } = usePlayerActions();
   const artworkPalette = useArtworkPalette(activeSong?.coverUrl);
   const handleToggleLike = useCallback(() => {
     if (activeSong) void toggleLike(activeSong);
@@ -432,13 +441,15 @@ export const PlayerScreen = memo(function PlayerScreen() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <View ref={routeRef} collapsable={false} style={{ flex: 1 }} onLayout={onLayout}>
-        <StatusBar hidden={false} style={isStandByActive ? "light" : "auto"} />
+        <StatusBar hidden={Boolean(isStandByActive && !standBy.isExiting)} style={isStandByActive ? "light" : "auto"} />
         {standBy.isStandByActive && <StandByKeepAwake />}
-        <PlayerContainerTransition origin={origin} song={activeSong} viewport={playerViewport}
-          routeOffset={routeOffset} artwork={artwork} moving={moving} closing={closing}
-          artworkVisibility={artworkVisibility} destinationArtworkReady={destinationArtworkReady}
+        <PlayerContainerTransition origin={origin} viewport={playerViewport}
+          routeOffset={routeOffset} artwork={artwork}
+          opened={openComplete} closing={closing}
+          artworkVisibility={artworkVisibility} artworkObscured={artworkObscured} destinationArtworkReady={destinationArtworkReady}
+          matchingTrack={origin?.songId === activeSong?.id} scrollY={scrollY}
           onOpenComplete={finishOpen} onCloseComplete={finishClose}>
-          <View ref={contentRef} collapsable={false} style={{ flex: 1 }} onLayout={handleMeasureArtwork}>
+          <View style={{ flex: 1 }}>
             <BottomSheet index={0} snapPoints={PLAYER_SNAP_POINTS}
               style={styles.playerSheetFrame}
               animateOnMount={false} containerLayoutState={containerLayoutState}
@@ -446,47 +457,52 @@ export const PlayerScreen = memo(function PlayerScreen() {
               gestureEventsHandlersHook={useMorphGestureHandlers}
               backgroundStyle={{ backgroundColor: Colors.darkMode ? "#000000" : Colors.surface, borderRadius: 0 }}
               handleComponent={null}
-              onChange={handleMeasureArtwork}
-              onClose={closePlayer}>
-              <View pointerEvents={isStandByActive ? "none" : "auto"}
+              onChange={handleMeasureArtwork}>
+              <View ref={contentRef} collapsable={false} onLayout={handleMeasureArtwork}
+                pointerEvents={isStandByActive ? "none" : "auto"}
                 style={{ width: playerViewport.width, height: playerViewport.height }}>
-                {!backgrounded && <LegacyPlayerScreenView viewport={playerViewport}
-                  interactionReady={focused && !isStandByActive && !moving} onEnterStandBy={standBy.enterStandBy} onClose={closePlayer}
+                {!backgrounded && <LegacyPlayerScreenView viewport={playerViewport} closing={closing}
+                  interactionReady={focused && !isStandByActive && openComplete} onEnterStandBy={standBy.enterStandBy} onClose={closePlayer}
                   transitionArtworkRef={transitionArtworkRef} onArtworkLayout={handleMeasureArtwork}
-                  artworkVisibility={artworkVisibility} onArtworkReady={onArtworkReady} scrollY={scrollY} />}
+                  artworkVisibility={artworkVisibility} artworkObscured={artworkObscured}
+                  onArtworkReady={onArtworkReady} scrollY={scrollY} />}
               </View>
             </BottomSheet>
           </View>
         </PlayerContainerTransition>
 
-        <StandByOverlay
-          visible={standBy.isStandByActive}
-          rootViewport={viewport}
-          song={activeSong}
-          accentColor={artworkPalette?.accent}
-          ambientColor={artworkPalette?.rawDominant}
-          backgroundColor={artworkPalette?.background}
-          liked={activeSong ? isLiked(activeSong.id) : false}
-          queue={queue}
-          queueIndex={queueIndex}
-          isPlaying={isPlaying}
-          isShuffled={isShuffled}
-          repeatMode={repeatMode}
-          standByStyle={standBy.standByStyle}
-          controlsDimmed={standBy.controlsDimmed}
-          sleepTimerLabel={sleepTimer?.label}
-          onTogglePlay={togglePlay}
-          onSkipNext={nextSong}
-          onSkipPrev={prevSong}
-          onToggleShuffle={toggleShuffle}
-          onToggleRepeat={toggleRepeat}
-          onSeek={seekTo}
-          onSelectStyle={standBy.selectStyle}
-          onToggleLike={handleToggleLike}
-          onPlayQueueSong={handlePlayQueueSong}
-          onExitStandBy={standBy.exitStandBy}
-          onTouchActivity={standBy.handleTouch}
-        />
+        {standBy.isStandByActive ? (
+          <StandByOverlay
+            visible={standBy.isStandByActive}
+            rootViewport={viewport}
+            song={activeSong}
+            accentColor={artworkPalette?.accent}
+            ambientColor={artworkPalette?.rawDominant}
+            backgroundColor={artworkPalette?.background}
+            liked={activeSong ? isLiked(activeSong.id) : false}
+            queue={queue}
+            queueIndex={queueIndex}
+            isPlaying={isPlaying}
+            isShuffled={isShuffled}
+            repeatMode={repeatMode}
+            volume={volume}
+            standByStyle={standBy.standByStyle}
+            controlsDimmed={standBy.controlsDimmed}
+            sleepTimerLabel={sleepTimer?.label}
+            onTogglePlay={togglePlay}
+            onSkipNext={nextSong}
+            onSkipPrev={prevSong}
+            onToggleShuffle={toggleShuffle}
+            onToggleRepeat={toggleRepeat}
+            onChangeVolume={setVolume}
+            onSeek={seekTo}
+            onSelectStyle={standBy.selectStyle}
+            onToggleLike={handleToggleLike}
+            onPlayQueueSong={handlePlayQueueSong}
+            onExitStandBy={standBy.exitStandBy}
+            onTouchActivity={standBy.handleTouch}
+          />
+        ) : null}
       </View>
     </GestureHandlerRootView>
   );

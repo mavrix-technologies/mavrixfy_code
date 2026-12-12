@@ -15,13 +15,10 @@ export function getRelativeArtworkRect(art: MeasuredDimensions, container: Measu
     || art.width <= 0 || art.height <= 0
     || Math.abs(art.width - expectedSize) > 1 || Math.abs(art.height - expectedSize) > 1
     || Math.abs(x + art.width / 2 - container.width / 2) > 1
-    || y < 40 || y > 260 || y + art.height > container.height - 180) return null;
+    || y < 0 || y + art.height > container.height + 1) return null;
   const round = (value: number) => Math.round(value * density) / density;
   return { x: round(x), y: round(y), width: round(art.width), height: round(art.height) };
 }
-
-let cachedArtworkRect: LayoutRectangle | null = null;
-let cachedArtworkViewportKey: string | null = null;
 
 export function usePlayerArtworkMeasurement(viewport: { width: number; height: number }) {
   const contentRef = useAnimatedRef<ViewInstance>();
@@ -29,29 +26,19 @@ export function usePlayerArtworkMeasurement(viewport: { width: number; height: n
   const density = PixelRatio.get();
   const expectedSize = getPlayerArtworkSize(viewport.width, viewport.height);
   const viewportKey = `${viewport.width}x${viewport.height}`;
-  const [artwork, setArtwork] = useState<LayoutRectangle | null>(() => {
-    if (
-      cachedArtworkRect &&
-      cachedArtworkViewportKey === viewportKey &&
-      Math.abs(cachedArtworkRect.width - expectedSize) <= 1 &&
-      cachedArtworkRect.y >= 40 &&
-      cachedArtworkRect.y <= 260
-    ) {
-      return cachedArtworkRect;
-    }
-    return null;
-  });
+  const [measurement, setMeasurement] = useState<{ viewportKey: string; rect: LayoutRectangle } | null>(null);
+  const artwork = measurement?.viewportKey === viewportKey ? measurement.rect : null;
   const pendingFrame = useRef<number | null>(null);
   const measurementVersion = useRef(0);
   const mounted = useRef(true);
   const commitArtwork = useCallback((next: LayoutRectangle, version: number) => {
     if (!mounted.current || version !== measurementVersion.current) return;
-    if (next.y < 40 || next.y > 260) return;
-    cachedArtworkRect = next;
-    cachedArtworkViewportKey = `${viewport.width}x${viewport.height}`;
-    setArtwork(previous => previous?.x === next.x && previous.y === next.y
-      && previous.width === next.width && previous.height === next.height ? previous : next);
-  }, [viewport.height, viewport.width]);
+    setMeasurement(previous => {
+      const rect = previous?.rect;
+      return previous?.viewportKey === viewportKey && rect?.x === next.x && rect.y === next.y
+        && rect.width === next.width && rect.height === next.height ? previous : { viewportKey, rect: next };
+    });
+  }, [viewportKey]);
   const measureArtwork = useCallback(() => {
     const version = ++measurementVersion.current;
     if (pendingFrame.current !== null) cancelAnimationFrame(pendingFrame.current);
@@ -92,6 +79,8 @@ export function usePlayerArtworkMeasurement(viewport: { width: number; height: n
   useEffect(() => {
     mounted.current = true;
     // Also remeasure when viewport metrics change without a new card onLayout.
+    // (While the content is not mounted yet the bounded retry simply gives up;
+    // the content's own onLayout calls measureArtwork again once it exists.)
     measureArtwork();
     return () => {
       mounted.current = false;

@@ -414,3 +414,22 @@ test('portrait window events cannot reveal the player before its route layout is
   assert.equal(state.isStandByActive,false,'native route measurement completes exit');
   f.unmount();
 });
+
+test('direct entry mounts without deferral and exit signals status-bar restoration during portrait return', async () => {
+  const f = hookFixture();
+  let state = f.render({ viewport: { width: 390, height: 844 } });
+  state.enterStandBy();
+  state = f.render();
+  assert.equal(state.isStandByActive, true);
+  assert.equal(state.isExiting, false);
+  state = f.render({ viewport: { width: 844, height: 390 } });
+  assert.equal(state.isStandByActive, true);
+  state.exitStandBy();
+  state = f.render();
+  assert.equal(state.isExiting, true);
+  state = f.render({ viewport: { width: 390, height: 844 } });
+  assert.equal(state.isStandByActive, false);
+  assert.equal(state.isExiting, false);
+  await settle();
+  f.unmount();
+});

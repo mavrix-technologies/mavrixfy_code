@@ -30,6 +30,9 @@ export type PlayerSliderProps = {
   bufferedValue?: number;
   isBuffering?: boolean;
   onDarkBackground?: boolean;
+  capsuleOnly?: boolean;
+  trackColor?: string;
+  fillColor?: string;
   onSlidingStart?: () => void;
   onValueChange?: (value: number) => void;
   onSlidingComplete?: (value: number) => void;
@@ -48,6 +51,9 @@ export const PlayerSlider = memo(function PlayerSlider({
   bufferedValue = 0,
   isBuffering = false,
   onDarkBackground = false,
+  capsuleOnly = false,
+  trackColor,
+  fillColor,
   onSlidingStart,
   onValueChange,
   onSlidingComplete,
@@ -231,11 +237,11 @@ export const PlayerSlider = memo(function PlayerSlider({
         }}
         style={[styles.playerSlider, disabled && styles.playerSliderDisabled]}
       >
-        <Reanimated.View style={[styles.playerSliderTrack, useDarkTrack && styles.darkTrack, loadingAnimatedStyle]}>
+        <Reanimated.View style={[styles.playerSliderTrack, capsuleOnly && styles.capsuleTrack, useDarkTrack && styles.darkTrack, trackColor ? { backgroundColor: trackColor } : null, loadingAnimatedStyle]}>
           <Reanimated.View style={[styles.playerSliderFill, styles.playerSliderBuffer, useDarkTrack && styles.darkBuffer, bufferAnimatedStyle]} />
-          <Reanimated.View style={[styles.playerSliderFill, useDarkTrack && styles.darkFill, fillAnimatedStyle]} />
+          <Reanimated.View style={[styles.playerSliderFill, useDarkTrack && styles.darkFill, fillColor ? { backgroundColor: fillColor } : null, fillAnimatedStyle]} />
         </Reanimated.View>
-        <Reanimated.View pointerEvents="none" style={[styles.playerSliderThumb, useDarkTrack && styles.darkThumb, thumbAnimatedStyle]} />
+        {!capsuleOnly && <Reanimated.View pointerEvents="none" style={[styles.playerSliderThumb, useDarkTrack && styles.darkThumb, fillColor ? { backgroundColor: fillColor } : null, thumbAnimatedStyle]} />}
       </View>
     </GestureDetector>
   );
@@ -258,6 +264,10 @@ const useStyles = createThemedStyles(Colors => StyleSheet.create({
     borderRadius: 999,
     backgroundColor: Colors.inactive,
     overflow: "hidden",
+  },
+  capsuleTrack: {
+    height: 7,
+    borderRadius: 3.5,
   },
   playerSliderFill: {
     position: "absolute",

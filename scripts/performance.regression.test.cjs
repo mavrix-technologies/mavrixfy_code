@@ -50,7 +50,7 @@ test('shared player sheet closes once and retains its presentation through backg
   let preventRemoval, removalBlocked;
   const closedSheets = [], played = [], focusEffects = [], closed = [], backHandlers = [];
   const refs = [];
-  const states = [], effectDeps = [], animationFrames = [];
+  const states = [], effectDeps = [];
   const sharedValues = [];
   let sharedIndex = 0;
   let refIndex = 0, stateIndex = 0, effectIndex = 0, dirty = false;
@@ -64,11 +64,11 @@ test('shared player sheet closes once and retains its presentation through backg
     }, useCallback: fn => fn, useMemo: fn => fn(), useRef: value => refs[refIndex++] ??= { current: value }, useState: initial => {
       const slot = stateIndex++;
       if (!(slot in states)) states[slot] = typeof initial === 'function' ? initial() : initial;
-      if (slot === 3) viewport = states[slot];
+      if (slot === 2) viewport = states[slot];
       return [states[slot], update => {
         const next = typeof update === 'function' ? update(states[slot]) : update;
         if (!Object.is(next, states[slot])) { states[slot] = next; dirty = true; }
-        if (slot === 3) viewport = next;
+        if (slot === 2) viewport = next;
       }];
     },
     createElement: (type, props, ...children) => ({ type, props, children }),
@@ -95,7 +95,8 @@ test('shared player sheet closes once and retains its presentation through backg
     }) },
     '@/lib/colorExtractor': { useArtworkPalette: () => ({ accent: '#fff', background: '#000' }), getArtworkAmbientGradientStops: () => ['rgba(25,80,130,0.42)', '#000'] },
     'react-native': { View: 'View', useWindowDimensions: () => ({ width: 390, height: 844 }), BackHandler: { addEventListener: (_name, handler) => { backHandlers.push(handler); return { remove() {} }; } } },
-    '@gorhom/bottom-sheet': { __esModule: true, default: 'BottomSheet' },
+    '@gorhom/bottom-sheet': { __esModule: true, default: 'BottomSheet',
+      useGestureEventsHandlersDefault: () => ({ handleOnEnd: () => { nativeGestureEnds++; } }) },
     'react-native-safe-area-context': { SafeAreaProvider: 'SafeAreaProvider', useSafeAreaInsets: () => ({ top: 47, bottom: 34 }) },
     'react-native-gesture-handler': { GestureHandlerRootView: 'GestureHandlerRootView' },
     'react-native-reanimated': { useSharedValue: initial => sharedValues[sharedIndex++] ??= {
@@ -112,18 +113,18 @@ test('shared player sheet closes once and retains its presentation through backg
     }) },
   };
   const navigation = { canGoBack: () => canGoBack, goBack: () => closed.push('route-back') };
+  let nativeGestureEnds = 0;
   for (const name of ['@/components/FullscreenKaraokeModal', '@/services/audio/playbackProgressStore',
     'react-native-worklets', '../components/PlayerAmbientBackdrop', '../components/PlayerTrackCarousel',
     '../components/PlayerBottomDetailsSection', '../components/PlayerControlsSection',
     '../components/PlayerEmptyState', '../components/PlayerStickyHeader', '../hooks/useLegacyPlayerViewState']) dependencies[name] = {};
-  const { PlayerScreen } = load('src/features/player/screens/PlayerScreen.tsx', dependencies, {
-    requestAnimationFrame: fn => { animationFrames.push(fn); return animationFrames.length; }, cancelAnimationFrame() {},
-  });
+  dependencies['react-native-worklets'] = { scheduleOnRN: fn => fn() };
+  const { PlayerScreen } = load('src/features/player/screens/PlayerScreen.tsx', dependencies);
   const render = () => { let tree; do { dirty = false; refIndex = 0; stateIndex = 0; effectIndex = 0; sharedIndex = 0; tree = PlayerScreen(); } while (dirty); return tree; };
   const content = node => node?.type?.name === 'LegacyPlayerScreenView' ? node : node?.children?.map(content).find(Boolean);
   const find = (node, type) => node?.type === type ? node : node?.children?.map(child => find(child, type)).find(Boolean);
   const freshRoute = () => { refs.length = 0; states.length = 0; effectDeps.length = 0; return render(); };
-  const completeClose = () => { find(render(), 'Transition').props.onCloseComplete(); animationFrames.shift()(); render(); };
+  const completeClose = () => { find(render(), 'Transition').props.onCloseComplete(); render(); };
   const initial = render();
   const initialSheet = find(initial, 'BottomSheet');
   const layoutState = initialSheet.props.containerLayoutState;
@@ -165,6 +166,7 @@ test('shared player sheet closes once and retains its presentation through backg
   assert.equal(sheet.props.snapPoints[0], '100%');
   assert.equal(sheet.props.backgroundStyle.backgroundColor, require('../src/constants/colors.ts').default.surface, 'translucent artwork colours must sit over an opaque sheet base');
   assert.equal(sheet.props.handleComponent, null, 'no grabber or separate safe-area handle height');
+  assert.equal(sheet.props.onClose, undefined, 'the inner sheet cannot dismiss the route during layout');
   assert.equal(sheet.props.animateOnMount, false, 'opening must not wait for an additional sheet spring');
   assert.equal(sheet.props.containerHeight, undefined, 'deprecated layout props must not reach the native runtime');
   assert.equal(sheet.props.containerOffset, undefined);
@@ -174,10 +176,11 @@ test('shared player sheet closes once and retains its presentation through backg
   assert.doesNotThrow(() => usePropsValidator(sheet.props));
   content(first).props.onClose();
   assert.deepEqual(closed, [], 'header requests reverse motion before removing its native route');
+  render();
   assert.equal(ui.current, 'collapsing');
   completeClose();
   assert.deepEqual(closed, ['route-back']);
-  sheet.props.onClose(); sheet.props.onClose();
+  content(first).props.onClose();
   assert.deepEqual(closed, ['route-back'], 'late gesture completion does not pop another route');
   freshRoute(); // A fresh player route has its own dismissal guard.
   const back = backHandlers.at(-1);
@@ -188,7 +191,12 @@ test('shared player sheet closes once and retains its presentation through backg
   back();
   assert.equal(closed.length, 2, 'repeated Back cannot pop the underlying screen');
   const draggedSheet = find(freshRoute(), 'BottomSheet');
-  draggedSheet.props.onClose(); draggedSheet.props.onClose();
+  const gesture = draggedSheet.props.gestureEventsHandlersHook();
+  gesture.handleOnEnd(1, { translationY: 5, velocityY: 0 });
+  assert.equal(nativeGestureEnds, 1);
+  gesture.handleOnEnd(1, { translationY: 90, velocityY: 600 });
+  assert.equal(nativeGestureEnds, 1, 'dismissal starts a single motion with no BottomSheet snap');
+  gesture.handleOnEnd(1, { translationY: 95, velocityY: 600 });
   completeClose();
   assert.equal(closed.length, 3, 'drag completion still dismisses exactly once');
   canGoBack = false;
@@ -199,6 +207,7 @@ test('shared player sheet closes once and retains its presentation through backg
   freshRoute();
   let repeatedRemoval = 0;
   preventRemoval({ repeat: () => { assert.equal(removalBlocked, false); repeatedRemoval++; } });
+  preventRemoval({ repeat: () => assert.fail('a second removal cannot replace the pending action') });
   assert.equal(repeatedRemoval, 0, 'SDK 58 removal waits for the reverse morph');
   completeClose();
   assert.equal(repeatedRemoval, 1, 'resume the exact blocked action through the Router repeat callback');
@@ -215,7 +224,7 @@ test('shared player sheet closes once and retains its presentation through backg
   const landscapeStandby = render();
   assert.equal(content(landscapeStandby).props.viewport.width, 390, 'hidden player does not resize its carousel during StandBy');
   assert.equal(find(landscapeStandby, 'StandByOverlay').props.rootViewport.width, 844);
-  assert.equal(find(landscapeStandby, 'StatusBar').props.hidden, false, 'StandBy must not hide the system status bar');
+  assert.equal(find(landscapeStandby, 'StatusBar').props.hidden, true, 'StandBy hides the system status bar for full-bleed landscape');
   find(landscapeStandby, 'View').props.onLayout({ nativeEvent: { layout: { width: 390, height: 740 } } });
   const overlay = find(standby, 'StandByOverlay');
   const song = { id: 'next' }; overlay.props.onPlayQueueSong(song);
@@ -235,17 +244,23 @@ test('opening keeps content geometry stable and header mode resists scroll jitte
   let stateUpdates = 0;
   const react = {
     memo: fn => fn, useCallback: fn => fn, useMemo: fn => fn(), useRef: value => ({ current: value }),
+    useEffect() {},
     useState: initial => [initial, () => stateUpdates++],
     createElement: (type, props, ...children) => ({ type, props, children }),
   };
   const dependencies = {
     react, 'react-native': { View: 'View' },
     '@gorhom/bottom-sheet': { BottomSheetScrollView: 'Scroll' },
-    'react-native-reanimated': { useSharedValue: value => ({ value, set(next) { this.value = next; } }) },
+    'react-native-reanimated': {
+      __esModule: true, default: { View: 'Animated.View' },
+      withTiming: value => value,
+      useAnimatedStyle: fn => fn(),
+      useSharedValue: value => ({ value, get() { return this.value; }, set(next) { this.value = next; } }),
+    },
     '../styles/playerScreenStyles': { styles: {} },
     '../hooks/useLegacyPlayerViewState': { useLegacyPlayerViewState: () => {
       return { screenSong: { id: 'song' }, playbackState: { isPlaying: true }, artworkPalette: { accent: '#fff' },
-        screenWidth: 390, screenHeight: 844, interactionReady: true };
+        screenWidth: 390, screenHeight: 844, interactionReady: true, shouldRenderBackgroundVideo: true };
     } },
     '../components/PlayerBottomDetailsSection': { PlayerBottomDetailsSection: 'Details' },
     '../components/PlayerControlsSection': { PlayerControlsSection: 'Controls' },
@@ -258,12 +273,20 @@ test('opening keeps content geometry stable and header mode resists scroll jitte
     '../components/PlayerEmptyState', '../components/PlayerStickyHeader', '../hooks/useStandByMode',
     '../components/StandByOverlay', 'expo-router/react-navigation', 'react-native-worklets',
     '../components/PlayerContainerTransition', '../hooks/usePlayerArtworkMeasurement']) dependencies[name] = {};
+  dependencies['../components/PlayerAmbientBackdrop'] = { PlayerAmbientBackdrop: 'Backdrop' };
   const { LegacyPlayerScreenView } = load('src/features/player/screens/PlayerScreen.tsx', dependencies, {}, '\nexport { LegacyPlayerScreenView };');
   const find = (node, type) => node?.type === type ? node : node?.children?.map(child => find(child, type)).find(Boolean);
-  const props = { interactionReady: true, viewport: { width: 390, height: 844 }, scrollY: { set() {} } };
+  const props = { interactionReady: true, viewport: { width: 390, height: 844 }, scrollY: { set() {} }, artworkObscured: { set() {} } };
+  const moving = LegacyPlayerScreenView({ ...props, interactionReady: false });
+  assert.ok(find(moving, 'Controls'), 'primary controls render during the opening zoom');
+  assert.equal(find(moving, 'Details'), undefined);
+  assert.equal(find(moving, 'Backdrop').props.shouldRender, false, 'a cached video decoder stays off the zoom path');
   const opening = LegacyPlayerScreenView(props);
   assert.ok(find(opening, 'Controls'));
   assert.ok(find(opening, 'Details'), 'lyrics and discovery container exist from the initial render');
+  const entrance = find(opening, 'Animated.View').props.style;
+  assert.equal(entrance.transform[0].translateY, 44);
+  assert.equal(entrance.opacity, undefined);
   const opened = LegacyPlayerScreenView(props);
   assert.ok(find(opened, 'Details'));
   const scroll = find(opening, 'Scroll').props.onScroll;
@@ -273,6 +296,30 @@ test('opening keeps content geometry stable and header mode resists scroll jitte
   assert.equal(stateUpdates, 1, 'sticky header stays active until scrolling back past the exit threshold');
   for (const y of [40, 39, 0]) scroll({ nativeEvent: { contentOffset: { y } } });
   assert.equal(stateUpdates, 2, 'scroll frames do not repeatedly schedule player rerenders');
+});
+
+test('inline lyrics start in a visible loading state without a mount fade', () => {
+  const react = {
+    memo: fn => fn, useMemo: fn => fn(), useEffect() {},
+    useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}],
+    createElement: (type, props, ...children) => ({ type, props, children }),
+  };
+  const { KaraokeLyricsView } = load('src/components/KaraokeLyricsView.tsx', {
+    react,
+    'react-native': { View: 'View', Pressable: 'Pressable', Text: 'Text', ActivityIndicator: 'Loading' },
+    '@expo/vector-icons': { Ionicons: 'Ionicons', MaterialIcons: 'MaterialIcons' },
+    '@/lib/nativeAnimated': { Value: class {} },
+    '@/services/lyricsService': {},
+    './KaraokeLyricsSubComponents': { PREVIEW_LINE_HEIGHT: 44 },
+    './karaokeLyricsUtils': { getSpotifyLyricsBg: () => '#101010' },
+    './styles/karaokeLyricsStyles': { styles: {} },
+    './FullscreenKaraokeModal': {},
+  }, { React: react });
+  const tree = KaraokeLyricsView({ song: { id: 'track', title: 'Track' }, currentPositionSeconds: 0 });
+  assert.equal(tree.props.style({ pressed: false })[1].backgroundColor, '#101010');
+  const body = tree.children[1];
+  assert.equal(body.props, null, 'loading content uses a plain view with no opacity layer');
+  assert.equal(body.children[0].children[0].type, 'Loading');
 });
 
 test('slider starts at the current position and playback updates never override a live drag', () => {

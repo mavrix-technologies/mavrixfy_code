@@ -1,0 +1,267 @@
+diff --git a/node_modules/expo-video/android/src/main/java/expo/modules/video/playbackService/ExpoVideoPlaybackService.kt b/node_modules/expo-video/android/src/main/java/expo/modules/video/playbackService/ExpoVideoPlaybackService.kt
+index 54c0ad0..b9f3c94 100644
+--- a/node_modules/expo-video/android/src/main/java/expo/modules/video/playbackService/ExpoVideoPlaybackService.kt
++++ b/node_modules/expo-video/android/src/main/java/expo/modules/video/playbackService/ExpoVideoPlaybackService.kt
+@@ -39,6 +39,7 @@ class ExpoVideoPlaybackService : MediaSessionService() {
+       weakContext = WeakReference(value)
+     }
+   private val mediaSessions = mutableMapOf<ExoPlayer, MediaSession>()
++  private val postedNotificationIds = mutableSetOf<Int>()
+   private val binder = PlaybackServiceBinder(this)
+   private var mostRecentInteractionSession: MediaSession? = null
+   private var isForeground: Boolean = false
+@@ -86,7 +87,7 @@ class ExpoVideoPlaybackService : MediaSessionService() {
+         .build()
+ 
+       // Replace the basic media session with a session connected to our playback service.
+-      videoPlayer.mediaSession.release()
++      videoPlayer.mediaSession?.release()
+       videoPlayer.mediaSession = mediaSession
+ 
+       mediaSessions[player] = mediaSession
+@@ -191,6 +192,7 @@ class ExpoVideoPlaybackService : MediaSessionService() {
+       .build()
+ 
+     val notificationId = session.player.hashCode()
++    postedNotificationIds.add(notificationId)
+ 
+     if (startInForegroundRequired) {
+       try {
+@@ -213,6 +215,7 @@ class ExpoVideoPlaybackService : MediaSessionService() {
+ 
+       val sessionsToRelease = mediaSessions.values.toList()
+       mediaSessions.clear()
++      postedNotificationIds.clear()
+       for (session in sessionsToRelease) {
+         session.release()
+       }
+@@ -228,12 +231,13 @@ class ExpoVideoPlaybackService : MediaSessionService() {
+   private fun hidePlayerNotification(player: ExoPlayer) {
+     val notificationManager: NotificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+     notificationManager.cancel(player.hashCode())
++    postedNotificationIds.remove(player.hashCode())
+   }
+ 
+   @MainThread
+   private fun hideAllNotifications() {
+     val notificationManager: NotificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+-    notificationManager.cancelAll()
++    postedNotificationIds.forEach { notificationManager.cancel(it) }
+   }
+ 
+   private fun MediaSession.wantsToShowNotification(): Boolean =
+diff --git a/node_modules/expo-video/android/src/main/java/expo/modules/video/player/VideoPlayer.kt b/node_modules/expo-video/android/src/main/java/expo/modules/video/player/VideoPlayer.kt
+index 7ccce96..929fa35 100644
+--- a/node_modules/expo-video/android/src/main/java/expo/modules/video/player/VideoPlayer.kt
++++ b/node_modules/expo-video/android/src/main/java/expo/modules/video/player/VideoPlayer.kt
+@@ -94,7 +94,11 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
+ 
+   internal val firstFrameEventGenerator: FirstFrameEventGenerator
+   val serviceConnection = PlaybackServiceConnection(WeakReference(this), appContext)
+-  var mediaSession: MediaSession = buildBasicMediaSession(context, player)
++  var mediaSession: MediaSession? = if (playerBuilderOptions?.enableBasicMediaSession != false) {
++    buildBasicMediaSession(context, player)
++  } else {
++    null
++  }
+   val intervalUpdateClock = IntervalUpdateClock(this)
+ 
+   var playing by IgnoreSameSet(false) { new, old ->
+@@ -406,7 +410,7 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
+       appContext?.reactContext?.unbindService(serviceConnection)
+     }
+     serviceConnection.playbackServiceBinder?.service?.unregisterPlayer(player)
+-    mediaSession.release()
++    mediaSession?.release()
+ 
+     VideoManager.unregisterVideoPlayer(this@VideoPlayer)
+ 
+diff --git a/node_modules/expo-video/android/src/main/java/expo/modules/video/records/PlayerBuilderOptions.kt b/node_modules/expo-video/android/src/main/java/expo/modules/video/records/PlayerBuilderOptions.kt
+index 5d464d3..1e2325a 100644
+--- a/node_modules/expo-video/android/src/main/java/expo/modules/video/records/PlayerBuilderOptions.kt
++++ b/node_modules/expo-video/android/src/main/java/expo/modules/video/records/PlayerBuilderOptions.kt
+@@ -13,5 +13,6 @@ import expo.modules.kotlin.types.OptimizedRecord
+ class PlayerBuilderOptions(
+   @Field var seekBackwardIncrement: Duration? = null,
+   @Field var seekForwardIncrement: Duration? = null,
+-  @Field var videoChangeFrameRateStrategy: VideoChangeFrameRateStrategy? = null
++  @Field var videoChangeFrameRateStrategy: VideoChangeFrameRateStrategy? = null,
++  @Field var enableBasicMediaSession: Boolean = true
+ ) : Record, Serializable
+diff --git a/node_modules/expo-video/build/VideoPlayer.types.d.ts b/node_modules/expo-video/build/VideoPlayer.types.d.ts
+index cd40efa..f856d89 100644
+--- a/node_modules/expo-video/build/VideoPlayer.types.d.ts
++++ b/node_modules/expo-video/build/VideoPlayer.types.d.ts
+@@ -737,6 +737,12 @@ export type VideoChangeFrameRateStrategy = 'off' | 'onlyIfSeamless';
+  * @platform android
+  */
+ export type PlayerBuilderOptions = {
++    /**
++     * Exposes the foreground video player to system media controls and audio session management.
++     * Disable this for a silent backdrop with a separate audio player.
++     * @default true
++     */
++    enableBasicMediaSession?: boolean;
+     /**
+      * Seek backward increment in seconds.
+      * Values will be clamped between 0.001 and 999 seconds.
+diff --git a/node_modules/expo-video/ios/NowPlayingManager.swift b/node_modules/expo-video/ios/NowPlayingManager.swift
+index c20d78f..368aee3 100644
+--- a/node_modules/expo-video/ios/NowPlayingManager.swift
++++ b/node_modules/expo-video/ios/NowPlayingManager.swift
+@@ -42,6 +42,9 @@ class NowPlayingManager: VideoPlayerObserverDelegate {
+   }
+ 
+   func unregisterPlayer(_ player: VideoPlayer) {
++    guard players.allObjects.contains(where: { $0 === player }) else {
++      return
++    }
+     players.remove(player)
+     player.observer?.unregisterDelegate(delegate: self)
+ 
+diff --git a/node_modules/expo-video/ios/VideoManager.swift b/node_modules/expo-video/ios/VideoManager.swift
+index f60b131..3a70e25 100644
+--- a/node_modules/expo-video/ios/VideoManager.swift
++++ b/node_modules/expo-video/ios/VideoManager.swift
+@@ -106,12 +106,16 @@ class VideoManager {
+   }
+ 
+   private func setAudioSession() {
++    let managedPlayers = videoPlayers.allObjects.filter { $0.enableBasicMediaSession }
++    guard !managedPlayers.isEmpty else {
++      return
++    }
+     let audioSession = AVAudioSession.sharedInstance()
+     let policy = AudioSessionPolicy.evaluate(
+       category: audioSession.category,
+       mode: audioSession.mode,
+       options: audioSession.categoryOptions,
+-      players: videoPlayers.allObjects.map { player in
++      players: managedPlayers.map { player in
+         AudioSessionPolicy.PlayerState(
+           isPlaying: player.isPlaying,
+           isMuted: player.isMuted,
+diff --git a/node_modules/expo-video/ios/VideoModule.swift b/node_modules/expo-video/ios/VideoModule.swift
+index a34afc4..b47f73f 100644
+--- a/node_modules/expo-video/ios/VideoModule.swift
++++ b/node_modules/expo-video/ios/VideoModule.swift
+@@ -145,10 +145,16 @@ public final class VideoModule: Module {
+     }
+ 
+     Class(VideoPlayer.self) {
+-      Constructor { (source: VideoSource?, useSynchronousReplace: Bool?, /* playerBuilderOptions - Android only */ _: [String: Any?]?) -> VideoPlayer in
++      Constructor { (source: VideoSource?, useSynchronousReplace: Bool?, playerBuilderOptions: [String: Any?]?) -> VideoPlayer in
+         let useSynchronousReplace = useSynchronousReplace ?? false
++        let enableBasicMediaSession = (playerBuilderOptions?["enableBasicMediaSession"] as? Bool) ?? true
+         let player = AVPlayer()
+-        let videoPlayer = try VideoPlayer(player, initialSource: source, useSynchronousReplace: useSynchronousReplace)
++        let videoPlayer = try VideoPlayer(
++          player,
++          initialSource: source,
++          useSynchronousReplace: useSynchronousReplace,
++          enableBasicMediaSession: enableBasicMediaSession
++        )
+         player.pause()
+         return videoPlayer
+       }
+diff --git a/node_modules/expo-video/ios/VideoPlayer.swift b/node_modules/expo-video/ios/VideoPlayer.swift
+index 3c2fde4..8e3a0dc 100644
+--- a/node_modules/expo-video/ios/VideoPlayer.swift
++++ b/node_modules/expo-video/ios/VideoPlayer.swift
+@@ -15,10 +15,11 @@ internal final class VideoPlayer: SharedRef<AVPlayer>, Hashable, VideoPlayerObse
+   private var tracksLoadingTask: Task<(), Never>?
+   private let didRelease = Mutex(false)
+ 
++  let enableBasicMediaSession: Bool
+   var loop = false
+   var audioMixingMode: AudioMixingMode = .auto {
+     didSet {
+-      if oldValue != audioMixingMode {
++      if oldValue != audioMixingMode && enableBasicMediaSession {
+         VideoManager.shared.setAppropriateAudioSessionOrWarn()
+       }
+     }
+@@ -61,7 +62,7 @@ internal final class VideoPlayer: SharedRef<AVPlayer>, Hashable, VideoPlayerObse
+ 
+   var staysActiveInBackground = false {
+     didSet {
+-      if staysActiveInBackground {
++      if staysActiveInBackground && enableBasicMediaSession {
+         VideoManager.shared.setAppropriateAudioSessionOrWarn()
+       }
+     }
+@@ -90,12 +91,18 @@ internal final class VideoPlayer: SharedRef<AVPlayer>, Hashable, VideoPlayerObse
+         safeEmit(event: "mutedChange", payload: payload)
+       }
+       ref.isMuted = isMuted
+-      VideoManager.shared.setAppropriateAudioSessionOrWarn()
++      if enableBasicMediaSession {
++        VideoManager.shared.setAppropriateAudioSessionOrWarn()
++      }
+     }
+   }
+ 
+   var showNowPlayingNotification = false {
+     didSet {
++      guard enableBasicMediaSession else {
++        NowPlayingManager.shared.unregisterPlayer(self)
++        return
++      }
+       // The audio session needs to be appropriate before displaying the notfication
+       VideoManager.shared.setAppropriateAudioSessionOrWarn()
+ 
+@@ -165,8 +172,13 @@ internal final class VideoPlayer: SharedRef<AVPlayer>, Hashable, VideoPlayerObse
+     }
+   }
+ 
+-  convenience init(_ ref: AVPlayer, initialSource: VideoSource?, useSynchronousReplace: Bool = false) throws {
+-    self.init(ref)
++  convenience init(
++    _ ref: AVPlayer,
++    initialSource: VideoSource?,
++    useSynchronousReplace: Bool = false,
++    enableBasicMediaSession: Bool = true
++  ) throws {
++    self.init(ref, enableBasicMediaSession: enableBasicMediaSession)
+ 
+     // While the replace task below is being created, the properties from the JS constructor will start getting applied
+     // Therefore we have to set the state as `loading` before the task is created to ensure that we don't lose any dangerous properties
+@@ -181,7 +193,8 @@ internal final class VideoPlayer: SharedRef<AVPlayer>, Hashable, VideoPlayerObse
+     }
+   }
+ 
+-  private override init(_ ref: AVPlayer) {
++  private init(_ ref: AVPlayer, enableBasicMediaSession: Bool = true) {
++    self.enableBasicMediaSession = enableBasicMediaSession
+     super.init(ref)
+     observer = VideoPlayerObserver(owner: self, videoSourceLoader: videoSourceLoader)
+     observer?.registerDelegate(delegate: self)
+@@ -393,7 +406,9 @@ internal final class VideoPlayer: SharedRef<AVPlayer>, Hashable, VideoPlayerObse
+     safeEmit(event: "playingChange", payload: payload)
+     isPlaying = newIsPlaying
+ 
+-    VideoManager.shared.setAppropriateAudioSessionOrWarn()
++    if enableBasicMediaSession {
++      VideoManager.shared.setAppropriateAudioSessionOrWarn()
++    }
+   }
+ 
+   func onRateChanged(player: AVPlayer, oldRate: Float?, newRate: Float) {
+diff --git a/node_modules/expo-video/src/VideoPlayer.types.ts b/node_modules/expo-video/src/VideoPlayer.types.ts
+index 07a2cdf..e8dbc3a 100644
+--- a/node_modules/expo-video/src/VideoPlayer.types.ts
++++ b/node_modules/expo-video/src/VideoPlayer.types.ts
+@@ -843,6 +843,13 @@ export type VideoChangeFrameRateStrategy = 'off' | 'onlyIfSeamless';
+  * @platform android
+  */
+ export type PlayerBuilderOptions = {
++  /**
++   * Exposes the foreground video player to system media controls and audio session management.
++   * Disable this for a silent backdrop with a separate audio player.
++   * @default true
++   */
++  enableBasicMediaSession?: boolean;
++
+   /**
+    * Seek backward increment in seconds.
+    * Values will be clamped between 0.001 and 999 seconds.

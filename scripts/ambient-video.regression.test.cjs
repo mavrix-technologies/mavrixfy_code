@@ -24,7 +24,7 @@ function fixture() {
     '@/services/youtube/YouTubeMusic':{resolveYouTubeVideoStream(){},resolveOfficialYouTubeMusicVideo(){}},
     '@/lib/logger':{logger:{warn(){}}},
     '@tanstack/react-query':{useQuery:options=>{query.push(options);return{};}},
-    'expo-video':{VideoView:'VideoView',useVideoPlayer:(source,setup)=>{cursor++;if(!player.initialized){setup(player);player.initialized=true;}return player;}},
+    'expo-video':{VideoView:'VideoView',useVideoPlayer:(source,setup,options)=>{cursor++;if(!player.initialized){setup(player);player.builderOptions=options;player.initialized=true;}return player;}},
   };
   const code=ts.transpileModule(fs.readFileSync('src/features/player/components/BackgroundYoutubeVideo.tsx','utf8'), {
     compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.React}
@@ -38,9 +38,10 @@ function fixture() {
     render:()=>{cursor=0;effects=[];const tree=module.exports.NativeVisual(props);effects.forEach(fn=>fn());return tree.props.children[0].props;},
     counts:()=>({starts,plays,pauses}),dispose:()=>slots.forEach(s=>s?.cleanup?.())};
 }
-test('native visual stays muted, mixes with song audio and owns no media notification',()=>{
+test('native visual leaves the audio player in charge of system media controls',()=>{
   const f=fixture(), view=f.render();
   assert.equal(f.player.muted,true);assert.equal(f.player.volume,0);assert.equal(f.player.audioMixingMode,'mixWithOthers');
+  assert.equal(f.player.builderOptions.enableBasicMediaSession,false);
   assert.equal(f.player.showNowPlayingNotification,false);assert.equal(f.player.staysActiveInBackground,false);
   assert.equal(view.contentFit,'cover');assert.equal(view.nativeControls,false);assert.equal(f.player.currentTime,60);
   f.dispose();

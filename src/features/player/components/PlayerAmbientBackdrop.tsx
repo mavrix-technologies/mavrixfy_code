@@ -108,6 +108,7 @@ function getPlayerGradient(
 
 export interface PlayerAmbientBackdropProps {
   shouldRender: boolean;
+  freezeColors?: boolean;
   screenHeight: number;
   screenWidth: number;
   isLowEnd: boolean;
@@ -129,6 +130,7 @@ export interface PlayerAmbientBackdropProps {
 
 export const PlayerAmbientBackdrop = React.memo(function PlayerAmbientBackdrop({
   shouldRender,
+  freezeColors = false,
   screenHeight,
   screenWidth,
   isLowEnd,
@@ -183,10 +185,11 @@ export const PlayerAmbientBackdrop = React.memo(function PlayerAmbientBackdrop({
     [artworkPalette.background, videoEndColor]
   );
   const hasBackground = shouldRender && Boolean(backgroundVideoId || screenSong?.id);
-  const initialStops = getPlayerGradient(background, artworkPalette, darkMode);
-  const [stopsA, setStopsA] = useState<PlayerAmbientGradientStops>(initialStops);
-  const [stopsB, setStopsB] = useState<PlayerAmbientGradientStops>(initialStops);
-  const activeStopsRef = useRef<PlayerAmbientGradientStops>(initialStops);
+  const gradientStops = useMemo(() => getPlayerGradient(background, artworkPalette, darkMode),
+    [artworkPalette, background, darkMode]);
+  const [stopsA, setStopsA] = useState(gradientStops);
+  const [stopsB, setStopsB] = useState<PlayerAmbientGradientStops | null>(null);
+  const activeStopsRef = useRef(gradientStops);
   const [opacityA] = useState(() => new Animated.Value(1));
   const [opacityB] = useState(() => new Animated.Value(0));
   const scrimOpacity = useMemo(() => new Animated.Value(0), []);
@@ -213,15 +216,14 @@ export const PlayerAmbientBackdrop = React.memo(function PlayerAmbientBackdrop({
   }, [scrimOpacity, videoVisible]);
 
   useEffect(() => {
-    const nextStops = getPlayerGradient(background, artworkPalette, darkMode);
-    if (nextStops.join("|") === activeStopsRef.current.join("|")) return;
+    if (freezeColors || gradientStops.join("|") === activeStopsRef.current.join("|")) return;
 
     const nextLayer = activeLayerRef.current === 0 ? 1 : 0;
     const fadeOut = nextLayer === 0 ? opacityB : opacityA;
     const fadeIn = nextLayer === 0 ? opacityA : opacityB;
-    if (nextLayer === 0) setStopsA(nextStops);
-    else setStopsB(nextStops);
-    activeStopsRef.current = nextStops;
+    if (nextLayer === 0) setStopsA(gradientStops);
+    else setStopsB(gradientStops);
+    activeStopsRef.current = gradientStops;
 
     fadeOut.stopAnimation();
     fadeIn.stopAnimation();
@@ -243,7 +245,7 @@ export const PlayerAmbientBackdrop = React.memo(function PlayerAmbientBackdrop({
     ]);
     transition.start();
     return () => transition.stop();
-  }, [background, artworkPalette, darkMode, opacityA, opacityB]);
+  }, [freezeColors, gradientStops, opacityA, opacityB]);
 
   const containerStyle = useMemo(
     () => (hasBackground ? [styles.backgroundYoutubeContainer, { height: ambientH }] : undefined),
@@ -277,7 +279,7 @@ export const PlayerAmbientBackdrop = React.memo(function PlayerAmbientBackdrop({
             style={StyleSheet.absoluteFillObject}
           />
         </Animated.View>
-        <Animated.View style={[StyleSheet.absoluteFillObject, { opacity: opacityB }]}>
+        {stopsB && <Animated.View style={[StyleSheet.absoluteFillObject, { opacity: opacityB }]}>
           <LinearGradient
             colors={stopsB}
             locations={PLAYER_AMBIENT_GRADIENT_LOCATIONS}
@@ -285,7 +287,7 @@ export const PlayerAmbientBackdrop = React.memo(function PlayerAmbientBackdrop({
             end={{ x: 0.5, y: 1 }}
             style={StyleSheet.absoluteFillObject}
           />
-        </Animated.View>
+        </Animated.View>}
       </Animated.View>
       {hasBackground ? (
         <Animated.View pointerEvents="none" style={containerStyle}>

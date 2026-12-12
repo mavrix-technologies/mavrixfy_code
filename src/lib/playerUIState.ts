@@ -2,47 +2,31 @@
 
 import { useSyncExternalStore } from "react";
 import { router } from "expo-router";
-import type { LayoutRectangle, ViewInstance } from "react-native";
+import type { LayoutRectangle } from "react-native";
 
 export type MiniPlayerOrigin = {
   songId: string;
   sheet: LayoutRectangle;
   artwork: LayoutRectangle;
+  artworkUri?: string;
   backgroundColor: string;
   capturedAt: number;
 };
 
-/** Capture only the dock; artwork coordinates are its existing fixed layout. */
-export function expandPlayerFromMiniPlayer(
-  view: ViewInstance | null,
-  songId: string | undefined,
-  backgroundColor: string,
-  artworkLeft: number,
-) {
-  if (!view || !songId) { expandPlayer(); return; }
-  view.measureInWindow((x, y, width, height) => {
-    if (width <= 0 || height <= 0) { expandPlayer(); return; }
-    const origin: MiniPlayerOrigin = {
-      songId, sheet: { x, y, width, height },
-      artwork: { x: artworkLeft, y: (height - 44) / 2, width: 44, height: 44 },
-      backgroundColor, capturedAt: Date.now(),
-    };
-    router.navigate({ pathname: "/player", params: { miniOrigin: JSON.stringify(origin) } });
-  });
-}
-
 /** Synchronous navigation using pre-measured dock bounds without measureInWindow lag. */
 export function expandPlayerFromMiniPlayerBounds(
-  sheet: LayoutRectangle,
+  sheet: LayoutRectangle | null,
   songId: string | undefined,
   backgroundColor: string,
   artworkLeft: number,
+  artworkUri?: string,
 ) {
-  if (!songId || sheet.width <= 0 || sheet.height <= 0) { expandPlayer(); return; }
+  if (playerUIStateStore.current === "expanded" || playerUIStateStore.current === "collapsing") return;
+  if (!songId || !sheet || sheet.width <= 0 || sheet.height <= 0) { expandPlayer(); return; }
   const origin: MiniPlayerOrigin = {
     songId, sheet,
     artwork: { x: artworkLeft, y: (sheet.height - 44) / 2, width: 44, height: 44 },
-    backgroundColor, capturedAt: Date.now(),
+    artworkUri, backgroundColor, capturedAt: Date.now(),
   };
   router.navigate({ pathname: "/player", params: { miniOrigin: JSON.stringify(origin) } });
 }
@@ -57,7 +41,7 @@ export function readMiniPlayerOrigin(raw: string | string[] | undefined, songId?
     if (value.songId !== songId || !Number.isFinite(value.capturedAt) ||
       Math.abs(Date.now() - value.capturedAt) > 60000 || typeof value.backgroundColor !== "string" ||
       !validRect(value.sheet) || !validRect(value.artwork)) return null;
-    return value;
+    return { ...value, artworkUri: typeof value.artworkUri === "string" ? value.artworkUri : undefined };
   } catch { return null; }
 }
 

@@ -3,11 +3,10 @@ import * as Animated from "@/lib/nativeAnimated";
 import { getSongLyrics, type LyricsResult } from "@/services/lyricsService";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
-  StyleSheet,
   Text,
   View,
 } from "react-native";
@@ -42,115 +41,23 @@ export const KaraokeLyricsView = memo(function KaraokeLyricsView({
   accentColor,
   onToggleFullScreen,
 }: KaraokeLyricsViewProps) {
-  const [lyricsData, setLyricsData] = useState<LyricsResult | null>(null);
-  const [loading, setLoading] = useState(false);
   const [offsetAnim] = useState(() => new Animated.Value(0));
-
-  const songSeed = song?.title || song?.id;
-  const targetBgColor = useMemo(
-    () => getSpotifyLyricsBg(accentColor, songSeed),
-    [accentColor, songSeed]
-  );
-
-  // Dual-layer smooth background color crossfade on song change
-  const [colorA, setColorA] = useState(targetBgColor);
-  const [colorB, setColorB] = useState(targetBgColor);
-  const activeColorRef = useRef(targetBgColor);
-  const [opacityA] = useState(() => new Animated.Value(1));
-  const [opacityB] = useState(() => new Animated.Value(0));
-  const activeLayerRef = useRef<0 | 1>(0);
+  const { id, title, artist, duration } = song ?? {};
+  const request = useMemo(() => title ? { id, title, artist, duration } : null, [artist, duration, id, title]);
+  const [result, setResult] = useState<{ request: NonNullable<typeof request>; lyrics: LyricsResult | null } | null>(null);
+  const lyricsData = result?.request === request ? result.lyrics : null;
+  const loading = request !== null && result?.request !== request;
+  const backgroundColor = getSpotifyLyricsBg(accentColor, title || id);
 
   useEffect(() => {
-    if (targetBgColor === activeColorRef.current) return;
-
-    const nextLayer = activeLayerRef.current === 0 ? 1 : 0;
-    const fadeOut = nextLayer === 0 ? opacityB : opacityA;
-    const fadeIn = nextLayer === 0 ? opacityA : opacityB;
-
-    if (nextLayer === 0) {
-      setColorA(targetBgColor);
-    } else {
-      setColorB(targetBgColor);
-    }
-
-    activeLayerRef.current = nextLayer;
-    activeColorRef.current = targetBgColor;
-
-    Animated.parallel([
-      Animated.timing(fadeIn, {
-        toValue: 1,
-        duration: 320,
-        useNativeDriver: true,
-      }),
-      Animated.timing(fadeOut, {
-        toValue: 0,
-        duration: 320,
-        useNativeDriver: true,
-      }),
-    ]).start();
-  }, [targetBgColor, opacityA, opacityB]);
-
-  // Smooth content crossfade on song change
-  const [contentFadeAnim] = useState(() => new Animated.Value(1));
-  const [contentSlideAnim] = useState(() => new Animated.Value(0));
-
-  useEffect(() => {
-    if (!song?.title) {
-      setLyricsData(null);
-      return;
-    }
-
-    let isCurrent = true;
-    setLoading(true);
-
-    // Gently fade out previous song lyrics during transition
-    Animated.timing(contentFadeAnim, {
-      toValue: 0.2,
-      duration: 140,
-      useNativeDriver: true,
-    }).start();
-
-    getSongLyrics({
-      id: song.id,
-      title: song.title,
-      artist: song.artist,
-      duration: song.duration,
-    })
-      .then((res) => {
-        if (isCurrent) {
-          setLyricsData(res);
-          setLoading(false);
-          contentSlideAnim.setValue(6);
-          Animated.parallel([
-            Animated.timing(contentFadeAnim, {
-              toValue: 1,
-              duration: 250,
-              useNativeDriver: true,
-            }),
-            Animated.timing(contentSlideAnim, {
-              toValue: 0,
-              duration: 250,
-              useNativeDriver: true,
-            }),
-          ]).start();
-        }
-      })
-      .catch(() => {
-        if (isCurrent) {
-          setLyricsData({ synced: false, lines: [], provider: "none" });
-          setLoading(false);
-          Animated.timing(contentFadeAnim, {
-            toValue: 1,
-            duration: 200,
-            useNativeDriver: true,
-          }).start();
-        }
-      });
-
-    return () => {
-      isCurrent = false;
-    };
-  }, [song?.id, song?.title, song?.artist, song?.duration, contentFadeAnim, contentSlideAnim]);
+    if (!request) return;
+    let active = true;
+    getSongLyrics(request).then(
+      lyrics => { if (active) setResult({ request, lyrics }); },
+      () => { if (active) setResult({ request, lyrics: null }); },
+    );
+    return () => { active = false; };
+  }, [request]);
 
   const livePosition = currentPositionSeconds;
 
@@ -193,25 +100,10 @@ export const KaraokeLyricsView = memo(function KaraokeLyricsView({
       onPress={onToggleFullScreen}
       style={({ pressed }) => [
         styles.spotifyCardContainer,
+        { backgroundColor },
         pressed && styles.spotifyCardPressed,
       ]}
     >
-      {/* Dual layer smooth background color crossfade */}
-      <Animated.View
-        pointerEvents="none"
-        style={[
-          StyleSheet.absoluteFillObject,
-          { backgroundColor: colorA, opacity: opacityA },
-        ]}
-      />
-      <Animated.View
-        pointerEvents="none"
-        style={[
-          StyleSheet.absoluteFillObject,
-          { backgroundColor: colorB, opacity: opacityB },
-        ]}
-      />
-
       {/* Header with Title on Left & Lyrics Icon on Top Right */}
       <View style={styles.spotifyCardHeader}>
         <Text style={styles.spotifyCardHeaderTitle}>Lyrics</Text>
@@ -225,13 +117,7 @@ export const KaraokeLyricsView = memo(function KaraokeLyricsView({
         </Pressable>
       </View>
 
-      {/* Body with smooth content transition */}
-      <Animated.View
-        style={{
-          opacity: contentFadeAnim,
-          transform: [{ translateY: contentSlideAnim }],
-        }}
-      >
+      <View>
         {loading ? (
           <View style={styles.spotifyCardLoading}>
             <ActivityIndicator size="small" color="#FFFFFF" />
@@ -262,7 +148,7 @@ export const KaraokeLyricsView = memo(function KaraokeLyricsView({
             </Animated.View>
           </View>
         )}
-      </Animated.View>
+      </View>
 
       {/* Bottom Button Pill */}
       <View style={styles.spotifyCardFooter}>
