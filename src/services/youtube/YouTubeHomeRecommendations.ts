@@ -9,6 +9,19 @@ export function rankYouTubeRecommendations(candidates: Song[], seeds: Song[], li
 }
 
 export interface YouTubeRecommendationFeed { songs: Song[]; playlists: YouTubeHomePlaylist[]; sections: YouTubeHomeSection[]; personalized: boolean }
+
+function splitHomePicks(sections: YouTubeHomeSection[]) {
+  const shelf = sections.find(section => section.songs.length && /^quick picks$/i.test(section.title.trim()))
+    ?? sections.find(section => section.songs.length && /^song mixes$/i.test(section.title.trim()));
+  if (!shelf) return { songs: [], sections };
+  return {
+    songs: shelf.songs.slice(0, 24),
+    sections: shelf.playlists.length
+      ? sections.map(section => section === shelf ? { ...shelf, songs: [] } : section)
+      : sections.filter(section => section !== shelf),
+  };
+}
+
 export async function getYouTubeHomeRecommendations(seeds: Song[], signal: AbortSignal,
   onPartial?: (feed: YouTubeRecommendationFeed) => void): Promise<YouTubeRecommendationFeed> {
   const scope = getAccountScope();
@@ -20,24 +33,26 @@ export async function getYouTubeHomeRecommendations(seeds: Song[], signal: Abort
   // for radio generation or playlist previews.
   const radioTask = Promise.allSettled(youtubeSeeds.map(seed => relatedYouTubeSongs(seed, signal)));
   const home = await loadYouTubeHome(signal, page => {
-    if (isCurrent() && page.sections?.length) onPartial?.({ songs: rankYouTubeRecommendations(page.songs, seeds),
-      playlists: page.playlists.slice(0, 60), sections: page.sections, personalized: false });
+    if (!isCurrent() || !page.sections?.length || !onPartial) return;
+    const picks = splitHomePicks(page.sections);
+    onPartial({ songs: picks.songs.length ? picks.songs : rankYouTubeRecommendations(page.songs, seeds),
+      playlists: page.playlists.slice(0, 60), sections: picks.sections, personalized: false });
   }).catch(() => ({ songs: [], playlists: [], sections: [] }));
   assertCurrent();
-  const baseSections: YouTubeHomeSection[] = [...(home.sections || [])];
-  if (!baseSections.length) {
+  const { songs: quickPicks, sections } = splitHomePicks(home.sections || []);
+  const baseSections = [...sections];
+  if (!home.sections?.length) {
     if (home.songs.length) baseSections.push({ id: "youtube-discover", title: "Discover", songs: rankYouTubeRecommendations(home.songs, [], 20), playlists: [] });
     if (home.playlists.length) baseSections.push({ id: "youtube-playlists", title: "Mixes & playlists", songs: [], playlists: home.playlists.slice(0, 60) });
   }
-  if (baseSections.length) onPartial?.({ songs: rankYouTubeRecommendations(home.songs, seeds), playlists: home.playlists.slice(0, 60), sections: baseSections, personalized: false });
+  if (baseSections.length) onPartial?.({ songs: quickPicks.length ? quickPicks : rankYouTubeRecommendations(home.songs, seeds), playlists: home.playlists.slice(0, 60), sections: baseSections, personalized: false });
   const radioResults = await radioTask;
   assertCurrent();
   const radio = interleaveYouTubeRadio(radioResults.flatMap(result => result.status === "fulfilled" ? [result.value as Song[]] : []));
   const sampledSections: YouTubeHomeSection[] = [];
-  let songs = rankYouTubeRecommendations([...radio, ...home.songs], seeds);
-  // Anonymous home can expose only mixes. Sample two, as LastWave does, without
-  // substituting a JioSaavn search or resolving streams during feed loading.
-  if (songs.length < 6 && home.playlists.length) {
+  let songs = quickPicks.length ? quickPicks : rankYouTubeRecommendations([...radio, ...home.songs], seeds);
+  // A signed-out feed can contain only playlists. Read at most two for song picks.
+  if (!quickPicks.length && songs.length < 6 && home.playlists.length) {
     const sampledPlaylists = home.playlists.slice(0, 2);
     const mixes = await Promise.allSettled(sampledPlaylists.map(item => previewYouTubePlaylist(item.id, signal)));
     mixes.forEach((result, index) => {
@@ -46,12 +61,12 @@ export async function getYouTubeHomeRecommendations(seeds: Song[], signal: Abort
       if (songs.length) sampledSections.push({ id: `youtube-preview-${sampledPlaylists[index].id}`,
         title: sampledPlaylists[index].name ? `From ${sampledPlaylists[index].name}` : "Playlist discoveries", songs, playlists: [] });
     });
-    songs = rankYouTubeRecommendations([...songs, ...mixes.flatMap(result => result.status === "fulfilled" ? result.value : [])], seeds);
+    songs = rankYouTubeRecommendations([...songs, ...sampledSections.flatMap(section => section.songs)], seeds);
   }
   assertCurrent();
   if (!songs.length && !home.playlists.length) throw new Error("Mavrixfy Music recommendations are unavailable. Please retry.");
-  const sections: YouTubeHomeSection[] = [...sampledSections, ...baseSections];
+  const resultSections: YouTubeHomeSection[] = [...sampledSections, ...baseSections];
   const radioSongs = rankYouTubeRecommendations(radio, seeds, 20);
-  if (radioSongs.length) sections.unshift({ id: "youtube-for-you", title: "Recommended for you", songs: radioSongs, playlists: [] });
-  return { songs, playlists: home.playlists.slice(0, 60), sections: sections.filter(section => section.songs.length || section.playlists.length).slice(0, 12), personalized: radioSongs.length > 0 };
+  if (radioSongs.length) resultSections.unshift({ id: "youtube-for-you", title: "Recommended for you", songs: radioSongs, playlists: [] });
+  return { songs, playlists: home.playlists.slice(0, 60), sections: resultSections.slice(0, 24), personalized: radioSongs.length > 0 };
 }

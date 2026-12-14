@@ -4,8 +4,9 @@ const vm = require("node:vm");
 const test = require("node:test");
 const ts = require("typescript");
 
-function fixture({ local = null, download = null, entitled = true, network = "wifi", youtubeError = null, youtubeUrl, catalogUrl } = {}) {
+function fixture({ local = null, download = null, entitled = true, network = "wifi", nativeHigh, requested = "high", dataSaver = false, youtubeError = null, youtubeUrl, catalogUrl } = {}) {
   const resolutions = [], catalog = [];
+  let networkType = network, listener, networkReads = 0;
   const module = { exports: {} };
   const original = "https://rr.googlevideo.com/videoplayback?expire=2000000000&sig=unchanged%2Bsignature";
   const deps = {
@@ -21,9 +22,14 @@ function fixture({ local = null, download = null, entitled = true, network = "wi
     "@/lib/musicData": { convertJioSaavnSong: song => song, resolveAudioStreamWithQuality: (_, quality) => {
       catalog.push(quality); return { url: catalogUrl ?? "https://aac.saavncdn.com/original.mp4", bitrate: 320, qualityLabel: "320kbps", isFallback: false };
     } },
-    "@/lib/storage": { getSettings: async () => ({ streamingQuality: "high" }), isHighQualityEntitled: () => entitled },
+    "@/lib/storage": { getSettings: async () => ({ streamingQuality: requested, dataSaverEnabled: dataSaver }), isHighQualityEntitled: () => entitled },
     "@/utils/timeFormatters": { toDurationSeconds: value => Number(value) || 0 },
-    "expo-network": { getNetworkStateAsync: async () => ({ type: network }), NetworkStateType: { WIFI: "wifi", CELLULAR: "cellular", ETHERNET: "ethernet" } },
+    "expo-network": {
+      getNetworkStateAsync: async () => { networkReads++; return { type: networkType, isConnected: networkType !== "none" }; },
+      addNetworkStateListener: callback => { listener = callback; return { remove: () => { listener = undefined; } }; },
+      NetworkStateType: { WIFI: "wifi", CELLULAR: "cellular", ETHERNET: "ethernet" },
+    },
+    "./NativePlaybackPlayer": { canUseHighAutoQuality: () => nativeHigh },
     "expo-file-system/legacy": { getInfoAsync: async () => ({ exists: true, isDirectory: false, size: 10000 }) },
   };
   vm.runInNewContext(ts.transpileModule(fs.readFileSync("src/services/audio/PlayerPlaybackResolver.ts", "utf8"), {
@@ -31,7 +37,8 @@ function fixture({ local = null, download = null, entitled = true, network = "wi
   }).outputText, { module, exports: module.exports, URL, require: name => {
     if (!(name in deps)) throw new Error(`Unmocked dependency ${name}`); return deps[name];
   } });
-  return { ...module.exports, resolutions, catalog, original };
+  return { ...module.exports, resolutions, catalog, original, networkReads: () => networkReads,
+    changeNetwork: type => { networkType = type; listener?.({ isConnected: type !== "none" }); } };
 }
 const song = { id: "youtube_abcdefghijk", source: "youtube", title: "Track", duration: 180 };
 
@@ -75,13 +82,39 @@ test("High uses the original source URL and reports its real AAC bitrate without
   assert.equal(f.catalog.length, 0);
 });
 
-test("High entitlement is respected and Auto chooses the highest permitted quality", async () => {
+test("Auto uses Medium on cellular and Low with Data Saver while respecting High entitlement", async () => {
   const locked = fixture({ entitled: false });
   await locked.resolvePlaybackUrlWithDetails(song, "high");
   assert.deepEqual(locked.resolutions, ["medium"]);
   const cellular = fixture({ network: "cellular" });
   await cellular.resolvePlaybackUrlWithDetails(song, "auto");
-  assert.deepEqual(cellular.resolutions, ["high"]);
+  assert.deepEqual(cellular.resolutions, ["medium"]);
+  const dataSaver = fixture({ network: "wifi", dataSaver: true });
+  await dataSaver.resolvePlaybackUrlWithDetails(song, "auto");
+  assert.deepEqual(dataSaver.resolutions, ["low"]);
+  await cellular.resolvePlaybackUrlWithDetails(song, "high");
+  assert.deepEqual(cellular.resolutions, ["medium", "high"]);
+  assert.equal(cellular.networkReads(), 1, "manual High should not sample the network");
+});
+
+test("Auto checks the current network despite a warm settings cache and honors native metering decisions", async () => {
+  const f = fixture({ requested: "auto" });
+  let changes = 0;
+  const unsubscribe = f.subscribeToAutoQualityChanges(() => changes++);
+  await f.resolvePlaybackUrlWithDetails(song);
+  f.changeNetwork("none");
+  f.changeNetwork("cellular");
+  await f.resolvePlaybackUrlWithDetails(song);
+  f.changeNetwork("wifi");
+  await f.resolvePlaybackUrlWithDetails(song);
+  unsubscribe();
+  assert.deepEqual(f.resolutions, ["high", "medium", "high"]);
+  assert.equal(changes, 2);
+
+  const meteredWifi = fixture({ nativeHigh: false });
+  await meteredWifi.resolvePlaybackUrlWithDetails(song, "auto");
+  assert.deepEqual(meteredWifi.resolutions, ["medium"]);
+  assert.equal(meteredWifi.networkReads(), 0);
 });
 
 test("offline quality uses stored source bitrate rather than claiming every download is 320kbps", async () => {

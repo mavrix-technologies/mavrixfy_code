@@ -91,6 +91,15 @@ export function releasePreparedAudio(): void {
   if (active) { void remove(active.uri); active = null; }
 }
 
+export async function clearUnusedPreparedAudio(): Promise<void> {
+  revision++;
+  pending?.cancel();
+  pending = null;
+  const unused = ready;
+  ready = null;
+  if (unused) await FileSystem.deleteAsync(unused.uri, { idempotent: true });
+}
+
 export function clearPreparedAudio(): void {
   revision++;
   pending?.cancel(); pending = null;

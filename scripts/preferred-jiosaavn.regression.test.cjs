@@ -125,6 +125,8 @@ test('PlayerPlaybackResolver resolves failed Spotify/iTunes tracks only once wit
       isHighQualityEntitled: () => true,
     },
     '@/utils/timeFormatters': { toDurationSeconds: Number },
+    'expo-network': {},
+    './NativePlaybackPlayer': {},
     'expo-file-system/legacy': { getInfoAsync: async () => ({ exists: false }) },
   };
   vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/services/audio/PlayerPlaybackResolver.ts', 'utf8'), {

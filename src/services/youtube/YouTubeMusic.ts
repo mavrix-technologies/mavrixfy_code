@@ -6,7 +6,7 @@ import { playbackDuration, playbackStreamMetadata } from "../audio/audioTimeline
 import { artistChannelId, validArtistChannelId, type NativeArtist, type NativeArtistDetails, type ArtistCard, type ArtistDetails } from "./YouTubeArtists";
 import type { OfficialMusicVideoQuery } from "./officialMusicVideo";
 
-export interface NativeTrack { videoId: string; title: string; artist: string; coverUrl: string; duration: number; artists?: { id: string; name: string }[] }
+export interface NativeTrack { videoId: string; title: string; artist: string; coverUrl: string; duration: number; playCount?: number; publisher?: string; artists?: { id: string; name: string }[] }
 export interface NativePlaylist { id: string; name: string; coverUrl: string; songCount: number; url: string; description: string; ownerChannelId?: string; ownerName?: string; kind?: "album" | "playlist" }
 export interface NativeHomeSection { id: string; title: string; songs: NativeTrack[]; playlists: NativePlaylist[]; category?: "new-releases" | "trending" | "discover" }
 export interface PlaylistPage { songs: NativeTrack[]; cursor: string; name?: string; coverUrl?: string; songCount?: number }
@@ -22,9 +22,11 @@ export interface YouTubeVideoStream extends YouTubeStream { height: number }
 // Transport contract retained for callers; implementation is shared TypeScript.
 export type NativeHomeFeed = { songs: NativeTrack[]; playlists: NativePlaylist[]; sections?: NativeHomeSection[] };
 export interface YouTubeNative {
-  home(requestId: string, onFirstPage?: (feed: NativeHomeFeed) => void): Promise<NativeHomeFeed>;
+  home(requestId: string, onFirstPage?: (feed: NativeHomeFeed) => void, country?: string): Promise<NativeHomeFeed>;
   explore(requestId: string): Promise<{ songs: NativeTrack[]; playlists: NativePlaylist[]; sections?: NativeHomeSection[] }>;
-  search(query: string, filter: string, requestId: string): Promise<{ songs: NativeTrack[]; playlists: NativePlaylist[]; artists?: NativeArtist[]; albums?: NativePlaylist[] }>;
+  playlistCharts(country: string, requestId: string): Promise<NativeHomeFeed>;
+  hindiEditorial(requestId: string): Promise<NativeHomeSection[]>;
+  search(query: string, filter: string, requestId: string): Promise<{ songs: NativeTrack[]; playlists: NativePlaylist[]; artists?: NativeArtist[]; albums?: NativePlaylist[]; }>;
   artist?(channelId: string, requestId: string): Promise<NativeArtistDetails>;
   artistSongs?(channelId: string, cursor: string, requestId: string): Promise<PlaylistPage>;
   playlist(playlistId: string, cursor: string, requestId: string): Promise<PlaylistPage>;
@@ -65,6 +67,8 @@ export function normalizeYouTubeTrack(track: NativeTrack): Song {
   if (!/^[\w-]{11}$/.test(track.videoId)) throw new Error("Invalid YouTube video ID");
   return { id: `youtube_${track.videoId}`, source: "youtube", youtubeVideoId: track.videoId, videoId: track.videoId,
     title: track.title || "Mavrixfy Music track", artist: track.artist || "Mavrixfy Music", album: "", genre: "", duration: Number.isFinite(track.duration) ? Math.max(0, track.duration) : 0,
+    ...(track.playCount != null ? { playCount: track.playCount } : {}),
+    ...(track.publisher ? { youtubePublisher: track.publisher } : {}),
     coverUrl: youTubeArtworkUrl(track.coverUrl) || `https://i.ytimg.com/vi/${track.videoId}/hqdefault.jpg`, audioUrl: "",
     artistRefs: track.artists?.filter(artist => validArtistChannelId(artist.id)).map(artist => ({ ...artist, id: `youtube_artist_${artistChannelId(artist.id)}` })) };
 }
@@ -132,37 +136,58 @@ function normalizeHomePlaylists(items: NativePlaylist[]): YouTubeHomePlaylist[] 
 let exploreCache: { at: number; data: YouTubeHome } | undefined;
 let homeCache: { at: number; data: YouTubeHome } | undefined;
 let homeCacheGeneration = 0;
-/** Stable within a fetch. Surface another catalog window on explicit refresh. */
-export function rotateHomeItems<T>(items: T[], refresh: number): T[] {
-  if (items.length < 2) return items;
-  const offset = Math.max(0, Math.floor(refresh)) % items.length;
-  return [...items.slice(offset), ...items.slice(0, offset)];
-}
+let exploreCacheGeneration = 0;
 const previewCache = new Map<string, { at: number; songs: Song[] }>();
-export function clearYouTubeHomeCache() { homeCacheGeneration++; homeCache = undefined; exploreCache = undefined; previewCache.clear(); }
+export function clearYouTubeHomeCache(feed: "all" | "home" | "explore" = "all") {
+  if (feed !== "explore") { homeCacheGeneration++; homeCache = undefined; previewCache.clear(); }
+  if (feed !== "home") { exploreCacheGeneration++; exploreCache = undefined; }
+}
 export async function loadYouTubeHome(signal?: AbortSignal, onFirstPage?: (feed: YouTubeHome) => void): Promise<YouTubeHome> {
   if (signal?.aborted) throw new Error("YouTube request cancelled");
   if (homeCache && Date.now() - homeCache.at < 1200000) { onFirstPage?.(homeCache.data); return homeCache.data; }
   const generation = homeCacheGeneration;
-  const data = await invoke((module, id) => module.home(id, onFirstPage ? page => { if (!signal?.aborted && generation === homeCacheGeneration) onFirstPage(normalizeHome(page, generation)); } : undefined), signal);
-  const result = normalizeHome(data, generation);
+  const data = await invoke((module, id) => module.home(id, onFirstPage ? page => { if (!signal?.aborted && generation === homeCacheGeneration) onFirstPage(normalizeHome(page)); } : undefined), signal);
+  const result = normalizeHome(data);
   if (generation === homeCacheGeneration && !signal?.aborted && (result.songs.length || result.playlists.length)) homeCache = { at: Date.now(), data: result };
   return result;
 }
-function normalizeHome(data: { songs: NativeTrack[]; playlists: NativePlaylist[]; sections?: NativeHomeSection[] }, refresh = 0): YouTubeHome {
+function normalizeHome(data: { songs: NativeTrack[]; playlists: NativePlaylist[]; sections?: NativeHomeSection[] }): YouTubeHome {
   return {
-    songs: rotateHomeItems(normalizeTracks(data.songs), refresh), playlists: rotateHomeItems(normalizeHomePlaylists(data.playlists), refresh).slice(0, 60),
+    songs: normalizeTracks(data.songs), playlists: normalizeHomePlaylists(data.playlists).slice(0, 60),
     sections: (data.sections || []).map(section => ({ ...section,
-      songs: rotateHomeItems(normalizeTracks(section.songs), refresh).slice(0, 20), playlists: rotateHomeItems(normalizeHomePlaylists(section.playlists), refresh).slice(0, 24),
-    })).filter(section => section.songs.length || section.playlists.length).slice(0, 12),
+      songs: normalizeTracks(section.songs).slice(0, 20), playlists: normalizeHomePlaylists(section.playlists).slice(0, 24),
+    })).filter(section => section.songs.length || section.playlists.length).slice(0, 24),
   };
+}
+export async function loadYouTubePlaylistSuggestions(country: string, signal?: AbortSignal, chartsOnly = false): Promise<YouTubeHomeSection[]> {
+  if (!/^[A-Z]{2}$/.test(country)) throw new Error("Invalid playlist country");
+  const normalize = (data: NativeHomeFeed) => (data.sections ?? []).flatMap(section => {
+    const playlists = normalizeHomePlaylists(section.playlists.filter(item => item.kind !== "album")).slice(0, 24);
+    return playlists.length ? [{ id: section.id, title: section.title, songs: [], playlists }] : [];
+  }).slice(0, 24);
+  if (!chartsOnly) {
+    try {
+      const fromHome = normalize(await invoke((module, id) => module.home(id, undefined, country), signal));
+      if (fromHome.length) return fromHome;
+    } catch (error) {
+      if (signal?.aborted) throw error;
+    }
+  }
+  const charts = normalize(await invoke((module, id) => module.playlistCharts(country, id), signal));
+  const playlists = [...new Map(charts.flatMap(section => section.playlists).map(item => [item.id, item])).values()];
+  if (!playlists.length) throw new Error("YouTube Music playlists are unavailable");
+  return [{ id: "youtube-chart-playlists", title: "Chart playlists", songs: [], playlists: playlists.slice(0, 10) }];
+}
+export async function loadYouTubeHindiEditorial(signal?: AbortSignal): Promise<YouTubeHomeSection[]> {
+  const sections = await invoke((module, id) => module.hindiEditorial(id), signal);
+  return sections.map(section => ({ ...section, songs: normalizeTracks(section.songs), playlists: [] }));
 }
 export async function loadYouTubeExplore(signal?: AbortSignal): Promise<YouTubeHome> {
   if (signal?.aborted) throw new Error("YouTube request cancelled");
   if (exploreCache && Date.now() - exploreCache.at < 1200000) return exploreCache.data;
-  const generation = homeCacheGeneration;
+  const generation = exploreCacheGeneration;
   const data = normalizeHome(await invoke((module, id) => module.explore(id), signal));
-  if (generation === homeCacheGeneration && !signal?.aborted && data.sections.length) exploreCache = { at: Date.now(), data };
+  if (generation === exploreCacheGeneration && !signal?.aborted && data.sections.length) exploreCache = { at: Date.now(), data };
   return data;
 }
 export interface YouTubePlaylistResult { name: string; coverUrl: string; songCount: number; songs: Song[] }
@@ -293,6 +318,7 @@ export async function resolveYouTubeStream(
     }
   };
   const promise = (async () => {
+    let preferredAlternate: YouTubeStream | null = null;
     // If a YouTube stream for this song just failed in native playback, recover via JioSaavn first.
     if (Date.now() - (rejectedYouTubeStreams.get(song.id) || 0) < 60_000) {
       const recovery = await tryJioSaavnFallback();
@@ -303,30 +329,27 @@ export async function resolveYouTubeStream(
         if (Date.now() - (rejectedAlternates.get(`${song.id}:JIOSAAVN`) || 0) < 60_000)
           return invokeYouTubeStreamWithBudget(videoId, requestedQuality, signal);
         const mod = await import("../audio/preferredJioSaavnStream");
-        if (typeof (mod as { resolveBestJioSaavnStream?: unknown }).resolveBestJioSaavnStream === "function") {
+        if (typeof mod.resolveBestJioSaavnStream === "function") {
           fallbackTriedThisCall = true;
-          const unified = await (mod as {
-            resolveBestJioSaavnStream: (s: Song, v: string, q: string, sig?: AbortSignal) => Promise<YouTubeStream | null>;
-          }).resolveBestJioSaavnStream(song, videoId, requestedQuality, signal);
-          if (signal?.aborted) throw new Error("YouTube request cancelled");
-          if (unified) return unified;
+          preferredAlternate = await mod.resolveBestJioSaavnStream(song, videoId, requestedQuality, signal);
         } else {
-          const alternate = await mod.preferredJioSaavnStream(song, videoId, signal);
-          if (signal?.aborted) throw new Error("YouTube request cancelled");
-          if (alternate) return alternate;
-          // First priority JioSaavn: follow strict check with resilient official matcher before touching YouTube.
-          const saavnPrimary = await tryJioSaavnFallback();
-          if (saavnPrimary) return saavnPrimary;
+          preferredAlternate = (await mod.preferredJioSaavnStream(song, videoId, signal)) ?? await tryJioSaavnFallback();
         }
+        if (signal?.aborted) throw new Error("YouTube request cancelled");
+        const alternateTargetBitrate = requestedQuality === "high" ? 256000 : 160000;
+        if (preferredAlternate && (requestedQuality === "low" || preferredAlternate.bitrate >= alternateTargetBitrate)) return preferredAlternate;
       } catch (err) {
         if (signal?.aborted || (err instanceof Error && err.message === "YouTube request cancelled")) throw err;
         // Optional source availability must not prevent original playback.
       }
     }
+    // Compare a lower-tier alternate against the original before committing it.
     try {
-      return await invokeYouTubeStreamWithBudget(videoId, requestedQuality, signal);
+      const original = await invokeYouTubeStreamWithBudget(videoId, requestedQuality, signal);
+      return preferredAlternate && preferredAlternate.bitrate > original.bitrate ? preferredAlternate : original;
     } catch (ytError) {
       if (signal?.aborted || (ytError instanceof Error && ytError.message === "YouTube request cancelled")) throw ytError;
+      if (preferredAlternate) return preferredAlternate;
       const fallback = await tryJioSaavnFallback();
       if (fallback) return fallback;
       throw ytError;

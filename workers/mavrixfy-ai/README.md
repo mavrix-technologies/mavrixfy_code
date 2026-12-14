@@ -63,3 +63,6 @@ For live activity, send `Accept: application/x-ndjson`. The Worker emits newline
 `POST /api/home/curate` ranks the available catalog groups and cards for the selected Home tab. The mobile app sends only catalog display metadata. User identifiers, listening history, playback links, and personal Gemini keys stay out of this request. Chart and release candidates come from the live Home providers. The app validates rank indexes against the submitted candidates and keeps using the provider feed when curation is unavailable.
 
 Successful rankings are reused for identical inputs for six hours. `AI_HOME_DAILY_TOTAL` limits new Gemini requests across devices (48 per UTC day by default). Configure the optional Worker secret `GEMINI_HOME_API_KEY` to put Home on a separate Gemini project quota. Home requests use their own budget and never deduct Ask AI messages.
+## YouTube catalog search for older builds
+
+Older app builds use `GET /api/youtube/search`. To support those builds, set `YOUTUBE_DATA_API_KEY` as a Worker secret from this directory with `npx wrangler secret put YOUTUBE_DATA_API_KEY`. The key must belong to a project with YouTube Data API v3 enabled. Current builds use YouTube Music for search and require no Worker secret for that feature.

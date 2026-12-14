@@ -14,6 +14,8 @@ type Bridge = {
   setup(): Promise<Snapshot>;
   command(name: string, args: Record<string, unknown>): Promise<Snapshot>;
   snapshot(): Promise<Snapshot>;
+  clearStreamingCache?(): Promise<void>;
+  canUseHighAutoQuality?(): boolean;
   addListener(name: "playbackEvent", listener: (event: { name: string; data: Record<string, unknown> }) => void): { remove(): void };
 };
 const bridge = !isRunningInExpoGo() && Platform.OS !== "web" ? requireOptionalNativeModule<Bridge>("MavrixfyPlayback") : null;
@@ -113,10 +115,21 @@ async function warmQueue(force = false) {
 
 /** One API; native owns its queue, focus, decoder, clock and automatic transitions. */
 export const NativePlaybackPlayer = {
+  async clearStreamingCache() {
+    if (Platform.OS === "android" && bridge) {
+      if (!bridge.clearStreamingCache) throw new Error("This build cannot clear the Android streaming cache.");
+      await bridge.clearStreamingCache();
+    }
+  },
   // AVQueuePlayer keeps unresolved songs in its logical playlist and resolves
   // them through the shared controller when selected, without hiding Next.
   get supportsUnresolvedQueue() { return Platform.OS === "ios" || Platform.OS === "android" && supportsSourceRequests; },
-  async refreshUpcomingSources() { if (bridge) { selection++; await warmQueue(true); } },
+  async refreshUpcomingSources() {
+    if (!bridge) return;
+    selection++;
+    // The prepared source remains playable until the replacement is ready.
+    await warmQueue(true);
+  },
   async setupPlayer() { await ready(); },
   async finishSourceRequest(requestId: number) { await command("sourceRequestFinished", { requestId }); },
   addEventListener(name: string, listener: (event: any) => void) {
@@ -170,6 +183,10 @@ export const NativePlaybackPlayer = {
     await command("update", { index, expectedTrackId: track.id, onlyUpcoming: true, metadata: track });
   },
 };
+export function canUseHighAutoQuality(): boolean | undefined {
+  if (Platform.OS !== "android") return;
+  return bridge?.canUseHighAutoQuality?.();
+}
 // eslint-disable-next-line @typescript-eslint/no-redeclare
 export type NativePlaybackPlayer = typeof NativePlaybackPlayer;
 export function getNativeCarClient() {

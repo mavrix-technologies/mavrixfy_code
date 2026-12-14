@@ -66,7 +66,7 @@ const HorizontalCard = memo(function HorizontalCard({
           cachePolicy="memory-disk"
           transition={0}
         />
-        <HomeRefreshOutline itemId={item.id} index={index} radius={styles.cardImage.borderRadius} />
+        <HomeRefreshOutline index={index} radius={styles.cardImage.borderRadius} />
       </View>
       <Text style={styles.cardTitle} numberOfLines={1}>
         {homeDisplayText(item.name, "Playlist")}

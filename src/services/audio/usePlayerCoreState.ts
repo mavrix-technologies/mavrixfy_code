@@ -9,7 +9,7 @@ import { useCallback,useEffect,useRef,useState } from "react";
 import { useAudioNativeQueueLane } from "./audioNativeQueueLane";
 import { useStartupPlaybackReconcile } from "./audioStartupReconcile";
 import { updatePlaybackEngineSnapshot } from "./PlaybackEngine";
-import { resolvePlaybackUrlWithDetails, songToTrack, warmPlaybackResolver, withResolvedPlaybackUrl } from "./PlayerPlaybackResolver";
+import { resolvePlaybackUrlWithDetails, songToTrack, subscribeToAutoQualityChanges, warmPlaybackResolver, withResolvedPlaybackUrl } from "./PlayerPlaybackResolver";
 import { fetchAutoplayRecommendations } from "./smartAutoplayService";
 import type { NativePlaybackPlayer, State as AudioState, RepeatMode as AudioRepeatMode } from "./NativePlaybackPlayer";
 import * as ExpoAvPlayer from "./ExpoAvAdapter";
@@ -91,6 +91,7 @@ export function usePlayerCoreState({
   const streamUrlCache = useRef<Map<string, string>>(new Map());
   const streamCacheDeadlines = useRef<Map<string, number>>(new Map());
   const streamResolveCache = useRef<Map<string, Promise<string | null>>>(new Map());
+  const streamNetworkRevision = useRef(0);
   const MAX_STREAM_CACHE = 100;
 
   // Refs are kept synchronously up-to-date at the call site (state setter + ref write together).
@@ -136,6 +137,16 @@ export function usePlayerCoreState({
       void warmPlaybackResolver();
     }
   }, [TrackPlayer, ensurePlayerReady]);
+
+  useEffect(() => subscribeToAutoQualityChanges(() => {
+    streamNetworkRevision.current++;
+    streamUrlCache.current.clear();
+    streamCacheDeadlines.current.clear();
+    streamResolveCache.current.clear();
+    if (TrackPlayer && currentSongRef.current) {
+      void TrackPlayer.refreshUpcomingSources().catch(error => logger.warn("[Audio] Could not prepare upcoming tracks after network change", error));
+    }
+  }), [TrackPlayer]);
 
   const setStreamCache = useCallback((songId: string, url: string) => {
     if (!songId || !url) return;
@@ -191,12 +202,13 @@ export function usePlayerCoreState({
       const pending = streamResolveCache.current.get(song.id);
       if (pending && !forcedQuality && !signal) return pending;
 
+      const networkRevision = streamNetworkRevision.current;
       const request = resolvePlaybackUrlWithDetails(song, forcedQuality, signal)
         .then(({ url, qualityState }) => {
           // Quality changes invalidate pending resolutions. An outgoing
           // result must not refill the cache or overwrite the new quality.
           if (streamResolveCache.current.get(song.id) !== request && !signal) return url;
-          if (url) {
+          if (url && networkRevision === streamNetworkRevision.current) {
             setStreamCache(song.id, url);
           }
           if (song.id === currentSongRef.current?.id) {

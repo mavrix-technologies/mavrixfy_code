@@ -1,5 +1,5 @@
 import type { Song } from "@/lib/musicData";
-import type { ResultFilter } from "@/lib/searchRepository";
+import type { ResultFilter } from "@/lib/searchResults";
 import type { SearchHistoryItem } from "@/lib/storage";
 import type Ionicons from "@expo/vector-icons/Ionicons";
 
@@ -24,7 +24,6 @@ export interface BrowseCategory {
 export const RESULT_FILTERS: { key: ResultFilter; label: string }[] = [
   { key: "songs", label: "Songs" },
   { key: "artists", label: "Artists" },
-  { key: "albums", label: "Albums" },
   { key: "playlists", label: "Playlists" },
 ];
 
@@ -39,22 +38,6 @@ export function getRouteSearchQuery(params: { q?: string | string[]; name?: stri
 
 export function normalizeRecentSearchLabel(value: string): string {
   return value.trim().replace(/\s+/g, " ");
-}
-
-export function normalizeSearchSuggestionList(items: string[]): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-
-  for (const item of items) {
-    const label = normalizeRecentSearchLabel(String(item || ""));
-    const key = label.toLowerCase();
-    if (!key || seen.has(key)) continue;
-
-    seen.add(key);
-    out.push(label);
-  }
-
-  return out;
 }
 
 export function toRecentSearchItem(item: SearchHistoryItem): RecentSearchItem {

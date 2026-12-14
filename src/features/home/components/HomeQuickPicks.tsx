@@ -74,7 +74,7 @@ const QuickPickItem = memo(function QuickPickItem({
             cachePolicy="memory-disk"
             transition={0}
           />
-          <HomeRefreshOutline itemId={song.id} index={index} radius={styles.quickPickCover.borderRadius} />
+          <HomeRefreshOutline index={index} radius={styles.quickPickCover.borderRadius} />
         </View>
         <View style={styles.quickPickInfo}>
           <View style={styles.quickPickTitleRow}>

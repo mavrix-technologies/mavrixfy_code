@@ -117,7 +117,6 @@ export const StandByOverlay = memo(function StandByOverlay({
   }, [width, height]);
   const isNightMode = standByStyle === "night";
   const isAmbient = standByStyle === "ambient";
-  const hasArtworkBackdrop = Boolean(song?.coverUrl);
   const shouldDim = controlsDimmed && !isAmbient;
   // Measure inside native safe-area padding: window dimensions can lag rotation.
   const measured = viewport.rootWidth === width && viewport.rootHeight === height;
@@ -201,17 +200,10 @@ export const StandByOverlay = memo(function StandByOverlay({
   const secondaryColor = isNightMode ? "rgba(255, 209, 214, 0.78)" : "rgba(255, 255, 255, 0.68)";
   const timeColor = isNightMode ? "rgba(255, 196, 202, 0.74)" : "rgba(255, 255, 255, 0.56)";
   const selectedColor = isNightMode ? "#FF3B30" : accentColor;
-  const title = unescapeHtml(song?.title || "No track playing");
-  const artist = unescapeHtml(song?.artist || "Unknown Artist");
-  const titleStyle = [styles.trackTitle, layout.compact && styles.compactTrackTitle, { color: primaryColor }];
-  const artistStyle = [styles.trackArtist, layout.compact && styles.compactTrackArtist, { color: secondaryColor }];
-  const pingPongFade = isNightMode ? "rgba(43, 8, 14, 0.96)" : "rgba(20, 24, 34, 0.95)";
   const runAction = (action: () => void) => {
     onTouchActivity();
     action();
   };
-  const nextStyle = isNightMode ? "ambient" : "night";
-  const styleName = isNightMode ? "Night" : "Ambient";
   const imageBlurRadius = Platform.OS === "android" ? 36 : 60;
   const compactControls = layout.compact || layout.controlsWidth < STANDBY_CONTROL_SIZE * 4 + 64;
   const sameOrientationDimensions = (width >= height) === (dimensions.width >= dimensions.height);
@@ -231,120 +223,19 @@ export const StandByOverlay = memo(function StandByOverlay({
 
   // Keep transport visible; short or enlarged-text windows scroll the whole pane.
   const scrollAll = layout.contentHeight < 300 || fontScale > 1.4;
-  const trackDetails = (
-    <View style={styles.headerBlock}>
-      <View testID="standby-track-info" style={styles.trackInfo}>
-        <View style={styles.trackText} accessible accessibilityLabel={`${title}, ${artist}`}>
-          <PingPongScroll
-            text={title}
-            style={titleStyle}
-            velocity={14}
-            paused={reduceMotion}
-            showFade={!hasArtworkBackdrop}
-            fadeColor={pingPongFade}
-            fadeWidth={layout.compact ? 14 : 18}
-            startDelay={1500}
-            endDelay={1200}
-          />
-          <PingPongScroll
-            text={artist}
-            style={artistStyle}
-            velocity={11}
-            paused={reduceMotion}
-            showFade={!hasArtworkBackdrop}
-            fadeColor={pingPongFade}
-            fadeWidth={layout.compact ? 14 : 18}
-            startDelay={2000}
-            endDelay={1200}
-          />
-        </View>
-        <View style={styles.headerActions}>
-          <Pressable
-            onPress={() => runAction(onToggleLike)}
-            style={styles.headerButton}
-            accessibilityRole="button"
-            accessibilityLabel={liked ? "Remove from liked songs" : "Save to liked songs"}
-            accessibilityState={{ selected: liked }}
-          >
-            <Ionicons name={liked ? "heart" : "heart-outline"} size={19} color={liked ? selectedColor : primaryColor} />
-          </Pressable>
-          <Pressable
-            onPress={() => runAction(() => onSelectStyle(nextStyle))}
-            style={[styles.headerButton, isNightMode && styles.nightHeaderButton]}
-            accessibilityRole="button"
-            accessibilityLabel={`StandBy style: ${styleName}`}
-            accessibilityHint={`Switch to ${isNightMode ? "Ambient" : "Night"}`}
-            accessibilityValue={{ text: styleName }}
-          >
-            <Ionicons name={isNightMode ? "flame" : "color-palette-outline"} size={19} color={isNightMode ? selectedColor : primaryColor} />
-          </Pressable>
-          {onExitStandBy && (
-            <Pressable
-              onPress={() => runAction(onExitStandBy)}
-              style={styles.headerButton}
-              accessibilityRole="button"
-              accessibilityLabel="Close StandBy"
-            >
-              <Ionicons name="close" size={20} color={primaryColor} />
-            </Pressable>
-          )}
-        </View>
-      </View>
-    </View>
-  );
+  const trackDetails = <StandByTrackDetails song={song} compact={layout.compact} reduceMotion={reduceMotion}
+    isNightMode={isNightMode} liked={liked} primaryColor={primaryColor} secondaryColor={secondaryColor}
+    selectedColor={selectedColor} runAction={runAction} onToggleLike={onToggleLike}
+    onSelectStyle={onSelectStyle} onExitStandBy={onExitStandBy} />;
 
   const playbackControls = renderStandByPlaybackControls({
     compactControls, runAction, onToggleShuffle, isShuffled, onSkipPrev, onTogglePlay, isPlaying, onSkipNext, onToggleRepeat, repeatMode, primaryColor, secondaryColor, selectedColor,
   });
 
-  const volumeControl = onChangeVolume ? (
-    <View testID="standby-volume" style={styles.volumeRow}>
-      <Pressable
-        onPress={() => runAction(() => {
-          if (clampedVolume > 0.02) {
-            lastAudibleVolumeRef.current = clampedVolume;
-            onChangeVolume(0);
-          } else {
-            onChangeVolume(lastAudibleVolumeRef.current);
-          }
-        })}
-        hitSlop={8}
-        accessibilityRole="button"
-        accessibilityLabel={clampedVolume <= 0.02 ? "Unmute" : "Mute"}
-      >
-        <Ionicons
-          name={clampedVolume <= 0.02 ? "volume-mute" : "volume-low"}
-          size={15}
-          color={isNightMode ? primaryColor : "rgba(255, 255, 255, 0.88)"}
-        />
-      </Pressable>
-      <View style={styles.volumeSliderWrap}>
-        <PlayerSlider
-          onDarkBackground
-          capsuleOnly
-          fillColor={isNightMode ? "#FF3B30" : undefined}
-          trackColor={isNightMode ? "rgba(255, 92, 92, 0.28)" : undefined}
-          value={clampedVolume}
-          minimumValue={0}
-          maximumValue={1}
-          disabled={!visible}
-          onSlidingStart={onTouchActivity}
-          onValueChange={(next) => {
-            onTouchActivity();
-            onChangeVolume(Math.max(0, Math.min(1, next)));
-          }}
-          onSlidingComplete={(next) => {
-            onTouchActivity();
-            onChangeVolume(Math.max(0, Math.min(1, next)));
-          }}
-          accessible
-          accessibilityRole="adjustable"
-          accessibilityLabel="Volume"
-        />
-      </View>
-      <Ionicons name="volume-high" size={17} color={isNightMode ? secondaryColor : "rgba(255, 255, 255, 0.80)"} />
-    </View>
-  ) : null;
+  const volumeControl = onChangeVolume ? <StandByVolumeControl visible={visible} onChangeVolume={onChangeVolume}
+    onTouchActivity={onTouchActivity} runAction={runAction} clampedVolume={clampedVolume}
+    lastAudibleVolumeRef={lastAudibleVolumeRef} isNightMode={isNightMode}
+    primaryColor={primaryColor} secondaryColor={secondaryColor} /> : null;
 
   const transport = (
     <View testID="standby-transport" style={[styles.transport, verticalSpacing]}>
@@ -376,89 +267,12 @@ export const StandByOverlay = memo(function StandByOverlay({
 
   return (
     <View style={[styles.surface, { backgroundColor: isNightMode ? crimsonPalette.safeBase : safeBase }]}>
-      {visible && isAmbient && song && <StandByAmbientBackdrop key={song.id} song={song} accentColor={ambientColor ?? accentColor} backgroundColor={backgroundColor} reduceMotion={reduceMotion} width={fullWidth} height={fullHeight} />}
-      {visible && !isAmbient && coverSource && (
-        <View pointerEvents="none" accessible={false} style={StyleSheet.absoluteFillObject}>
-          <Image
-            source={coverSource}
-            contentFit="cover"
-            blurRadius={imageBlurRadius}
-            transition={0}
-            style={backdropImageStyle}
-          />
-          <BlurView
-            intensity={isNightMode || isLightCover ? 22 : 16}
-            tint={isNightMode || isLightCover ? "systemUltraThinMaterialDark" : "default"}
-            style={StyleSheet.absoluteFillObject}
-          />
-          <LinearGradient
-            colors={isNightMode ? crimsonPalette.bridgeColors : bridgeColors}
-            locations={isNightMode ? [0.24, 0.44, 0.62, 1] : [0.30, 0.48, 0.64, 1]}
-            start={{ x: 0, y: 0.25 }}
-            end={{ x: 1, y: 0.85 }}
-            style={StyleSheet.absoluteFillObject}
-          />
-        </View>
-      )}
-      {layout.showArtwork && coverSource && artworkBleedWidth > 0 && fullHeight > 0 && (
-        <Animated.View
-          pointerEvents="none"
-          accessible={false}
-          style={[styles.fullBleedArtwork, { width: artworkBleedWidth, height: fullHeight, opacity: dimOpacity }]}
-        >
-          <Svg width={artworkBleedWidth} height={fullHeight}>
-            <Defs>
-              <SvgLinearGradient
-                id="standbyArtFade"
-                x1="0"
-                y1="0"
-                x2={String(artworkBleedWidth)}
-                y2="0"
-                gradientUnits="userSpaceOnUse"
-              >
-                <Stop offset="0" stopColor="#FFFFFF" stopOpacity={1} />
-                <Stop offset={isNightMode ? "0.54" : "0.56"} stopColor="#FFFFFF" stopOpacity={1} />
-                <Stop offset={isNightMode ? "0.65" : "0.66"} stopColor="#FFFFFF" stopOpacity={0.86} />
-                <Stop offset="0.76" stopColor="#FFFFFF" stopOpacity={0.58} />
-                <Stop offset="0.86" stopColor="#FFFFFF" stopOpacity={0.28} />
-                <Stop offset="0.94" stopColor="#FFFFFF" stopOpacity={0.09} />
-                <Stop offset="1" stopColor="#FFFFFF" stopOpacity={0} />
-              </SvgLinearGradient>
-              <Mask
-                id="standbyArtMask"
-                maskUnits="userSpaceOnUse"
-                maskContentUnits="userSpaceOnUse"
-                maskType="alpha"
-                x="0"
-                y="0"
-                width={artworkBleedWidth}
-                height={fullHeight}
-              >
-                <Rect x="0" y="0" width={artworkBleedWidth} height={fullHeight} fill="url(#standbyArtFade)" />
-              </Mask>
-            </Defs>
-            <SvgImage
-              href={coverSource}
-              x="0"
-              y="0"
-              width={artworkBleedWidth}
-              height={fullHeight}
-              opacity={1}
-              preserveAspectRatio="xMidYMid slice"
-              mask="url(#standbyArtMask)"
-            />
-          </Svg>
-        </Animated.View>
-      )}
-      {visible && isNightMode && (
-        <LinearGradient
-          pointerEvents="none"
-          colors={crimsonPalette.glazeColors}
-          start={{ x: 0, y: 0.5 }}
-          end={{ x: 1, y: 0.5 }}
-          style={StyleSheet.absoluteFillObject}
-        />
-      )}
+      <StandByBackdrop visible={visible} isAmbient={isAmbient} song={song} accentColor={accentColor}
+        ambientColor={ambientColor} backgroundColor={backgroundColor} reduceMotion={reduceMotion}
+        fullWidth={fullWidth} fullHeight={fullHeight} coverSource={coverSource} isNightMode={isNightMode}
+        imageBlurRadius={imageBlurRadius} backdropImageStyle={backdropImageStyle} isLightCover={isLightCover}
+        crimsonPalette={crimsonPalette} bridgeColors={bridgeColors} showArtwork={layout.showArtwork}
+        artworkBleedWidth={artworkBleedWidth} dimOpacity={dimOpacity} />
     <SafeAreaView
       edges={["left", "right"]}
       testID="standby-overlay"
@@ -532,6 +346,264 @@ export const StandByOverlay = memo(function StandByOverlay({
     </View>
   );
 });
+
+
+function StandByTrackDetails({
+  song, compact, reduceMotion, isNightMode, liked, primaryColor, secondaryColor,
+  selectedColor, runAction, onToggleLike, onSelectStyle, onExitStandBy,
+}: Pick<StandByOverlayProps, "song" | "liked" | "onToggleLike" | "onSelectStyle" | "onExitStandBy"> & {
+  compact: boolean;
+  reduceMotion: boolean;
+  isNightMode: boolean;
+  primaryColor: string;
+  secondaryColor: string;
+  selectedColor: string;
+  runAction: (action: () => void) => void;
+}) {
+  const hasArtworkBackdrop = Boolean(song?.coverUrl);
+  const title = unescapeHtml(song?.title || "No track playing");
+  const artist = unescapeHtml(song?.artist || "Unknown Artist");
+  const titleStyle = [styles.trackTitle, compact && styles.compactTrackTitle, { color: primaryColor }];
+  const artistStyle = [styles.trackArtist, compact && styles.compactTrackArtist, { color: secondaryColor }];
+  const pingPongFade = isNightMode ? "rgba(43, 8, 14, 0.96)" : "rgba(20, 24, 34, 0.95)";
+  const nextStyle = isNightMode ? "ambient" : "night";
+  const styleName = isNightMode ? "Night" : "Ambient";
+  return (
+    <View style={styles.headerBlock}>
+      <View testID="standby-track-info" style={styles.trackInfo}>
+        <View style={styles.trackText} accessible accessibilityLabel={`${title}, ${artist}`}>
+          <PingPongScroll
+            text={title}
+            style={titleStyle}
+            velocity={14}
+            paused={reduceMotion}
+            showFade={!hasArtworkBackdrop}
+            fadeColor={pingPongFade}
+            fadeWidth={compact ? 14 : 18}
+            startDelay={1500}
+            endDelay={1200}
+          />
+          <PingPongScroll
+            text={artist}
+            style={artistStyle}
+            velocity={11}
+            paused={reduceMotion}
+            showFade={!hasArtworkBackdrop}
+            fadeColor={pingPongFade}
+            fadeWidth={compact ? 14 : 18}
+            startDelay={2000}
+            endDelay={1200}
+          />
+        </View>
+        <View style={styles.headerActions}>
+          <Pressable
+            onPress={() => runAction(onToggleLike)}
+            style={styles.headerButton}
+            accessibilityRole="button"
+            accessibilityLabel={liked ? "Remove from liked songs" : "Save to liked songs"}
+            accessibilityState={{ selected: liked }}
+          >
+            <Ionicons name={liked ? "heart" : "heart-outline"} size={19} color={liked ? selectedColor : primaryColor} />
+          </Pressable>
+          <Pressable
+            onPress={() => runAction(() => onSelectStyle(nextStyle))}
+            style={[styles.headerButton, isNightMode && styles.nightHeaderButton]}
+            accessibilityRole="button"
+            accessibilityLabel={`StandBy style: ${styleName}`}
+            accessibilityHint={`Switch to ${isNightMode ? "Ambient" : "Night"}`}
+            accessibilityValue={{ text: styleName }}
+          >
+            <Ionicons name={isNightMode ? "flame" : "color-palette-outline"} size={19} color={isNightMode ? selectedColor : primaryColor} />
+          </Pressable>
+          {onExitStandBy && (
+            <Pressable
+              onPress={() => runAction(onExitStandBy)}
+              style={styles.headerButton}
+              accessibilityRole="button"
+              accessibilityLabel="Close StandBy"
+            >
+              <Ionicons name="close" size={20} color={primaryColor} />
+            </Pressable>
+          )}
+        </View>
+      </View>
+    </View>
+  );
+}
+
+
+function StandByVolumeControl({
+  visible, onChangeVolume, onTouchActivity, runAction, clampedVolume,
+  lastAudibleVolumeRef, isNightMode, primaryColor, secondaryColor,
+}: Pick<StandByOverlayProps, "visible" | "onTouchActivity"> & {
+  onChangeVolume: NonNullable<StandByOverlayProps["onChangeVolume"]>;
+  runAction: (action: () => void) => void;
+  clampedVolume: number;
+  lastAudibleVolumeRef: React.RefObject<number>;
+  isNightMode: boolean;
+  primaryColor: string;
+  secondaryColor: string;
+}) {
+  return (
+    <View testID="standby-volume" style={styles.volumeRow}>
+      <Pressable
+        onPress={() => runAction(() => {
+          if (clampedVolume > 0.02) {
+            lastAudibleVolumeRef.current = clampedVolume;
+            onChangeVolume(0);
+          } else {
+            onChangeVolume(lastAudibleVolumeRef.current);
+          }
+        })}
+        hitSlop={8}
+        accessibilityRole="button"
+        accessibilityLabel={clampedVolume <= 0.02 ? "Unmute" : "Mute"}
+      >
+        <Ionicons
+          name={clampedVolume <= 0.02 ? "volume-mute" : "volume-low"}
+          size={15}
+          color={isNightMode ? primaryColor : "rgba(255, 255, 255, 0.88)"}
+        />
+      </Pressable>
+      <View style={styles.volumeSliderWrap}>
+        <PlayerSlider
+          onDarkBackground
+          capsuleOnly
+          fillColor={isNightMode ? "#FF3B30" : undefined}
+          trackColor={isNightMode ? "rgba(255, 92, 92, 0.28)" : undefined}
+          value={clampedVolume}
+          minimumValue={0}
+          maximumValue={1}
+          disabled={!visible}
+          onSlidingStart={onTouchActivity}
+          onValueChange={(next) => {
+            onTouchActivity();
+            onChangeVolume(Math.max(0, Math.min(1, next)));
+          }}
+          onSlidingComplete={(next) => {
+            onTouchActivity();
+            onChangeVolume(Math.max(0, Math.min(1, next)));
+          }}
+          accessible
+          accessibilityRole="adjustable"
+          accessibilityLabel="Volume"
+        />
+      </View>
+      <Ionicons name="volume-high" size={17} color={isNightMode ? secondaryColor : "rgba(255, 255, 255, 0.80)"} />
+    </View>
+  );
+}
+
+function StandByBackdrop({
+  visible, isAmbient, song, accentColor, ambientColor, backgroundColor, reduceMotion,
+  fullWidth, fullHeight, coverSource, isNightMode, imageBlurRadius, backdropImageStyle,
+  isLightCover, crimsonPalette, bridgeColors, showArtwork, artworkBleedWidth, dimOpacity,
+}: Pick<StandByOverlayProps, "visible" | "song" | "ambientColor"> & {
+  accentColor: string;
+  backgroundColor: string;
+  isAmbient: boolean;
+  reduceMotion: boolean;
+  fullWidth: number;
+  fullHeight: number;
+  coverSource: { uri: string } | undefined;
+  isNightMode: boolean;
+  imageBlurRadius: number;
+  backdropImageStyle: React.ComponentProps<typeof Image>["style"];
+  isLightCover: boolean;
+  crimsonPalette: ReturnType<typeof getStandByCrimsonBackdropPalette>;
+  bridgeColors: ReturnType<typeof getStandByBackdropPalette>["bridgeColors"];
+  showArtwork: boolean;
+  artworkBleedWidth: number;
+  dimOpacity: Animated.Value;
+}) {
+  return (
+    <>
+      {visible && isAmbient && song && <StandByAmbientBackdrop key={song.id} song={song} accentColor={ambientColor ?? accentColor} backgroundColor={backgroundColor} reduceMotion={reduceMotion} width={fullWidth} height={fullHeight} />}
+      {visible && !isAmbient && coverSource && (
+        <View pointerEvents="none" accessible={false} style={StyleSheet.absoluteFillObject}>
+          <Image
+            source={coverSource}
+            contentFit="cover"
+            blurRadius={imageBlurRadius}
+            transition={0}
+            style={backdropImageStyle}
+          />
+          <BlurView
+            intensity={isNightMode || isLightCover ? 22 : 16}
+            tint={isNightMode || isLightCover ? "systemUltraThinMaterialDark" : "default"}
+            style={StyleSheet.absoluteFillObject}
+          />
+          <LinearGradient
+            colors={isNightMode ? crimsonPalette.bridgeColors : bridgeColors}
+            locations={isNightMode ? [0.24, 0.44, 0.62, 1] : [0.30, 0.48, 0.64, 1]}
+            start={{ x: 0, y: 0.25 }}
+            end={{ x: 1, y: 0.85 }}
+            style={StyleSheet.absoluteFillObject}
+          />
+        </View>
+      )}
+      {showArtwork && coverSource && artworkBleedWidth > 0 && fullHeight > 0 && (
+        <Animated.View
+          pointerEvents="none"
+          accessible={false}
+          style={[styles.fullBleedArtwork, { width: artworkBleedWidth, height: fullHeight, opacity: dimOpacity }]}
+        >
+          <Svg width={artworkBleedWidth} height={fullHeight}>
+            <Defs>
+              <SvgLinearGradient
+                id="standbyArtFade"
+                x1="0"
+                y1="0"
+                x2={String(artworkBleedWidth)}
+                y2="0"
+                gradientUnits="userSpaceOnUse"
+              >
+                <Stop offset="0" stopColor="#FFFFFF" stopOpacity={1} />
+                <Stop offset={isNightMode ? "0.54" : "0.56"} stopColor="#FFFFFF" stopOpacity={1} />
+                <Stop offset={isNightMode ? "0.65" : "0.66"} stopColor="#FFFFFF" stopOpacity={0.86} />
+                <Stop offset="0.76" stopColor="#FFFFFF" stopOpacity={0.58} />
+                <Stop offset="0.86" stopColor="#FFFFFF" stopOpacity={0.28} />
+                <Stop offset="0.94" stopColor="#FFFFFF" stopOpacity={0.09} />
+                <Stop offset="1" stopColor="#FFFFFF" stopOpacity={0} />
+              </SvgLinearGradient>
+              <Mask
+                id="standbyArtMask"
+                maskUnits="userSpaceOnUse"
+                maskContentUnits="userSpaceOnUse"
+                maskType="alpha"
+                x="0"
+                y="0"
+                width={artworkBleedWidth}
+                height={fullHeight}
+              >
+                <Rect x="0" y="0" width={artworkBleedWidth} height={fullHeight} fill="url(#standbyArtFade)" />
+              </Mask>
+            </Defs>
+            <SvgImage
+              href={coverSource}
+              x="0"
+              y="0"
+              width={artworkBleedWidth}
+              height={fullHeight}
+              opacity={1}
+              preserveAspectRatio="xMidYMid slice"
+              mask="url(#standbyArtMask)"
+            />
+          </Svg>
+        </Animated.View>
+      )}
+      {visible && isNightMode && (
+        <LinearGradient
+          pointerEvents="none"
+          colors={crimsonPalette.glazeColors}
+          start={{ x: 0, y: 0.5 }}
+          end={{ x: 1, y: 0.5 }}
+          style={StyleSheet.absoluteFillObject}
+        />
+      )}
+    </>
+  );
+}
 
 function renderStandByPlaybackControls({
   compactControls, runAction, onToggleShuffle, isShuffled, onSkipPrev, onTogglePlay, isPlaying, onSkipNext, onToggleRepeat, repeatMode, primaryColor, secondaryColor, selectedColor,

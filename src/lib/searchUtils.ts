@@ -53,7 +53,7 @@ export function normalizeQuery(text: string): string {
   n = n.replace(/[''`]/g, "'").replace(/[""]/g, '"');
 
   // Strip remaining punctuation except apostrophes
-  n = n.replace(/[^\w\s']/g, " ");
+  n = n.replace(/[^\p{L}\p{M}\p{N}\s']/gu, " ");
 
   // Collapse whitespace
   n = n.replace(/\s+/g, " ").trim();
@@ -76,7 +76,7 @@ export function tokenizeQuery(normalizedQuery: string): string[] {
   const all = normalizedQuery
     .split(/[\s\-_/|]+/)
     .flatMap((t) => {
-      const cleaned = t.replace(/[^a-z0-9\u0900-\u097f\u0a80-\u0aff\u0a00-\u0a7f\u0b80-\u0bff]/gi, "").trim();
+      const cleaned = t.replace(/[^\p{L}\p{M}\p{N}]/gu, "");
       return cleaned ? [cleaned] : [];
     });
 
@@ -195,7 +195,10 @@ function scoreRelevance(
   queryTokens: string[]
 ): { score: number; tier: number } {
   if (title === nq) return { score: 1.00, tier: 1 };
-  if (title.startsWith(nq)) return { score: 0.85, tier: 2 };
+  if (title && artist && (nq === `${title} ${artist}` || nq === `${artist} ${title}`)) {
+    return { score: 1.00, tier: 1 };
+  }
+  if (title.startsWith(`${nq} `)) return { score: 0.85, tier: 2 };
 
   const titleTokenSet = new Set(title.split(/\s+/));
   const matchedTokens = queryTokens.filter((t) => titleTokenSet.has(t));
@@ -209,7 +212,7 @@ function scoreRelevance(
     return { score: 0.40 + tokenRatio * 0.25, tier: 4 };
   }
 
-  if (title.includes(nq)) return { score: 0.55, tier: 5 };
+  if (` ${title} `.includes(` ${nq} `)) return { score: 0.55, tier: 5 };
 
   if (artist === nq)          return { score: 0.45, tier: 6 };
   if (artist.startsWith(nq)) return { score: 0.38, tier: 6 };
@@ -232,10 +235,11 @@ function scoreRelevance(
   return { score: 0, tier: 9 };
 }
 
-const MAX_LOG_PLAY_COUNT = Math.log10(10_000_000);
+const MAX_LOG_PLAY_COUNT = 10;
+const SOUNDTRACK_CREDIT = /\s*\(from\s+[^()]+\)\s*$/i;
 
 function scorePopularity(playCount: number | undefined): number {
-  if (!playCount || playCount <= 0) return 0;
+  if (!playCount || !Number.isFinite(playCount) || playCount <= 0) return 0;
   return Math.min(1.0, Math.log10(playCount + 1) / MAX_LOG_PLAY_COUNT);
 }
 
@@ -348,10 +352,15 @@ export function rankSongs(
     const title  = normalizeQuery(song.title);
     const artist = normalizeQuery(song.artist);
     const album  = normalizeQuery(song.album ?? "");
+    const recordingTitle = normalizeQuery(song.title.replace(SOUNDTRACK_CREDIT, ""));
 
     const version           = classifySongVersion(song.title);
     const vs                = getVersionScore(version);
-    const { score: rel, tier } = scoreRelevance(title, artist, album, nq, queryTokens);
+    const match = scoreRelevance(title, artist, album, nq, queryTokens);
+    const recordingMatch = recordingTitle && recordingTitle !== title
+      ? scoreRelevance(recordingTitle, artist, album, nq, queryTokens)
+      : match;
+    const { score: rel, tier } = recordingMatch.tier < match.tier ? recordingMatch : match;
     const pop               = scorePopularity(song.playCount);
     const art               = scoreArtist(artist, nq, queryTokens);
     const rec               = scoreRecency(song.year);

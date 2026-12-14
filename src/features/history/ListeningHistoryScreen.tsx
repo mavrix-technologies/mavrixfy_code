@@ -5,7 +5,7 @@ import SongRow from "@/components/SongRow";
 import { useAuth } from "@/contexts/AuthContext";
 import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import { getAccountScope, isCurrentAccount } from "@/lib/accountScope";
-import { getRecentlyPlayed, type RecentlyPlayedItem } from "@/lib/storage";
+import { getRecentlyPlayed, subscribeHistoryClear, type RecentlyPlayedItem } from "@/lib/storage";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import { FlatList, StyleSheet, Text, View, type ListRenderItemInfo } from "react-native";
@@ -28,11 +28,17 @@ export function ListeningHistoryScreen() {
     let active = true;
     const owner = getAccountScope();
     if (owner.accountId !== (user?.id ?? null)) return;
+    let cleared = false;
+    const unsubscribe = subscribeHistoryClear(history => {
+      if (history !== "listening" || !isCurrentAccount(owner)) return;
+      cleared = true;
+      setData({ owner: owner.accountId, generation: owner.generation, items: [] });
+    });
     setData(null); setError(false); setQuery("");
     void getRecentlyPlayed().then(items => {
-      if (active && isCurrentAccount(owner)) setData({ owner: owner.accountId, generation: owner.generation, items });
-    }).catch(() => { if (active && isCurrentAccount(owner)) setError(true); });
-    return () => { active = false; };
+      if (active && !cleared && isCurrentAccount(owner)) setData({ owner: owner.accountId, generation: owner.generation, items });
+    }).catch(() => { if (active && !cleared && isCurrentAccount(owner)) setError(true); });
+    return () => { active = false; unsubscribe(); };
   }, [user?.id]));
   const expectedOwner = user?.id ?? null;
   const items = useMemo(() => data?.owner === scope.accountId && data?.owner === expectedOwner && data.generation === scope.generation ? data.items : [], [data, scope.accountId, scope.generation, expectedOwner]);

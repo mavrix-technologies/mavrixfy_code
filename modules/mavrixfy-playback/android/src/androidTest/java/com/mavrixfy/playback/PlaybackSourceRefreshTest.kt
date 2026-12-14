@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.media.browse.MediaBrowser
 import android.media.session.MediaController
+import android.os.SystemClock
+import android.util.Log
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder
 import androidx.test.core.app.ActivityScenario
@@ -109,6 +111,31 @@ class PlaybackSourceRefreshTest {
     await("Resolved successor did not play") { snapshot()["state"] == "playing" }
     assertEquals(1, snapshot()["index"])
     assertNull(snapshot()["sourceRequest"])
+  }
+
+  @Test fun autoQualityNetworkPolicyAndHttpTrackChanges() {
+    val allowed = canUseHighAutoQuality(context)
+    InstrumentationRegistry.getArguments().getString("expectedHighAutoQuality")?.let {
+      assertEquals(it.toBooleanStrict(), allowed)
+    }
+    server = HeaderAudioServer(tone())
+    val startedAt = SystemClock.elapsedRealtime()
+    main {
+      val tracks = listOf(remoteTrack("network-first", "old"), remoteTrack("network-next", "old"))
+      engine.command("setQueue", mapOf("tracks" to tracks))
+      engine.command("play", emptyMap())
+    }
+    await("HTTP audio did not start") { snapshot()["state"] == "playing" }
+    val startupMs = SystemClock.elapsedRealtime() - startedAt
+    val switchedAt = SystemClock.elapsedRealtime()
+    main { engine.command("skip", mapOf("index" to 1)) }
+    await("HTTP successor did not play") {
+      val state = snapshot()
+      state["index"] == 1 && state["state"] == "playing"
+    }
+    val switchMs = SystemClock.elapsedRealtime() - switchedAt
+    assertTrue(server!!.requests.any { it.status in listOf(200, 206) })
+    Log.i("MavrixfyPlaybackTest", "autoHigh=$allowed startupMs=$startupMs switchMs=$switchMs source=loopback")
   }
 
   @Test fun pendingSourceTokenFollowsReorderAndLateCompletionCannotCancelNewToken() {

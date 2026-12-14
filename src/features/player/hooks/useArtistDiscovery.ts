@@ -2,7 +2,6 @@ import { getArtistDetails } from "@/data/providers/ArtistProvider";
 import { getBestImageUrl,type Song } from "@/lib/musicData";
 import { isYouTubeSong,relatedYouTubeSongs,searchYouTubeMusic } from "@/services/youtube/YouTubeMusic";
 import { validArtistChannelId } from "@/services/youtube/YouTubeArtists";
-import { safeGoBack } from "@/utils/navigation";
 import { router } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback } from "react";
@@ -58,17 +57,14 @@ export function useArtistDiscovery({
 
   const handleViewArtistProfile = useCallback(() => {
     if (!artistDetails) return;
-    safeGoBack();
-    setTimeout(() => {
-      router.push({
-        pathname: "/artist/[id]",
-        params: {
-          id: artistDetails.id,
-          name: artistDetails.name,
-          image: artistDetails.image?.length ? getBestImageUrl(artistDetails.image) : "",
-        },
-      });
-    }, 120);
+    router.replace({
+      pathname: "/artist/[id]",
+      params: {
+        id: artistDetails.id,
+        name: artistDetails.name,
+        image: artistDetails.image?.length ? getBestImageUrl(artistDetails.image) : "",
+      },
+    });
   }, [artistDetails]);
 
   const handlePlayRelatedSong = useCallback(

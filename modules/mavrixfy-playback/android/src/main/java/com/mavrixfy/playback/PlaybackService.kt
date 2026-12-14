@@ -4,6 +4,7 @@ import androidx.media3.session.MediaSession
 import android.net.Uri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Player
 import android.os.Handler
@@ -153,7 +154,16 @@ class PlaybackService : MediaLibraryService() {
           select { engine.player.seekToPreviousMediaItem() }
         }
       }
-      override fun seekTo(mediaItemIndex: Int, positionMs: Long) { select { engine.player.seekTo(mediaItemIndex, positionMs) } }
+      override fun seekTo(positionMs: Long) {
+        engine.seekTo(positionMs)
+      }
+      override fun seekTo(mediaItemIndex: Int, positionMs: Long) {
+        if (mediaItemIndex == engine.player.currentMediaItemIndex && positionMs != C.TIME_UNSET) {
+          seekTo(positionMs)
+        } else {
+          select { engine.player.seekTo(mediaItemIndex, positionMs) }
+        }
+      }
       override fun seekToDefaultPosition(mediaItemIndex: Int) { select { engine.player.seekToDefaultPosition(mediaItemIndex) } }
     }
     session = MediaLibrarySession.Builder(this, remotePlayer, object : MediaLibrarySession.Callback {

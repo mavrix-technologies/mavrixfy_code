@@ -154,6 +154,15 @@ export function usePlaybackPlayState() {
   );
 }
 
+/** Transport buttons show what the next tap will do, including while audio buffers. */
+export function isPlaybackRequested(state: Pick<PlaybackEngineSnapshot, "desiredPlayState" | "isPlaying">): boolean {
+  return state.desiredPlayState ?? state.isPlaying;
+}
+
+export function usePlaybackTransportActive() {
+  return usePlaybackEngineSelector(isPlaybackRequested);
+}
+
 export function usePlaybackRowState(songId: string | null | undefined) {
   return usePlaybackEngineSelector(
     (state) => {

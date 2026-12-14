@@ -15,7 +15,7 @@ import { usePlayerDockMotion } from "./usePlayerDockMotion";
 import { prefetchPlayerArtwork } from "@/features/player/lib/prefetchPlayerArtwork";
 import { globalQueueSheetRef } from "@/lib/queueRef";
 import { useMiniPlayerSecondaryControl } from "@/lib/storage";
-import { usePlaybackNowPlaying, usePlaybackPlayState } from "@/services/audio/PlaybackEngine";
+import { usePlaybackNowPlaying, usePlaybackTransportActive } from "@/services/audio/PlaybackEngine";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import * as Haptics from "expo-haptics";
 import { MusicArtwork } from "@/components/MusicArtwork";
@@ -89,7 +89,7 @@ export function AppNavBar({ hidden = false }: AppNavBarProps) {
   const isAndroid = IS_ANDROID;
   const isNarrowMobile = !isWeb && width <= 380;
   const { currentSong, queue, queueIndex } = usePlaybackNowPlaying();
-  const playbackState = usePlaybackPlayState();
+  const transportActive = usePlaybackTransportActive();
   const playerActions = useOptionalPlayerActions();
   const togglePlay = playerActions?.togglePlay ?? noopPlayerAction;
   const nextSong = playerActions?.nextSong ?? noopPlayerAction;
@@ -534,10 +534,10 @@ export function AppNavBar({ hidden = false }: AppNavBarProps) {
                     ]}
                   >
                     <Ionicons
-                      name={playbackState.isPlaying ? "pause" : "play"}
+                      name={transportActive ? "pause" : "play"}
                       size={21}
                       color={playIconColor}
-                      style={!playbackState.isPlaying ? { marginLeft: 1 } : undefined}
+                      style={!transportActive ? { marginLeft: 1 } : undefined}
                     />
                   </Pressable>
                   <MiniPlayerSecondaryControlButton

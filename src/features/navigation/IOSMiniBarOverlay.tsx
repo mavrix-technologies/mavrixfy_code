@@ -9,7 +9,7 @@ useArtworkPalette,
 import { expandPlayer } from "@/lib/playerUIState";
 import { globalQueueSheetRef } from "@/lib/queueRef";
 import { useMiniPlayerSecondaryControl } from "@/lib/storage";
-import { usePlaybackNowPlaying,usePlaybackPlayState } from "@/services/audio/PlaybackEngine";
+import { isPlaybackRequested, usePlaybackNowPlaying,usePlaybackPlayState } from "@/services/audio/PlaybackEngine";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { MusicArtwork } from "@/components/MusicArtwork";
 import { scheduleArtworkPreload } from "@/lib/artworkPreload";
@@ -129,7 +129,8 @@ export function NativeMiniPlayerOverlay({ inTabScreen = true }: MiniPlayerOverla
   const insets = useSafeAreaInsets();
   const { push: overlayRouterPush } = useRouter();
   const { currentSong, queue, queueIndex } = usePlaybackNowPlaying();
-  const { isPlaying } = usePlaybackPlayState();
+  const playbackState = usePlaybackPlayState();
+  const transportActive = isPlaybackRequested(playbackState);
   const playerActions = useOptionalPlayerActions();
   const togglePlay = playerActions?.togglePlay ?? noopPlayerAction;
   const nextSong = playerActions?.nextSong ?? noopPlayerAction;
@@ -271,7 +272,7 @@ export function NativeMiniPlayerOverlay({ inTabScreen = true }: MiniPlayerOverla
           <IOSMiniPlayerMixBadge
             activeSongId={activeSong.id}
             queue={queue}
-            isPlaying={isPlaying}
+            isPlaying={playbackState.isPlaying}
           />
 
           <View style={styles.iosMiniPlayerControls}>
@@ -288,10 +289,10 @@ export function NativeMiniPlayerOverlay({ inTabScreen = true }: MiniPlayerOverla
               ]}
             >
               <Ionicons
-                name={isPlaying ? "pause" : "play"}
+                name={transportActive ? "pause" : "play"}
                 size={22}
                 color={Colors.darkMode ? "#060A0F" : Colors.onPrimaryFill}
-                style={!isPlaying ? { marginLeft: 2 } : undefined}
+                style={!transportActive ? { marginLeft: 2 } : undefined}
               />
             </Pressable>
             <MiniPlayerSecondaryControlButton

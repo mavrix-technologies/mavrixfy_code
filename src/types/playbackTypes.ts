@@ -12,6 +12,7 @@ export interface SleepTimerState {
 
 export interface PlaybackQualityState {
   requested: "auto" | "low" | "medium" | "high";
+  effective?: "low" | "medium" | "high";
   /** Reported source bitrate in kbps; 0 means not known, never an assumed quality tier. */
   actualBitrate: number;
   /** Source-reported codec; absent when the provider has not identified it. */

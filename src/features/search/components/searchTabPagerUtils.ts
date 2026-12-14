@@ -1,4 +1,4 @@
-import type { ResultFilter } from "@/lib/searchRepository";
+import type { ResultFilter } from "@/lib/searchResults";
 import { RESULT_FILTERS } from "../types";
 
 export const SEARCH_TAB_FILTERS: readonly ResultFilter[] = RESULT_FILTERS.map((item) => item.key);
@@ -30,11 +30,11 @@ export function resolveSettledPageIndex(
 
 /** Builds an explicit screen-reader label for non-song search rows. */
 export function buildSearchRowAccessibilityLabel(
-  kind: "artists" | "albums" | "playlists",
+  kind: "artists" | "playlists",
   title: string,
   subtitle: string
 ): string {
-  const kindLabel = kind === "artists" ? "Artist" : kind === "albums" ? "Album" : "Playlist";
+  const kindLabel = kind === "artists" ? "Artist" : "Playlist";
   const cleanTitle = title.trim() || kindLabel;
   const cleanSubtitle = subtitle.trim();
   if (!cleanSubtitle || cleanSubtitle.toLowerCase() === kindLabel.toLowerCase()) {

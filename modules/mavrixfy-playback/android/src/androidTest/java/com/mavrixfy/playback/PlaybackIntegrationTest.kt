@@ -167,17 +167,23 @@ class PlaybackIntegrationTest {
       awaitCondition { state(engine)["index"] == 1 && state(engine)["state"] == "playing" }
       awaitCondition {
         val actions = remote.get().playbackState?.actions ?: 0L
-        (actions and android.media.session.PlaybackState.ACTION_SKIP_TO_PREVIOUS) != 0L
+        (actions and android.media.session.PlaybackState.ACTION_SKIP_TO_PREVIOUS) != 0L &&
+          (actions and android.media.session.PlaybackState.ACTION_SEEK_TO) != 0L &&
+          remote.get().metadata?.getLong(android.media.MediaMetadata.METADATA_KEY_DURATION) == 30_000L
       }
       val actions = remote.get().playbackState?.actions ?: 0L
       assertTrue((actions and android.media.session.PlaybackState.ACTION_FAST_FORWARD) == 0L)
       assertTrue((actions and android.media.session.PlaybackState.ACTION_REWIND) == 0L)
-      onMain { engine.command("seek", mapOf("position" to 8.0)) }
-      awaitCondition { (state(engine)["position"] as? Number)?.toDouble()?.let { it >= 8.0 } == true }
+      onMain { remote.get().transportControls.seekTo(8_000L) }
+      awaitCondition { state(engine)["index"] == 1 && state(engine)["state"] == "playing" &&
+        (state(engine)["position"] as Number).toDouble() in 8.0..10.0 }
       key(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
       awaitCondition { state(engine)["index"] == 0 && state(engine)["state"] == "playing" }
       key(KeyEvent.KEYCODE_HEADSETHOOK)
       awaitCondition { state(engine)["playWhenReady"] == false }
+      onMain { remote.get().transportControls.seekTo(12_000L) }
+      awaitCondition { state(engine)["index"] == 0 && state(engine)["state"] == "paused" &&
+        (state(engine)["position"] as Number).toDouble() in 11.9..12.1 }
       assertTrue(events.contains("remote-pause")); assertTrue(events.contains("remote-play"))
 
       onMain {

@@ -1,6 +1,17 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { YouTubeHomeSection } from "@/services/youtube/YouTubeMusic";
 import type { Song } from "@/lib/musicData";
+import { accountStorageKey } from "@/lib/accountScope";
+
+export const exploreCacheKey = "@mavrixfy_explore_IN_en_editorial_v1";
+export const recommendationsCacheKey = (account: string) => accountStorageKey("home-recommendations-v2", account);
+
+export function clearSavedYouTubeHomeCache(account: string): Promise<void> {
+  return AsyncStorage.multiRemove([
+    recommendationsCacheKey(account), accountStorageKey("home-recommendations-v1", account), exploreCacheKey,
+    "@mavrixfy_explore_IN_en_regional_v3", "@mavrixfy_explore_IN_en_regional_v2",
+  ]);
+}
 
 type CatalogFeed = { songs: Song[]; sections: YouTubeHomeSection[] };
 const MAX_AGE = 24 * 60 * 60 * 1000;
@@ -22,7 +33,7 @@ export function decodeHomeFeedCache<T extends CatalogFeed>(raw: string | null, n
       !Number.isFinite(snapshot.at) || snapshot.at > now || now - snapshot.at > MAX_AGE || !record(snapshot.data)) return;
     const data = snapshot.data;
     if (!Array.isArray(data.songs) || !data.songs.every(validSong) || !Array.isArray(data.sections) || !Array.isArray(data.playlists) ||
-      !data.playlists.every(validCollection) || data.sections.length > 12 || !data.sections.every(section =>
+      !data.playlists.every(validCollection) || data.sections.length > 24 || !data.sections.every(section =>
         record(section) && typeof section.id === "string" && typeof section.title === "string" &&
         Array.isArray(section.songs) && section.songs.every(validSong) && Array.isArray(section.playlists) && section.playlists.every(validCollection))) return;
     return { data: data as unknown as T, at: snapshot.at };

@@ -8,7 +8,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { createThemedStyles } from "@/contexts/AppearanceContext";
-import type { ResultFilter } from "@/lib/searchRepository";
+import type { ResultFilter } from "@/lib/searchResults";
 import { RESULT_FILTERS } from "../types";
 import { getSearchTabIndex } from "./searchTabPagerUtils";
 

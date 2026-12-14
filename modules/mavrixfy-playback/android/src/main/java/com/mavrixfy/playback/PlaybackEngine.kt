@@ -123,6 +123,19 @@ class PlaybackEngine private constructor(private val context: Context) {
     preloadCancelFlag = null
     runCatching { activeCacheWriter?.cancel() }
   }
+  fun clearStreamingCache(onComplete: (Throwable?) -> Unit) {
+    cancelUpcomingPreload()
+    val current = player.currentMediaItem
+    val currentUri = current?.localConfiguration?.uri?.toString()
+    val currentKey = current?.let { item -> currentUri?.let { cacheKeyFor(it, requestHeaders(item)) } }
+    preloadExecutor.execute {
+      val failure = runCatching {
+        val cache = audioCache
+        cache.keys.filter { it != currentKey && it != currentUri }.forEach(cache::removeResource)
+      }.exceptionOrNull()
+      onComplete(failure)
+    }
+  }
   private fun scheduleUpcomingPreload() {
     val current = player.currentMediaItemIndex
     if (tracks.isEmpty() || current !in tracks.indices) {
@@ -656,6 +669,16 @@ class PlaybackEngine private constructor(private val context: Context) {
     }
     eq.enabled = eqEnabled
   }
+  fun seekTo(positionMs: Long) {
+    player.seekTo(positionMs)
+    event("playback-progress", mapOf(
+      "position" to player.currentPosition / 1000.0,
+      "duration" to duration(),
+      "track" to player.currentMediaItemIndex,
+      "trackId" to player.currentMediaItem?.mediaId,
+    ))
+  }
+
   @Suppress("UNCHECKED_CAST")
   fun command(name: String, args: Map<String, Any?>): Map<String, Any?> {
     val index = (args["index"] as? Number)?.toInt() ?: 0
@@ -761,7 +784,7 @@ class PlaybackEngine private constructor(private val context: Context) {
       "play" -> { sourceResolutionFailure = null; internalChange = false; if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition(); if (player.playbackState == Player.STATE_IDLE) player.prepare(); player.play(); requestCurrentSource() }
       "pause" -> { cancelCarResolution?.invoke(); cancelSourceRequest(); cancelUpcomingPreload(); internalChange = false; player.pause() }
       "stop" -> { cancelCarResolution?.invoke(); cancelSourceRequest(); cancelUpcomingPreload(); internalChange = false; player.pause(); player.seekTo(0) }
-      "seek" -> { player.seekTo((position * 1000).toLong()); event("playback-progress", mapOf("position" to position, "duration" to duration(), "track" to player.currentMediaItemIndex, "trackId" to player.currentMediaItem?.mediaId)) }
+      "seek" -> seekTo((position * 1000).toLong())
       "reset" -> { cancelCarResolution?.invoke(); cancelSourceRequest(); cancelUpcomingPreload(); sourceResolutionFailure = null; internalChange = false; activeTrackedId = null; activeTrackedIndex = -1; activeLastPosMs = 0L; activeLastDurMs = 0L; recoveryTrackId = null; recoveryAttempts = 0; player.stop(); player.clearMediaItems(); tracks.clear(); dynamicsProcessing?.enabled = false; equalizer?.enabled = false; publishQueue() }
       "repeat" -> { player.repeatMode = when(args["mode"]) { "track" -> Player.REPEAT_MODE_ONE; "queue" -> Player.REPEAT_MODE_ALL; else -> Player.REPEAT_MODE_OFF }; if (player.playWhenReady) scheduleUpcomingPreload() }
       "volume" -> player.volume = ((args["volume"] as? Number)?.toFloat() ?: 1f).coerceIn(0f, 1f)

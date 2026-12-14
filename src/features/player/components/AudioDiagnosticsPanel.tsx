@@ -39,6 +39,7 @@ export function AudioDiagnosticsPanel({ visible, onClose, song, quality }: {
     ["Catalog", song?.source || "Unknown"],
     ["Audio source", audioSourceLabel(song?.audioUrl)],
     ["Requested quality", quality.requested],
+    ...(quality.effective ? [["Selected quality", quality.effective] as DiagnosticRow] : []),
     ["Source-reported bitrate", audioBitrateLabel(quality.actualBitrate * 1000)],
     ["Source-reported codec", quality.codec?.toUpperCase() || "Unknown"],
     ["Player-reported bitrate", audioBitrateLabel(native?.bitrate)],

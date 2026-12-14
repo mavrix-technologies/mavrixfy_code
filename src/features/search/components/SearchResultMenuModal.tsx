@@ -13,20 +13,18 @@ import { MusicArtwork } from "@/components/MusicArtwork";
 import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import { triggerImpact } from "@/lib/haptics";
 import { getBestImageUrl } from "@/lib/musicData";
-import type { AlbumResult, ArtistResult, PlaylistResult } from "@/lib/searchRepository";
+import type { ArtistResult, PlaylistResult } from "@/lib/searchResults";
 import { shareArtist, sharePlaylist } from "@/utils/shareUtils";
 import { ImpactFeedbackStyle } from "expo-haptics";
 
 export type SearchMenuTarget =
   | { kind: "artists"; item: ArtistResult; meta: string }
-  | { kind: "albums"; item: AlbumResult; meta: string }
   | { kind: "playlists"; item: PlaylistResult; meta: string };
 
 interface SearchResultMenuModalProps {
   target: SearchMenuTarget | null;
   onClose: () => void;
   onOpenArtist: (artist: ArtistResult) => void;
-  onOpenAlbum: (album: AlbumResult, meta: string) => void;
   onOpenPlaylist: (playlist: PlaylistResult, meta: string) => void;
   onSearchQuery?: (query: string) => void;
 }
@@ -43,7 +41,6 @@ export const SearchResultMenuModal = memo(function SearchResultMenuModal({
   target,
   onClose,
   onOpenArtist,
-  onOpenAlbum,
   onOpenPlaylist,
   onSearchQuery,
 }: SearchResultMenuModalProps) {
@@ -95,39 +92,6 @@ export const SearchResultMenuModal = memo(function SearchResultMenuModal({
       icon: "share-outline",
       onPress: () => {
         shareArtist({ id: artist.id, name: artist.name, coverUrl });
-      },
-    });
-  } else if (target.kind === "albums") {
-    const album = target.item;
-    actions.push({
-      id: "open-album",
-      label: "Open album",
-      hint: `View tracks in ${album.name}`,
-      icon: "disc-outline",
-      onPress: () => onOpenAlbum(album, subtitle),
-    });
-    if (onSearchQuery) {
-      const songQuery = album.artist ? `${album.name} ${album.artist}` : album.name;
-      actions.push({
-        id: "search-album-songs",
-        label: "Search album tracks",
-        hint: `Search songs from ${album.name}`,
-        icon: "musical-notes-outline",
-        onPress: () => onSearchQuery(songQuery),
-      });
-    }
-    actions.push({
-      id: "share-album",
-      label: "Share album",
-      hint: `Share ${album.name}`,
-      icon: "share-outline",
-      onPress: () => {
-        sharePlaylist({
-          id: album.id,
-          name: album.name,
-          coverUrl,
-          songCount: album.songCount,
-        });
       },
     });
   } else {
@@ -184,7 +148,7 @@ export const SearchResultMenuModal = memo(function SearchResultMenuModal({
             ) : (
               <View style={[styles.artwork, isArtist && styles.artworkRound, styles.artworkFallback]}>
                 <Ionicons
-                  name={isArtist ? "person" : target.kind === "albums" ? "disc" : "musical-notes"}
+                  name={isArtist ? "person" : "musical-notes"}
                   size={22}
                   color={Colors.subtext}
                 />

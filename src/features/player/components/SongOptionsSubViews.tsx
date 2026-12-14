@@ -237,13 +237,10 @@ export function GoToArtistsView({
         return;
       }
       const image = artist.image?.length ? getBestImageUrl(artist.image) : "";
-      dismissOptions();
-      setTimeout(() => {
-        router.push({
-          pathname: "/artist/[id]",
-          params: { id: artist.id, name: artist.name || artistName, image },
-        });
-      }, 180);
+      router.replace({
+        pathname: "/artist/[id]",
+        params: { id: artist.id, name: artist.name || artistName, image },
+      });
     } catch {
       showGlobalToast("Could not find this artist");
     } finally {

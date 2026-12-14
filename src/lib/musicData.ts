@@ -19,6 +19,7 @@ export interface Song extends PlaybackStreamMetadata {
   playCount?: number;
   videoId?: string;
   youtubeVideoId?: string;
+  youtubePublisher?: string;
   youtubeNativeAudio?: boolean;
   youtubeAudioExpiresAt?: number;
   artistRefs?: { id: string; name: string }[];

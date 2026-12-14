@@ -34,6 +34,7 @@ function loadClient(searchImpl, directSearchImpl = async () => []) {
       setTimeout,
       clearTimeout,
       process: { env: {} },
+      __DEV__: false,
     }
   );
   return module.exports;
@@ -205,10 +206,24 @@ test('provider errors reach the screen instead of returning a canned reply', asy
   await assert.rejects(askMavrixfyAi({ prompt: 'hi', baseUrl: 'https://example.test', fetchImpl: fetchMock }), /503/);
 });
 
-test('missing assistant endpoint stops before searching or sending context', async () => {
+test('release without Expo client environment variables uses the deployed assistant', async () => {
+  const { askMavrixfyAi } = loadClient();
+  const plan = await askMavrixfyAi({
+    prompt: 'Suggest Hindi songs',
+    fetchImpl: async (url, init) => {
+      assert.equal(url, 'https://mavrixfy-ai.satvikpatel8373.workers.dev/api/chat');
+      assert.equal(init.method, 'POST');
+      return { ok: true, status: 200, json: async () => ({ reply: 'Try this mix', queries: ['Kasoor'] }) };
+    },
+  });
+  assert.equal(plan.reply, 'Try this mix');
+});
+
+test('an explicitly empty endpoint stops before searching or sending context', async () => {
   const { askMavrixfyMusic } = loadClient(async () => assert.fail('should not search without a server'));
   await assert.rejects(askMavrixfyMusic({
     prompt: 'Suggest Hindi songs',
+    baseUrl: '',
     fetchImpl: async () => assert.fail('should not send context without a server'),
   }), /server is not configured/);
 });

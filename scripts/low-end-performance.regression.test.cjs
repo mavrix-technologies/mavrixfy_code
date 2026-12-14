@@ -125,6 +125,22 @@ test("unchanged playback updates do not wake rows or rebuild queue IDs", () => {
   assert.equal(events, 3);
 });
 
+test("transport keeps Pause available during startup and rebuffering", () => {
+  const engine = load("src/services/audio/PlaybackEngine.ts", {
+    react: { useRef: value => ({ current: value }), useSyncExternalStore: (_, read) => read() },
+  });
+  const currentSong = { id: "song" };
+  engine.updatePlaybackEngineSnapshot({ currentSong, desiredPlayState: true, isLoading: true });
+  assert.equal(engine.usePlaybackTransportActive(), true);
+  assert.equal(engine.getPlaybackEngineSnapshot().isPlaying, false);
+  engine.updatePlaybackEngineSnapshot({ isPlaying: true, isLoading: false });
+  assert.equal(engine.usePlaybackTransportActive(), true);
+  engine.updatePlaybackEngineSnapshot({ isPlaying: false, isBuffering: true });
+  assert.equal(engine.usePlaybackTransportActive(), true);
+  engine.updatePlaybackEngineSnapshot({ desiredPlayState: false, isPlaying: true });
+  assert.equal(engine.usePlaybackTransportActive(), false);
+});
+
 function adsFixture({ fail = false, expoGo = false } = {}) {
   let configs = 0, starts = 0;
   const ads = { setRequestConfiguration: async () => { configs++; }, initialize: async () => {

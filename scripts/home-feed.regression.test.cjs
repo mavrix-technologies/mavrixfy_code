@@ -56,45 +56,6 @@ const flush = async () => { for (let i = 0; i < 40; i++) await Promise.resolve()
 function deferred() { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; }
 const category = { id: 'trending', title: 'Trending', results: [{ id: 'playlist' }] };
 
-test('Home applies AI choices to real catalog rows and keeps history and unranked candidates', () => {
-  const { buildHomeCuration, applyHomeCuration } = harness('src/features/home/hooks/homeCuration.ts', {
-    './useHomeSectionData': { HOME_CATEGORY_TITLES: {} },
-  }).exports;
-  const firstSong = { id: 'song-1', title: 'First', artist: 'Artist', audioUrl: 'https://example.test/private-stream' };
-  const secondSong = { id: 'song-2', title: 'Second', artist: 'Band' };
-  const thirdSong = { id: 'song-3', title: 'Third', artist: 'Singer' };
-  const recent = { id: 'recently-played', type: 'recently-played' };
-  const artists = { id: 'artists', type: 'artists' };
-  const quickPicks = { id: 'youtube-quick-picks', type: 'youtube-quick-picks' };
-  const chart = { id: 'top-chart', type: 'youtube-section', section: {
-    title: 'Trending India', category: 'trending', songs: [firstSong, secondSong, thirdSong], playlists: [],
-  } };
-  const content = {
-    rows: [quickPicks, recent, chart, artists],
-    quickPicks: [firstSong, secondSong],
-    artists: [{ id: 'one', name: 'One' }, { id: 'two', name: 'Two' }],
-    publicPlaylists: [],
-  };
-  const { body, groupIds } = buildHomeCuration('All', content);
-  assert.equal(JSON.parse(body).category, 'All');
-  assert.doesNotMatch(body, /private-stream|recently-played|song-1/);
-  assert.equal(buildHomeCuration('Recently Played', content).body, null);
-  assert.equal(applyHomeCuration(content, groupIds, null), content);
-  const curated = applyHomeCuration(content, groupIds, [
-    { group: 1, picks: [1, 1, -1, 32, '0'] },
-    { group: 2, picks: [1] },
-    { group: 0, picks: [1] },
-  ]);
-  assert.equal(curated.rows.map(row => row.id).join(','), 'top-chart,recently-played,artists,youtube-quick-picks');
-  assert.equal(curated.rows[1], recent);
-  assert.equal(curated.rows[0].section.songs.map(song => song.id).join(','), 'song-2,song-1,song-3');
-  assert.equal(curated.rows[0].section.songs[1], firstSong);
-  assert.equal(curated.quickPicks[0], secondSong);
-  assert.equal(curated.artists[0].id, 'two');
-  assert.equal(curated.suggestedIds.has('song-2'), true);
-  assert.equal(curated.suggestedIds.has('song-3'), false);
-});
-
 test('the Home Worker caches one validated ranking per input and enforces a separate budget', async t => {
   const { DatabaseSync } = require('node:sqlite');
   const { default: worker, HomeFeedCurator } = await import('../workers/mavrixfy-ai/src/index.js');
@@ -145,9 +106,13 @@ function feedFixture({ online = true, snapshot = null, official } = {}) {
   const h = harness('src/features/home/hooks/useHomeFeedData.ts', react => ({
     '@/contexts/NetworkContext': { useNetwork: () => ({ isOnline: mode.online, isChecking: false }), useOnReconnect: fn => { mode.reconnect = fn; } },
     '@/data/providers/ArtistProvider': { getFeaturedArtists: async () => [], clearFeaturedArtistsCache: async () => { mode.clears++; } },
-    '@/data/providers/MusicCatalogProvider': { getHomeCatalogCategories: async () => [], SPOTIFY_FLAGSHIP_PRESETS: [], getAllSpotifyCategories: async () => (await mode.latestFeed).categories },
+    '@/data/providers/MusicCatalogProvider': { getHomeCatalogCategories: async () => [], SPOTIFY_FLAGSHIP_PRESETS: [],
+      getAllSpotifyCategories: async force => {
+        mode.requests.push(force);
+        return official ? (await official(force)).categories : [category];
+      } },
     '@/data/providers/MusicCatalogFeedService': {
-      getOfficialHomeFeed: force => { mode.requests.push(force); return mode.latestFeed = official ? official(force) : Promise.resolve({ categories: [category], songs: [] }); },
+      getOfficialHomeFeed: () => assert.fail('Native Home must not fetch the legacy discovery feed'),
       getOfficialHomeSongs: async () => [],
     },
     '@/data/providers/QuickPicksProvider': { clearQuickPicksCache: async () => {}, fetchQuickPicksFeed: async () => null },
@@ -158,7 +123,7 @@ function feedFixture({ online = true, snapshot = null, official } = {}) {
       setCachedHomeFeedSnapshot: async () => {}, clearCachedHomePublicPlaylists: async () => {}, HOME_CACHE_INVALIDATED_EVENT: 'invalidate',
     },
     '@/lib/logger': { logger: { warn() {} } },
-    '@/lib/storage': { getRecentlyPlayed: async () => mode.recent },
+    '@/lib/storage': { getRecentlyPlayed: async () => mode.recent, subscribeHistoryClear: () => () => {} },
     'expo-router': { useFocusEffect: fn => { mode.focus = fn; react.useEffect(fn, [fn]); } },
     'react-native': { DeviceEventEmitter: { addListener: (_event, fn) => { mode.invalidate = fn; return { remove() {} }; } } },
   }));

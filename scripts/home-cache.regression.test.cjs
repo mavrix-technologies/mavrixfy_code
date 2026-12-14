@@ -23,6 +23,9 @@ test("home cache preserves bounded catalog rows and rejects expired, future or m
   assert.equal(decodeHomeFeedCache(raw(1000, { ...data, sections: [null] }), 2000), undefined);
   assert.equal(decodeHomeFeedCache("{broken", 2000), undefined);
   assert.equal(decodeHomeFeedCache("x".repeat(180001), 2000), undefined);
+  const sections = Array.from({ length: 24 }, (_, index) => ({ ...data.sections[0], id: `shelf-${index}` }));
+  assert.equal(decodeHomeFeedCache(raw(1000, { ...data, sections }), 2000).data.sections.length, 24);
+  assert.equal(decodeHomeFeedCache(raw(1000, { ...data, sections: [...sections, sections[0]] }), 2000), undefined);
 });
 test("home cache keys do not share one account's recommendations with another", async () => {
   await writeHomeFeedCache("account-a", data, Date.now());

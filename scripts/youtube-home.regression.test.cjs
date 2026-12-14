@@ -35,6 +35,19 @@ test("discovery deduplicates, excludes recent seeds/JioSaavn, and spreads artist
   assert.equal(f.rankYouTubeRecommendations(candidates, [song("youtube_seed")], 3).map(item => item.id).join(","),
     "youtube_1,youtube_2,youtube_4");
 });
+
+test("home retains up to 24 provider sections in their original order", async () => {
+  const sections = Array.from({ length: 26 }, (_, index) => ({
+    id: `shelf-${index}`, title: `Collection ${index}`,
+    songs: [song(`youtube_song_${index}`)], playlists: [],
+  }));
+  const f = fixture({ loadYouTubeHome: async () => ({
+    songs: sections.flatMap(section => section.songs), playlists: [], sections,
+  }) });
+  const feed = await f.getYouTubeHomeRecommendations([], new AbortController().signal);
+  assert.equal(feed.sections.length, 24);
+  assert.deepEqual(Array.from(feed.sections, section => section.id), sections.slice(0, 24).map(section => section.id));
+});
 test("guest home samples only two YouTube mixes without using radio or Jio seeds", async () => {
   const f = fixture();
   const feed = await f.getYouTubeHomeRecommendations([song("jio", "Jio", "jiosaavn")], new AbortController().signal);
@@ -68,6 +81,19 @@ test("home recommendations preserve original shelves rather than collapsing them
   assert.equal(feed.sections.length, 1);
   assert.equal(feed.sections[0], shelf);
   assert.equal(feed.sections[0].title, "Hindi hits");
+});
+
+test("upstream Quick Picks keep their order ahead of Song mixes, history and playlist previews", async () => {
+  const picks = { id: "quick-picks", title: "Quick picks", songs: [song("youtube_b"), song("youtube_a")], playlists: [] };
+  const mixes = { id: "song-mixes", title: "Song mixes", songs: [song("youtube_mix")], playlists: [] };
+  const f = fixture({ loadYouTubeHome: async () => ({
+    sections: [mixes, picks], songs: [...mixes.songs, ...picks.songs], playlists: [{ id: "playlist" }],
+  }) });
+  const feed = await f.getYouTubeHomeRecommendations([song("youtube_seed")], new AbortController().signal);
+  assert.deepEqual(Array.from(feed.songs, item => item.id), ["youtube_b", "youtube_a"]);
+  assert.equal(feed.sections.some(section => section.id === picks.id), false);
+  assert.deepEqual(f.calls, ["youtube_seed"]);
+  assert.equal(feed.personalized, true);
 });
 
 test("home publishes its catalog before pending radio and playlist preview work finishes", async () => {

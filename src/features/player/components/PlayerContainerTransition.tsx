@@ -57,7 +57,6 @@ export function PlayerContainerTransition({
   const [imageFailed, setImageFailed] = useState(false);
   const [artworkLanded, setArtworkLanded] = useState(false);
   const [handoffExpired, setHandoffExpired] = useState(false);
-  const [layoutGraceExpired, setLayoutGraceExpired] = useState(false);
   const [openingDock, setOpeningDock] = useState<LayoutRectangle | null | undefined>(undefined);
   const { width, height } = viewport;
   const imageSize = getPlayerArtworkSize(width, height);
@@ -68,14 +67,14 @@ export function PlayerContainerTransition({
 
   useEffect(() => {
     if (openingDock !== undefined || closing || !origin || reducedMotion) return;
-    const timer = setTimeout(() => setLayoutGraceExpired(true), DOCK_LAYOUT_GRACE_MS);
+    const timer = setTimeout(() => setOpeningDock(dock => dock === undefined ? null : dock), DOCK_LAYOUT_GRACE_MS);
     return () => clearTimeout(timer);
   }, [closing, openingDock, origin, reducedMotion]);
 
   const measuredDock = !reducedMotion && routeOffset && origin
     ? { ...origin.sheet, x: origin.sheet.x - routeOffset.x, y: origin.sheet.y - routeOffset.y }
     : null;
-  if (openingDock === undefined && (measuredDock || reducedMotion || !origin || closing || layoutGraceExpired)) {
+  if (openingDock === undefined && (measuredDock || reducedMotion || !origin || closing)) {
     setOpeningDock(measuredDock);
   }
 

@@ -5,7 +5,7 @@ import { runAfterIdle } from "@/utils/idleTask";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useEffect,useState } from "react";
 import { AppState } from "react-native";
-import { accountStorageKey,getAccountScope } from "./accountScope";
+import { accountStorageKey,getAccountScope,isCurrentAccount } from "./accountScope";
 import { type Song } from "./musicData";
 
 const KEYS = {
@@ -202,6 +202,8 @@ async function getJSON<T>(key: string, fallback: T): Promise<T> {
     }
 
     const data = await AsyncStorage.getItem(key);
+    const updated = memoryCache.get(key);
+    if (updated && updated !== cached) return updated.data;
     const parsed = data ? JSON.parse(data) : fallback;
 
     // Store in memory cache
@@ -371,45 +373,74 @@ export async function removeSongFromPlaylist(playlistId: string, songId: string)
   await setJSON(storageKey, playlists);
 }
 
-export function getRecentlyPlayed(): Promise<RecentlyPlayedItem[]> {
-  return getJSON<RecentlyPlayedItem[]>(accountStorageKey(KEYS.RECENTLY_PLAYED), []);
-}
-
-export async function addRecentlyPlayed(item: Omit<RecentlyPlayedItem, "lastPlayed">): Promise<void> {
-  const storageKey = accountStorageKey(KEYS.RECENTLY_PLAYED);
-  const items = await getRecentlyPlayed();
-  const filtered = items.filter(i => i.id !== item.id);
-  filtered.unshift({ ...item, lastPlayed: Date.now() });
-  await setJSON(storageKey, filtered.slice(0, 30));
-}
-
-export async function getSearchHistory(): Promise<SearchHistoryItem[]> {
-  return readSearchHistory(accountStorageKey(KEYS.SEARCH_HISTORY));
-}
-
 async function readSearchHistory(storageKey: string): Promise<SearchHistoryItem[]> {
   const items = await getJSON<Partial<SearchHistoryItem>[]>(storageKey, []);
   return normalizeSearchHistoryItems(items);
 }
 
 const searchHistoryWrites = new Map<string, Promise<SearchHistoryItem[]>>();
+const recentlyPlayedWrites = new Map<string, Promise<RecentlyPlayedItem[]>>();
+const historyClearListeners = new Set<(history: "search" | "listening") => void>();
 
-function updateSearchHistory(patch: (items: SearchHistoryItem[]) => SearchHistoryItem[]): Promise<SearchHistoryItem[]> {
-  const key = accountStorageKey(KEYS.SEARCH_HISTORY);
-  const previous = searchHistoryWrites.get(key);
+export function subscribeHistoryClear(listener: (history: "search" | "listening") => void) {
+  historyClearListeners.add(listener);
+  return () => { historyClearListeners.delete(listener); };
+}
+
+function updateHistory<T>(
+  key: string,
+  writes: Map<string, Promise<T[]>>,
+  read: () => Promise<T[]>,
+  patch: (items: T[]) => T[],
+): Promise<T[]> {
+  const previous = writes.get(key);
   const write = (previous?.catch(() => undefined) ?? Promise.resolve()).then(async () => {
-    const next = patch(await readSearchHistory(key));
+    const next = patch(await read());
     await setJSON(key, next);
     return next;
   }).finally(() => {
-    if (searchHistoryWrites.get(key) === write) searchHistoryWrites.delete(key);
+    if (writes.get(key) === write) writes.delete(key);
   });
-  searchHistoryWrites.set(key, write);
+  writes.set(key, write);
   return write;
 }
 
-export function clearSearchHistory(): Promise<SearchHistoryItem[]> {
-  return updateSearchHistory(() => []);
+export async function getRecentlyPlayed(): Promise<RecentlyPlayedItem[]> {
+  const key = accountStorageKey(KEYS.RECENTLY_PLAYED);
+  await recentlyPlayedWrites.get(key)?.catch(() => undefined);
+  return getJSON<RecentlyPlayedItem[]>(key, []);
+}
+
+export async function addRecentlyPlayed(item: Omit<RecentlyPlayedItem, "lastPlayed">): Promise<void> {
+  const key = accountStorageKey(KEYS.RECENTLY_PLAYED);
+  const next = { ...item, lastPlayed: Date.now() };
+  await updateHistory(key, recentlyPlayedWrites, () => getJSON<RecentlyPlayedItem[]>(key, []), items =>
+    [next, ...items.filter(i => i.id !== item.id)].slice(0, 30));
+}
+
+export async function clearRecentlyPlayed(): Promise<void> {
+  const scope = getAccountScope();
+  const key = accountStorageKey(KEYS.RECENTLY_PLAYED);
+  await updateHistory(key, recentlyPlayedWrites, () => getJSON<RecentlyPlayedItem[]>(key, []), () => []);
+  if (isCurrentAccount(scope)) historyClearListeners.forEach(listener => listener("listening"));
+}
+
+export async function getSearchHistory(): Promise<SearchHistoryItem[]> {
+  const key = accountStorageKey(KEYS.SEARCH_HISTORY);
+  await searchHistoryWrites.get(key)?.catch(() => undefined);
+  return readSearchHistory(key);
+}
+
+function updateSearchHistory(patch: (items: SearchHistoryItem[]) => SearchHistoryItem[]): Promise<SearchHistoryItem[]> {
+  const key = accountStorageKey(KEYS.SEARCH_HISTORY);
+  return updateHistory(key, searchHistoryWrites, () => readSearchHistory(key), patch);
+}
+
+export async function clearSearchHistory(): Promise<SearchHistoryItem[]> {
+  const scope = getAccountScope();
+  const items = await updateSearchHistory(() => []);
+  if (isCurrentAccount(scope)) historyClearListeners.forEach(listener => listener("search"));
+  return items;
 }
 
 export async function addSearchHistoryItem(labelValue: string): Promise<SearchHistoryItem[]> {

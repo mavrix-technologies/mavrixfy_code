@@ -42,6 +42,7 @@ test('native visual leaves the audio player in charge of system media controls',
   const f=fixture(), view=f.render();
   assert.equal(f.player.muted,true);assert.equal(f.player.volume,0);assert.equal(f.player.audioMixingMode,'mixWithOthers');
   assert.equal(f.player.builderOptions.enableBasicMediaSession,false);
+  assert.equal(f.player.audioTrack,null);
   assert.equal(f.player.showNowPlayingNotification,false);assert.equal(f.player.staysActiveInBackground,false);
   assert.equal(view.contentFit,'cover');assert.equal(view.nativeControls,false);assert.equal(f.player.currentTime,60);
   f.dispose();
@@ -83,7 +84,7 @@ test('player recommendations deduplicate YouTube songs and retain cache across o
     react:{useState:value=>[value,()=>{}],useEffect(){},useCallback:fn=>fn},
     '@tanstack/react-query':{useQuery:value=>{options=value;return{};}},
     '@/data/providers/ArtistProvider':{},'@/lib/musicData':{},'@/services/youtube/YouTubeArtists':{validArtistChannelId:()=>false},
-    '@/utils/navigation':{},'expo-router':{},
+    'expo-router':{},
     '@/services/youtube/YouTubeMusic':{isYouTubeSong:song=>song.id.startsWith('youtube_'),
       relatedYouTubeSongs:async(song,signal)=>{calls++;assert.equal(song.id,original.id);assert.ok(signal);
         return[original,recommendation,recommendation,{id:'saavn_old'}];}},
@@ -194,6 +195,30 @@ test('the visible backdrop runs independently of song play/pause',()=>{
 });
 
 
+test('player artist profile uses one dismissible navigation action', () => {
+  const module = { exports: {} };
+  const destinations = [];
+  const dependencies = {
+    react: { useCallback: fn => fn },
+    '@tanstack/react-query': { useQuery: ({ queryKey }) => queryKey[0] === 'playerArtistDetails'
+      ? { data: { id: 'artist-one', name: 'First Artist', image: [{ url: 'https://example.com/artist' }] } }
+      : {} },
+    '@/data/providers/ArtistProvider': {},
+    '@/lib/musicData': { getBestImageUrl: images => images[0].url },
+    '@/services/youtube/YouTubeArtists': {},
+    '@/services/youtube/YouTubeMusic': {},
+    'expo-router': { router: { replace: destination => destinations.push(destination) } },
+  };
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/features/player/hooks/useArtistDiscovery.ts', 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, { module, exports: module.exports, require: withAppearanceMocks(name => dependencies[name]) });
+  module.exports.useArtistDiscovery({ screenSong: null, playingQueue: [], activeQueueIndex: 0, playSong() {} }).handleViewArtistProfile();
+  assert.deepEqual(JSON.parse(JSON.stringify(destinations)), [{
+    pathname: '/artist/[id]',
+    params: { id: 'artist-one', name: 'First Artist', image: 'https://example.com/artist' },
+  }]);
+});
+
 test('artist details are immediately cached across player reopen and keyed to the selected artist', async () => {
   const { QueryClient, QueryObserver } = require('@tanstack/query-core');
   const options = new Map();
@@ -204,7 +229,7 @@ test('artist details are immediately cached across player reopen and keyed to th
     '@tanstack/react-query': { useQuery: query => { options.set(query.queryKey[0], query); return {}; } },
     '@/data/providers/ArtistProvider': { getArtistDetails: async (id, name) => { calls++; return { id, name }; } },
     '@/lib/musicData': {}, '@/services/youtube/YouTubeArtists': { validArtistChannelId: () => true },
-    '@/utils/navigation': {}, 'expo-router': {}, '@/services/youtube/YouTubeMusic': {},
+    'expo-router': {}, '@/services/youtube/YouTubeMusic': {},
   };
   vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/features/player/hooks/useArtistDiscovery.ts', 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },

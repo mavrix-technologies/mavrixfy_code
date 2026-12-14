@@ -95,7 +95,11 @@ function fixture(options = {}) {
   const react = {
     __esModule: true,
     memo: fn => fn,
-    createElement: (type, props, ...children) => ({ type, props: { ...props, children: children.flat() } }),
+    createElement: (type, props, ...children) => {
+      const elementProps = { ...props, children: children.flat() };
+      if (["StandByTrackDetails", "StandByVolumeControl", "StandByBackdrop"].includes(type?.name)) return type(elementProps);
+      return { type, props: elementProps };
+    },
     useState(initial) {
       const owner = current;
       const index = owner.index++;

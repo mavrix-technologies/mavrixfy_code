@@ -25,7 +25,7 @@ import { MusicArtwork } from "@/components/MusicArtwork";
 import AdMobBanner from "@/components/AdMobBanner";
 import { useAppColors } from "@/contexts/AppearanceContext";
 import { getBestImageUrl, type Song } from "@/lib/musicData";
-import type { AlbumResult, ArtistResult, PlaylistResult, ResultFilter } from "@/lib/searchRepository";
+import type { ArtistResult, PlaylistResult, ResultFilter } from "@/lib/searchResults";
 import { RESULT_FILTERS } from "../types";
 import { useStyles } from "../styles/searchStyles";
 import { SearchResultMenuModal, type SearchMenuTarget } from "./SearchResultMenuModal";
@@ -38,8 +38,8 @@ import {
 } from "./searchTabPagerUtils";
 import { useOptionalNavSwipe } from "@/features/navigation/navSwipeContext";
 
-type TabKey = "songs" | "artists" | "albums" | "playlists";
-const TAB_KEYS: readonly TabKey[] = ["songs", "artists", "albums", "playlists"];
+type TabKey = "songs" | "artists" | "playlists";
+const TAB_KEYS: readonly TabKey[] = ["songs", "artists", "playlists"];
 const searchResultsPadding = { paddingBottom: 146 };
 
 interface SearchResultsSectionProps {
@@ -55,12 +55,10 @@ interface SearchResultsSectionProps {
   onRetry: () => void;
   onScroll: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
   songResults: Song[];
-  albumResults: AlbumResult[];
   artistResults: ArtistResult[];
   playlistResults: PlaylistResult[];
   onSongPress: (song: Song) => void;
   onArtistPress: (artist: ArtistResult) => void;
-  onAlbumPress: (album: AlbumResult, meta: string) => void;
   onPlaylistPress: (playlist: PlaylistResult, meta: string) => void;
   onSearchQuery?: (query: string) => void;
 }
@@ -69,7 +67,6 @@ interface TabCacheState {
   queryKey: string;
   songs: Song[];
   artists: ArtistResult[];
-  albums: AlbumResult[];
   playlists: PlaylistResult[];
   fetched: Record<TabKey, boolean>;
   errors: Record<TabKey, boolean>;
@@ -79,10 +76,9 @@ const createEmptyCache = (queryKey: string): TabCacheState => ({
   queryKey,
   songs: [],
   artists: [],
-  albums: [],
   playlists: [],
-  fetched: { songs: false, artists: false, albums: false, playlists: false },
-  errors: { songs: false, artists: false, albums: false, playlists: false },
+  fetched: { songs: false, artists: false, playlists: false },
+  errors: { songs: false, artists: false, playlists: false },
 });
 
 function computeNextTabCache(
@@ -93,7 +89,6 @@ function computeNextTabCache(
     resultFilter: ResultFilter;
     songResults: Song[];
     artistResults: ArtistResult[];
-    albumResults: AlbumResult[];
     playlistResults: PlaylistResult[];
     searchLoading: boolean;
     searchError: boolean;
@@ -105,7 +100,6 @@ function computeNextTabCache(
     resultFilter,
     songResults,
     artistResults,
-    albumResults,
     playlistResults,
     searchLoading,
     searchError,
@@ -125,7 +119,6 @@ function computeNextTabCache(
 
   const songs = targetSet.has("songs") && (songResults.length > 0 || !searchLoading) ? songResults : prev.songs;
   const artists = targetSet.has("artists") && (artistResults.length > 0 || !searchLoading) ? artistResults : prev.artists;
-  const albums = targetSet.has("albums") && (albumResults.length > 0 || !searchLoading) ? albumResults : prev.albums;
   const playlists = targetSet.has("playlists") && (playlistResults.length > 0 || !searchLoading) ? playlistResults : prev.playlists;
 
   const nextFetched = Object.fromEntries(
@@ -154,7 +147,6 @@ function computeNextTabCache(
     !statusChanged &&
     songs === prev.songs &&
     artists === prev.artists &&
-    albums === prev.albums &&
     playlists === prev.playlists
   ) {
     return prev;
@@ -164,7 +156,6 @@ function computeNextTabCache(
     ...prev,
     songs,
     artists,
-    albums,
     playlists,
     fetched: nextFetched,
     errors: nextErrors,
@@ -182,10 +173,9 @@ type SearchResultsPageItem = {
 const searchPageKeyExtractor = (page: SearchResultsPageItem) => page.key;
 
 interface SearchNonSongRowProps {
-  kind: "artists" | "albums" | "playlists";
-  item: ArtistResult | AlbumResult | PlaylistResult;
+  kind: "artists" | "playlists";
+  item: ArtistResult | PlaylistResult;
   onArtistPress: (artist: ArtistResult) => void;
-  onAlbumPress: (album: AlbumResult, meta: string) => void;
   onPlaylistPress: (playlist: PlaylistResult, meta: string) => void;
   onOpenMenu: (target: SearchMenuTarget) => void;
 }
@@ -194,7 +184,6 @@ const SearchNonSongRow = memo(function SearchNonSongRow({
   kind,
   item,
   onArtistPress,
-  onAlbumPress,
   onPlaylistPress,
   onOpenMenu,
 }: SearchNonSongRowProps) {
@@ -203,23 +192,20 @@ const SearchNonSongRow = memo(function SearchNonSongRow({
   const meta =
     kind === "artists"
       ? (item as ArtistResult).subtitle || "Artist"
-      : (item as AlbumResult | PlaylistResult).description ||
-        (kind === "albums" ? "Album" : "Playlist");
-  const kindWord = kind === "artists" ? "artist" : kind === "albums" ? "album" : "playlist";
+      : (item as PlaylistResult).description ||
+        "Playlist";
+  const kindWord = kind === "artists" ? "artist" : "playlist";
 
   const handleOpen = () => {
     Keyboard.dismiss();
     if (kind === "artists") onArtistPress(item as ArtistResult);
-    else if (kind === "albums") onAlbumPress(item as AlbumResult, meta);
     else onPlaylistPress(item as PlaylistResult, meta);
   };
 
   const target: SearchMenuTarget =
     kind === "artists"
       ? { kind: "artists", item: item as ArtistResult, meta }
-      : kind === "albums"
-        ? { kind: "albums", item: item as AlbumResult, meta }
-        : { kind: "playlists", item: item as PlaylistResult, meta };
+      : { kind: "playlists", item: item as PlaylistResult, meta };
 
   return (
     <Pressable
@@ -273,7 +259,6 @@ interface SearchResultsPageViewProps {
   onScroll: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
   onSongPress: (song: Song) => void;
   onArtistPress: (artist: ArtistResult) => void;
-  onAlbumPress: (album: AlbumResult, meta: string) => void;
   onPlaylistPress: (playlist: PlaylistResult, meta: string) => void;
   onOpenMenu: (target: SearchMenuTarget) => void;
 }
@@ -286,7 +271,6 @@ const SearchResultsPageView = memo(function SearchResultsPageView({
   onScroll,
   onSongPress,
   onArtistPress,
-  onAlbumPress,
   onPlaylistPress,
   onOpenMenu,
 }: SearchResultsPageViewProps) {
@@ -312,15 +296,14 @@ const SearchResultsPageView = memo(function SearchResultsPageView({
         />
       ) : (
         <SearchNonSongRow
-          kind={page.key as "artists" | "albums" | "playlists"}
-          item={item as ArtistResult | AlbumResult | PlaylistResult}
+          kind={page.key as "artists" | "playlists"}
+          item={item as ArtistResult | PlaylistResult}
           onArtistPress={onArtistPress}
-          onAlbumPress={onAlbumPress}
           onPlaylistPress={onPlaylistPress}
           onOpenMenu={onOpenMenu}
         />
       ),
-    [isSongsPage, onAlbumPress, onArtistPress, onOpenMenu, onPlaylistPress, onSongPress, page.key, songsList]
+    [isSongsPage, onArtistPress, onOpenMenu, onPlaylistPress, onSongPress, page.key, songsList]
   );
 
   return (
@@ -578,12 +561,10 @@ export const SearchResultsSection = memo(function SearchResultsSection(props: Se
     onRetry,
     onScroll,
     songResults,
-    albumResults,
     artistResults,
     playlistResults,
     onSongPress,
     onArtistPress,
-    onAlbumPress,
     onPlaylistPress,
     onSearchQuery,
   } = props;
@@ -611,7 +592,6 @@ export const SearchResultsSection = memo(function SearchResultsSection(props: Se
     resultFilter,
     songResults,
     artistResults,
-    albumResults,
     playlistResults,
     searchLoading,
     searchError,
@@ -637,18 +617,14 @@ export const SearchResultsSection = memo(function SearchResultsSection(props: Se
           ? songResults
           : key === "artists"
             ? artistResults
-            : key === "albums"
-              ? albumResults
-              : playlistResults;
+            : playlistResults;
       const cachedItems =
         effectiveTabCache.queryKey === activeQueryKey
           ? key === "songs"
             ? effectiveTabCache.songs
             : key === "artists"
               ? effectiveTabCache.artists
-              : key === "albums"
-                ? effectiveTabCache.albums
-                : effectiveTabCache.playlists
+              : effectiveTabCache.playlists
           : [];
 
       const items =
@@ -678,7 +654,6 @@ export const SearchResultsSection = memo(function SearchResultsSection(props: Se
     resultFilter,
     songResults,
     artistResults,
-    albumResults,
     playlistResults,
     effectiveTabCache,
     searchLoading,
@@ -697,13 +672,11 @@ export const SearchResultsSection = memo(function SearchResultsSection(props: Se
         onScroll={onScroll}
         onSongPress={onSongPress}
         onArtistPress={onArtistPress}
-        onAlbumPress={onAlbumPress}
         onPlaylistPress={onPlaylistPress}
         onOpenMenu={openNonSongMenu}
       />
     ),
     [
-      onAlbumPress,
       onArtistPress,
       onPlaylistPress,
       onRetry,
@@ -753,7 +726,6 @@ export const SearchResultsSection = memo(function SearchResultsSection(props: Se
         target={menuTarget}
         onClose={closeMenu}
         onOpenArtist={onArtistPress}
-        onOpenAlbum={onAlbumPress}
         onOpenPlaylist={onPlaylistPress}
         onSearchQuery={onSearchQuery}
       />

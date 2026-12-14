@@ -34,7 +34,7 @@ test("real music parser retains empty-tab messages alongside a usable queue with
   assert.equal(unsupported.content, null);
   assert.ok(errors.some(error => error.error_type === "typecheck"));
 });
-function fixture({ now = () => 1000000, platform = "android", info, fetchStatus = () => 200, contentType = "audio/mp4", music = {}, nodes = {}, actions = {}, parser = {}, lazyPlayer = false, ciphered = false, apiText = "{}", responseClass = Response, streamFetchOverride, timerScale = 1, mintProof = async () => null } = {}) {
+function fixture({ now = () => 1000000, platform = "android", info, fetchStatus = () => 200, contentType = "audio/mp4", music = {}, nodes = {}, actions = {}, parser = {}, lazyPlayer = false, ciphered = false, apiText = "{}", responseClass = Response, streamFetchOverride, timerScale = 1, mintProof = async () => null, getPlaylist } = {}) {
   const clients = [], requests = [], diagnostics = [], formatSelections = [];
   const playerLoads = [], sessionOptions = [], cancelledBodies = [];
   const format = { has_audio: true, has_video: false, mime_type: "audio/mp4", bitrate: 128000, approx_duration_ms: 188125,
@@ -45,7 +45,7 @@ function fixture({ now = () => 1000000, platform = "android", info, fetchStatus 
     clients.push(client); return { cpn: "playback-nonce", playability_status: { status: "OK" },
       streaming_data: { adaptive_formats: [format] } };
   });
-  const yt = { music, actions, session: { player: lazyPlayer ? undefined : {}, context: { client: { visitorData: "visitor" } } },
+  const yt = { music, actions, getPlaylist, session: { player: lazyPlayer ? undefined : {}, context: { client: { visitorData: "visitor" } } },
     getBasicInfo: async (videoId, options) => {
       const response = await getInfo(videoId, options);
       const formats = [...(response.streaming_data?.adaptive_formats || []), ...(response.streaming_data?.formats || [])];
@@ -164,32 +164,28 @@ test("catalog skips player parsing; concurrent playback prepares a single player
   assert.equal(f.playerLoads.length, 1);
 });
 
-test("regional home follows server language endpoints, excludes community rows and bounds concurrency", async () => {
-  const nodes = { MusicNavigationButton: class {}, MusicCarouselShelf: class {}, MusicResponsiveListItem: class {}, MusicTwoRowItem: class {} };
-  const languages = ["Hindi", "Punjabi", "Tamil", "Telugu", "Marathi", "Bengali"];
-  let running = 0, maximum = 0;
-  const playlist = name => ({ item_type: "playlist", id: "VL" + name, title: name, subtitle: "Editorial", thumbnail: [],
-    endpoint: { payload: {} }, is: type => type === nodes.MusicTwoRowItem });
-  const shelf = (title, names) => ({ header: { title }, contents: names.map(playlist), is: type => type === nodes.MusicCarouselShelf });
-  const buttons = languages.map(language => ({ button_text: language, endpoint: { call: async () => {
-    running++; maximum = Math.max(maximum, running); await tick(); running--;
-    return { data: { contents_memo: { getType: () => [
-      shelf("Featured playlists", ["New Music " + language, language + " Hitlist"]),
-      shelf("Community playlists", ["Unofficial " + language]),
-    ] } } };
-  } } }));
-  const f = fixture({ nodes, parser: { parseResponse: data => data }, actions: { execute: async (path, options) => {
-    assert.equal(path, "/browse"); assert.equal(options.browseId, "FEmusic_moods_and_genres");
-    assert.equal(options.client, "YTMUSIC");
-    return { data: { contents_memo: { getType: () => buttons } } };
+test("Explore uses a single Music feed and filters shelves by provider media types", async () => {
+  const nodes = { MusicCarouselShelf: class {}, MusicResponsiveListItem: class {}, MusicTwoRowItem: class {} };
+  const row = (type, id, videoId) => ({ item_type: type, id, title: id, subtitle: "Artist",
+    thumbnail: [], endpoint: { payload: { videoId } }, is: node => node === nodes.MusicTwoRowItem });
+  const shelf = (title, contents) => ({ header: { title }, contents, is: node => node === nodes.MusicCarouselShelf });
+  let requests = 0;
+  const f = fixture({ nodes, music: { getExplore: async () => {
+    requests++;
+    return { sections: [
+      shelf("New albums & singles", [row("album", "MPREalbum")]),
+      shelf("Moods & genres", [row("artist", "UCartist")]),
+      shelf("Trending", [row("video", "zyxwvutsrqp", "zyxwvutsrqp"), row("song", "abcdefghijk", "abcdefghijk"),
+        row("non_music_track", "zzzzzzzzzzz", "zzzzzzzzzzz")]),
+    ] };
   } } });
-  const home = await f.api.explore("regional");
-  assert.equal(maximum, 2);
-  assert.equal(home.sections[0].category, "new-releases");
-  assert.equal(home.sections[0].playlists.length, 6);
-  assert.equal(home.sections.length, 7);
-  assert.equal(home.playlists.some(item => item.name.startsWith("Unofficial")), false);
+  const explore = await f.api.explore("editorial");
+  assert.equal(requests, 1);
+  assert.deepEqual(Array.from(explore.sections, section => section.category), ["new-releases", "trending"]);
+  assert.equal(explore.sections[0].playlists[0].kind, "album");
+  assert.deepEqual(Array.from(explore.sections[1].songs, song => song.videoId), ["abcdefghijk"]);
   assert.equal(f.sessionOptions[0].location, "IN");
+  assert.equal(f.playerLoads.length, 0);
 });
 test("home parser requires playable song endpoints and excludes albums/artists", async () => {
   const nodes = { MusicCarouselShelf: class {}, MusicResponsiveListItem: class {}, MusicTwoRowItem: class {} };
@@ -198,6 +194,7 @@ test("home parser requires playable song endpoints and excludes albums/artists",
   const shelf = { is: type => type === nodes.MusicCarouselShelf, contents: [
     item("song", "abcdefghijk", "abcdefghijk"), item("album", "abcdefghijk", "abcdefghijk"),
     item("artist", "UCartist"), item("song", "abcdefghijk"), item("playlist", "VLPLmix"),
+    item("video", "zyxwvutsrqp", "zyxwvutsrqp"),
   ] };
   const f = fixture({ nodes, music: { getHomeFeed: async () => ({ sections: [shelf] }) } });
   const home = await f.api.home("home");
@@ -205,6 +202,59 @@ test("home parser requires playable song endpoints and excludes albums/artists",
   assert.equal(home.songs[0].videoId, "abcdefghijk");
   assert.equal(home.playlists.length, 1);
   assert.equal(home.playlists[0].id, "PLmix");
+});
+test("regional Home uses the requested country without replacing the default session", async () => {
+  const f = fixture({ music: { getHomeFeed: async () => ({ sections: [] }) }, lazyPlayer: true });
+  await f.api.home("japan-1", undefined, "JP");
+  await f.api.home("default");
+  await f.api.home("japan-2", undefined, "JP");
+  await f.api.home("us", undefined, "US");
+  await f.api.home("default-2");
+  assert.deepEqual(f.sessionOptions.map(options => options.location), ["JP", "IN", "US"]);
+  assert.equal(f.playerLoads.length, 0);
+});
+test("Hindi releases prioritize verified songs, reject label lookalikes, and keep older hits separate", async () => {
+  const nodes = {
+    MusicNavigationButton: class {}, MusicCarouselShelf: class {},
+    MusicTwoRowItem: class {}, MusicResponsiveListItem: class {}, LockupView: class {},
+  };
+  const audio = (id, title, artist) => ({
+    id, title, item_type: "song", artists: [{ name: artist, channel_id: "UC-9-kyTW8ZkZNDHQJ6FgpwQ" }],
+    is: node => node === nodes.MusicResponsiveListItem,
+  });
+  const audioOnly = audio("abcdefghijk", "Fresh Release", "A");
+  const matching = audio("lmnopqrstuv", "Film Song", "B");
+  const expectedCount = audio("qwertyuiopa", "Popular New Release", "C");
+  expectedCount.views = "50K views";
+  const verified = { ...audio("abcdefghijx", "Label single", "C"), item_type: "video" };
+  const promo = { ...audio("abcdefghijy", "Label single teaser", "C"), item_type: "video" };
+  const uploaded = song => ({ content_id: song.id, content_type: "VIDEO", is: node => node === nodes.LockupView,
+    metadata: { metadata: { metadata_rows: [null, { metadata_parts: [{ text: "125K" }] }] } } });
+  const withTypeFilter = items => Object.assign(items, { filterType: node => items.filter(item => item.is(node)) });
+  const featured = ["New Music Hindi", "Bollywood Hitlist"].map((name, index) => ({
+    id: `VLrelease${index}`, title: name, item_type: "playlist", is: node => node === nodes.MusicTwoRowItem,
+  }));
+  const genrePage = { contents_memo: { getType: () => [
+    { header: { title: "Featured playlists" }, contents: withTypeFilter(featured), is: node => node === nodes.MusicCarouselShelf },
+    { header: { title: "Songs" }, contents: [audio("zyxwvutsrqp", "Old hit", "B")], is: node => node === nodes.MusicCarouselShelf },
+  ] } };
+  const nav = { contents_memo: { getType: () => [{ button_text: "Hindi", endpoint: { call: async () => ({ data: genrePage }) } }] } };
+  const f = fixture({
+    nodes, parser: { parseResponse: data => data },
+    actions: { execute: async () => ({ data: nav }) },
+    getPlaylist: async id => ({ videos: id === "UUq-Fj5jknLsUf-MWSy4_brA" ? [uploaded(verified), uploaded(promo)] : [] }),
+    music: { getPlaylist: async id => ({ items: withTypeFilter(id === "release0"
+      ? [audioOnly, matching, expectedCount, verified, promo,
+        { ...audio("abcdefghijz", "T-Series official video", "B"), item_type: "video" }]
+      : [{ ...audio("zyxwvutsrqp", "Fresh Release", "Wrong artist"), flex_columns: [null, { title: { runs: [{ text: "Wrong artist" }] } }] },
+        { ...audio("zzzzzzzzzzz", "Film Song", "B"), flex_columns: [null, { title: { runs: [{ text: "B" }] } }] }]) }) },
+  });
+  const sections = await f.api.hindiEditorial("editorial-hindi");
+  assert.deepEqual(Array.from(sections[0].songs, song => song.title), ["Label single", "Film Song", "Popular New Release", "Fresh Release"]);
+  assert.equal(sections[0].songs[0].publisher, "T-Series");
+  assert.equal(sections[0].songs[0].playCount, 125000);
+  assert.equal(sections[1].songs[0].title, "Old hit");
+  assert.equal(f.playerLoads.length, 0);
 });
 test("direct audio preserves signed URL and validates streaming GET without player parsing", async () => {
   const f = fixture({ lazyPlayer: true });
@@ -278,6 +328,23 @@ test("Android selects high-fidelity Opus (itag 251) while iOS isolates AAC-LC", 
   assert.equal(iosStream.bitrate, 128000);
   assert.equal(iosStream.codec, "aac");
   assert.match(iosStream.mimeType, /mp4a\.40\.2/);
+});
+
+test("medium accepts standard variable-bitrate Opus above 160 kbps while excluding premium Opus", async () => {
+  const formats = [
+    { itag: 140, mime_type: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 131000 },
+    { itag: 251, mime_type: 'audio/webm; codecs="opus"', bitrate: 163060 },
+    { itag: 774, mime_type: 'audio/webm; codecs="opus"', bitrate: 256000 },
+  ].map(format => ({ ...format, has_audio: true, has_video: false,
+    url: `https://rr1.googlevideo.com/videoplayback?expire=2000&itag=${format.itag}` }));
+  const info = async () => ({ playability_status: { status: "OK" }, streaming_data: { adaptive_formats: formats } });
+  for (const platform of ["android", "web"]) {
+    const f = fixture({ platform, info, contentType: "audio/webm" });
+    const stream = await f.api.resolveStream("abcdefghijk", "medium", platform);
+    assert.equal(stream.bitrate, 163060);
+    assert.equal(stream.codec, "opus");
+    assert.equal(new URL(stream.url).searchParams.get("itag"), "251");
+  }
 });
 test("API fetch uses the same anonymous stack and preserves buffered response metadata", async () => {
   const f = fixture();
@@ -637,19 +704,17 @@ test("home continuation failure preserves the usable first page", async () => {
   assert.equal(f.playerLoads.length, 0);
 });
 
-test("regional catalog retains album identity without loading the audio player", async () => {
+test("Explore retains album identity without loading the audio player", async () => {
   const nodes = { MusicCarouselShelf: class {}, MusicResponsiveListItem: class {}, MusicTwoRowItem: class {} };
   const album = { item_type: "album", id: "MPREalbum", title: "New film soundtrack", subtitle: "Artist · 2026", thumbnail: [],
     endpoint: { payload: {} }, is: type => type === nodes.MusicTwoRowItem };
   const shelf = { header: { title: "New albums & singles" }, contents: [album], is: type => type === nodes.MusicCarouselShelf };
-  const button = { button_text: "Hindi", endpoint: { call: async () => ({ data: { contents_memo: { getType: () => [shelf] } } }) } };
-  const f = fixture({ nodes, parser: { parseResponse: data => data },
-    actions: { execute: async () => ({ data: { contents_memo: { getType: () => [button] } } }) }, music: {
+  const f = fixture({ nodes, music: { getExplore: async () => ({ sections: [shelf] }),
     getAlbum: async id => { assert.equal(id, "MPREalbum"); return { contents: [
       { id: "abcdefghijk", title: "Album song", thumbnails: [], duration: { seconds: 150 } },
     ] }; } } });
   const explore = await f.api.explore("explore");
-  assert.equal(explore.sections[0].title, "Hindi Hits");
+  assert.equal(explore.sections[0].title, "New albums & singles");
   assert.equal(explore.playlists[0].kind, "album");
   const opened = await f.api.playlist("MPREalbum", "", "album");
   assert.equal(opened.songs[0].videoId, "abcdefghijk");
@@ -688,6 +753,20 @@ test("search surfaces a selected-category failure while preserving other success
   await assert.rejects(f.api.search("track", "songs", "failed-search"), /song request failed/);
   const result = await f.api.search("track", "all", "partial-search");
   assert.equal(result.songs.length, 0); assert.equal(result.albums.length, 0);
+});
+
+test("song search retains available YouTube play counts without guessing missing counts", async () => {
+  const nodes = { MusicShelf: class {}, MusicResponsiveListItem: class {} };
+  const rows = [
+    { id: "abcdefghijk", item_type: "song", title: "Track", views: "2.5M views" },
+    { id: "bbcdefghijk", item_type: "song", title: "Track", flex_columns: [{}, { title: { runs: [{ text: "1.2 crore plays" }] } }] },
+    { id: "cbcdefghijk", item_type: "song", title: "Track", flex_columns: [{}, { title: { runs: [{ text: "4:56" }] } }] },
+    { id: "dbcdefghijk", item_type: "video", title: "Music video", views: "500M views" },
+  ];
+  const page = { contents: [{ is: type => type === nodes.MusicShelf, contents: { as: () => rows } }] };
+  const f = fixture({ nodes, music: { search: async () => page } });
+  const result = await f.api.search("track", "songs", "search-popularity");
+  assert.deepEqual(Array.from(result.songs, song => song.playCount), [2_500_000, 12_000_000, undefined]);
 });
 
 test("audio selection skips DRC, dubbed tracks, and HE-AAC when clean AAC-LC or Opus is available", async () => {

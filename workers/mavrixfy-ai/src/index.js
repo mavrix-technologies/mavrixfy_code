@@ -1,6 +1,7 @@
 import { LIVE_SEARCH_INSTRUCTION, lookupLiveMusic, parseLiveSearch } from "../../../scripts/vercel-ai/lib/liveMusic.mjs";
 import { getChatUser } from "./chatAllowance.js";
 import { normalizeHomeCandidates } from "./homeCuration.js";
+import { searchYouTube } from "./youtubeSearch.js";
 export { AiChatAllowance } from "./chatAllowance.js";
 export { HomeFeedCurator } from "./homeCuration.js";
 
@@ -255,6 +256,9 @@ export default {
     }
 
     const url = new URL(request.url);
+    if (request.method === "GET" && url.pathname === "/api/youtube/search") {
+      return searchYouTube(request, env, jsonResponse);
+    }
     const model = env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite";
 
     if (request.method === "GET" && (url.pathname === "/health" || url.pathname === "/")) {

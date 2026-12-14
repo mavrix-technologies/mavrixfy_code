@@ -21,10 +21,6 @@ function loadTs(filename, dependencies = {}) {
   return module.exports;
 }
 
-function loadHomePresentation() {
-  return loadTs("src/features/home/hooks/homePresentation.ts");
-}
-
 function loadHomeCategoryPagerUtils() {
   const horizontalPagerUtils = loadTs("src/utils/horizontalPagerUtils.ts");
   return loadTs("src/features/home/utils/homeCategoryPagerUtils.ts", {
@@ -213,7 +209,7 @@ function homeFixture(topInset, platform = "ios") {
   let cursor = 0, slots = [];
   const mode = {
     visible: false, online: true, hasContent: true, artists: undefined, cachedArtists: [], storedArtists: [],
-    events: [], haptics: [], announcements: [], refreshCatalog: () => Promise.resolve()
+    events: [], haptics: [], announcements: [], refreshCatalog: () => Promise.resolve(), refreshMusic: () => Promise.resolve()
   };
   const homeScrollRef = { current: null };
   const jsx = (type, props) => ({ type, props });
@@ -228,7 +224,7 @@ function homeFixture(topInset, platform = "ios") {
     useMemo: fn => fn(), useCallback: fn => fn, useEffect: fn => fn(),
   };
   const noop = () => { };
-  const query = { data: undefined, refetch: async () => { mode.events.push("home"); } };
+  const query = { data: undefined, refetch: async () => { mode.events.push("home"); return mode.refreshMusic(); } };
   const imports = {
     react,
     "react/jsx-runtime": { jsx, jsxs: jsx },
@@ -275,20 +271,16 @@ function homeFixture(topInset, platform = "ios") {
     "../hooks/useFestivalTheme": { useFestivalTheme: () => undefined },
     "../hooks/useHomeFeedData": {
       useHomeFeedData: () => ({
-        hasContent: mode.hasContent, quickPicksPool: [], quickPickSongs: [], publicPlaylists: [], featuredArtists: mode.cachedArtists,
+        hasContent: mode.hasContent, quickPicksPool: [], quickPickSongs: [], publicPlaylists: [], featuredArtists: mode.cachedArtists, preferredLanguages: ["english"],
         handleRefresh: () => { mode.events.push("catalog"); return mode.refreshCatalog(); }
       })
     },
     "../hooks/useYouTubeHomeFeed": { useYouTubeHomeFeed: () => ({ ...query, explore: { ...query, refetch: async () => { mode.events.push("explore"); } } }) },
+    "../hooks/useRegionalPlaylists": { useRegionalPlaylists: () => ({ country: "IN" }) },
     "../hooks/useAppShowcasePrompt": { useAppShowcasePrompt: noop },
     "../hooks/useHomeSectionData": { useHomeSectionData: () => [], buildHomeSectionItems: () => [] },
     "../hooks/buildHomeSections": { buildHomeSections: () => [] },
-    "../hooks/homeCuration": loadTs("src/features/home/hooks/homeCuration.ts", {
-      "./useHomeSectionData": { HOME_CATEGORY_TITLES: {} },
-    }),
-    "../hooks/useHomeCuration": { useHomeCuration: () => undefined },
     "../hooks/homeRefreshProgress": { HomeRefreshProgress: { Provider: "HomeRefreshProgress" }, useHomeRefreshActivity: () => ({ value: 0 }) },
-    "../hooks/homePresentation": loadHomePresentation(),
     "../constants/homeNavConstants": {
       MAVRIXFY_MUSIC_CATEGORIES: [
         { id: "All", label: "All" },
@@ -381,13 +373,13 @@ test("Home list connects tab scroll-to-top and category changes to the same live
 test("pull-to-refresh loads feeds concurrently and coalesces repeated pulls", async () => {
   const f = homeFixture(47);
   let finishCatalog;
-  f.mode.refreshCatalog = () => new Promise(resolve => { finishCatalog = resolve; });
+  f.mode.refreshMusic = () => new Promise(resolve => { finishCatalog = resolve; });
   const initial = f.render();
   assert.equal(find(initial, "HomeRefreshIndicator"), undefined);
   const refresh = find(initial, "Feed").props.refreshControl.props.onRefresh;
   assert.equal(find(initial, Header).props.onRefresh, refresh);
   const first = refresh(), repeated = refresh();
-  assert.deepEqual(f.mode.events, ["clear", "catalog", "clear-artists", "home", "explore"], "all independent feeds start while catalog refresh is pending");
+  assert.deepEqual(f.mode.events, ["clear", "home", "explore", "clear-artists"], "all independent feeds start while catalog refresh is pending");
   const pending = f.render();
   const control = find(pending, "Feed").props.refreshControl;
   assert.equal(control.props.refreshing, true);
@@ -397,7 +389,7 @@ test("pull-to-refresh loads feeds concurrently and coalesces repeated pulls", as
   await Promise.resolve(); await Promise.resolve();
   assert.equal(f.mode.events.at(-1), "artists", "artists refresh without waiting for the catalog");
   finishCatalog(); await Promise.all([first, repeated]);
-  assert.deepEqual(f.mode.events, ["clear", "catalog", "clear-artists", "home", "explore", "artists"]);
+  assert.deepEqual(f.mode.events, ["clear", "home", "explore", "clear-artists", "artists"]);
   const refreshed = f.render();
   assert.equal(find(refreshed, "Feed").props.refreshControl.props.refreshing, false);
   assert.equal(find(refreshed, "HomeRefreshIndicator"), undefined);
@@ -408,7 +400,7 @@ test("pull-to-refresh loads feeds concurrently and coalesces repeated pulls", as
 
 test("a catalog refresh failure does not block artist refresh or leave the spinner running", async () => {
   const f = homeFixture(47);
-  f.mode.refreshCatalog = async () => { throw Error('Catalog offline'); };
+  f.mode.refreshMusic = async () => { throw Error('Catalog offline'); };
   await find(f.render(), "Feed").props.refreshControl.props.onRefresh();
   assert.equal(f.mode.events.includes('artists'), true);
   assert.equal(find(f.render(), "Feed").props.refreshControl.props.refreshing, false);

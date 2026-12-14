@@ -59,6 +59,7 @@ function frame({ reducedMotion = false, artworkUri = 'cached-mini-cover', dockMo
   const states = [], refs = [], shared = [], deps = [], cleanups = [];
   let nextTimer = 0, stateIndex = 0, refIndex = 0, sharedIndex = 0, effectIndex = 0;
   let dirty = false;
+  let renderCount = 0;
   const jsx = (type, props) => ({ type, props });
   const mutable = initial => ({
     value: initial,
@@ -77,7 +78,8 @@ function frame({ reducedMotion = false, artworkUri = 'cached-mini-cover', dockMo
         const slot = stateIndex++;
         if (!(slot in states)) states[slot] = initial;
         return [states[slot], value => {
-          if (!Object.is(states[slot], value)) { states[slot] = value; dirty = true; }
+          const next = typeof value === 'function' ? value(states[slot]) : value;
+          if (!Object.is(states[slot], next)) { states[slot] = next; dirty = true; }
         }];
       },
       useMemo: fn => fn(),
@@ -142,6 +144,7 @@ function frame({ reducedMotion = false, artworkUri = 'cached-mini-cover', dockMo
     do {
       dirty = false;
       stateIndex = refIndex = sharedIndex = effectIndex = 0;
+      renderCount++;
       tree = component.PlayerContainerTransition(props);
       effects.splice(0).forEach(fn => fn());
     } while (dirty);
@@ -155,6 +158,7 @@ function frame({ reducedMotion = false, artworkUri = 'cached-mini-cover', dockMo
     setFlightProgress: value => shared[2].set(value),
     paint: () => paintFrames.splice(0).forEach(fn => fn()),
     opened: () => opened, closed: () => closed,
+    renders: () => renderCount,
     play: () => { render().image.props.onLoad(); return render(); },
     cleanup: () => cleanups.forEach(fn => fn?.()),
     fireTimer: delay => {
@@ -322,8 +326,10 @@ test('closing during an image handoff keeps the visible cover through the revers
 test('a late dock measurement and image decode still enable a measured reverse zoom', () => {
   const f = frame();
   f.render({ routeOffset: null, artwork: null });
+  const beforeGrace = f.renders();
   f.fireTimer(34);
   f.render();
+  assert.equal(f.renders() - beforeGrace, 1, 'grace expiry commits the opening dock without an intermediate render');
   f.callbacks[0](true);
   f.play();
   const bounds = { x: 41, y: 150, width: 308, height: 308 };

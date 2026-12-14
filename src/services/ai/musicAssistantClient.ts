@@ -674,8 +674,11 @@ async function retrieveCatalog(
   }
 }
 
+const DEFAULT_ASSISTANT_URL = "https://mavrixfy-ai.satvikpatel8373.workers.dev";
+
 function requireAssistantUrl(baseUrl?: string): string {
-  const url = (baseUrl ?? process.env.EXPO_PUBLIC_AI_API_URL ?? "").trim().replace(/\/+$/, "");
+  const url = (baseUrl ?? (process.env.EXPO_PUBLIC_AI_API_URL?.trim() || DEFAULT_ASSISTANT_URL))
+    .trim().replace(/\/+$/, "");
   if (!url) throw new Error("Mavrixfy AI server is not configured.");
   if (typeof __DEV__ !== "undefined" && !__DEV__ && !/^https:\/\//i.test(url)) {
     throw new Error("Mavrixfy AI server is not configured for this build.");

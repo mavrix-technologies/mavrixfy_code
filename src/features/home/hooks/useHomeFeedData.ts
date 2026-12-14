@@ -19,7 +19,7 @@ import {
 } from "@/lib/homeCache";
 import { logger } from "@/lib/logger";
 import type { Song } from "@/lib/musicData";
-import { getRecentlyPlayed, getSettings, subscribeSettings, type RecentlyPlayedItem } from "@/lib/storage";
+import { getRecentlyPlayed, getSettings, subscribeHistoryClear, subscribeSettings, type RecentlyPlayedItem } from "@/lib/storage";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DeviceEventEmitter } from "react-native";
@@ -72,6 +72,12 @@ export function useHomeFeedData({ compact = false }: { compact?: boolean } = {})
   }));
 
   const [recentlyPlayed, setRecentlyPlayed] = useState<RecentlyPlayedItem[]>([]);
+  const historyRevision = useRef(0);
+  useEffect(() => subscribeHistoryClear(history => {
+    if (history !== "listening") return;
+    historyRevision.current++;
+    setRecentlyPlayed([]);
+  }), []);
   const [preferredLanguages, setPreferredLanguages] = useState<string[] | undefined>(undefined);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -101,10 +107,11 @@ export function useHomeFeedData({ compact = false }: { compact?: boolean } = {})
   }, []);
 
   const loadRecentlyPlayed = useCallback(async () => {
+    const revision = historyRevision.current;
     try {
       const items = await getRecentlyPlayed();
       const topItems = items.slice(0, 16);
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || revision !== historyRevision.current) return;
       setRecentlyPlayed(topItems);
     } catch {
       // ignore storage read failures
@@ -164,9 +171,9 @@ export function useHomeFeedData({ compact = false }: { compact?: boolean } = {})
         if (!mountedRef.current || !isOnline) return;
 
         // 2. Network Fetching: Concurrent fetch without staggered UI re-renders
-        const officialTask = getOfficialHomeFeed(forceRefresh)
+        const officialTask = compact ? Promise.resolve(null) : getOfficialHomeFeed(forceRefresh)
           .then(async (feed) => {
-            const freshSongs = compact ? [] : await getOfficialHomeSongs(feed.songs || feed.songIds);
+            const freshSongs = await getOfficialHomeSongs(feed.songs || feed.songIds);
             return { categories: feed.categories, songs: freshSongs };
           })
           .catch(async (error) => {
@@ -180,7 +187,7 @@ export function useHomeFeedData({ compact = false }: { compact?: boolean } = {})
             }
           });
 
-        const quickPicksTask = compact ? Promise.resolve(null) : officialTask
+        const quickPicksTask = officialTask
           .then((feed) =>
             feed
               ? fetchQuickPicksFeed({
@@ -205,9 +212,8 @@ export function useHomeFeedData({ compact = false }: { compact?: boolean } = {})
           ? Promise.resolve([] as ArtistCard[])
           : getFeaturedArtists({ preferredLanguages }).catch(() => [] as ArtistCard[]);
 
-        const [, spotifyCategories, quickPicksFeed, playlists, artists] =
+        const [spotifyCategories, quickPicksFeed, playlists, artists] =
           await Promise.all([
-            officialTask,
             getAllSpotifyCategories(forceRefresh, preferredLanguages),
             quickPicksTask,
             playlistsTask,

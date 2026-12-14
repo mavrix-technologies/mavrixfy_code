@@ -4,6 +4,7 @@ import { mapFilter } from "@/lib/arrayUtils";
 import { scheduleArtworkPreload } from "@/lib/artworkPreload";
 import type { Song } from "@/lib/musicData";
 import {
+isPlaybackRequested,
 usePlaybackNowPlaying,
 usePlaybackPlayState,
 } from "@/services/audio/PlaybackEngine";
@@ -171,7 +172,7 @@ export function useLegacyPlayerViewState(interactionReady: boolean, viewport: { 
     playSong,
   });
 
-  const playerIsPlaying = playbackState.isPlaying;
+  const playerIsPlaying = isPlaybackRequested(playbackState);
   const playerRepeatMode = repeatMode;
   const playerIsShuffled = isShuffled;
 

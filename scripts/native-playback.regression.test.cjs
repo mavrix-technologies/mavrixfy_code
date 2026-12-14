@@ -51,6 +51,26 @@ test('unresolved Android queue support requires an explicit native capability', 
   }
 });
 
+test('a network quality change replaces the prepared source only after the new one resolves', async () => {
+  const highUrl = "https://cdn.example/high";
+  const mediumUrl = "https://cdn.example/medium";
+  const expiresAt = Date.now() + 300_000;
+  const f = fixture({ resolveStream: async () => ({ url: mediumUrl, expiresAt }) });
+  f.state.supportsSourceRequests = true;
+  await f.NativePlaybackPlayer.setQueue([
+    { id: "youtube_active", url: highUrl },
+    { id: "youtube_next", url: highUrl, youtubeAudioExpiresAt: expiresAt },
+    { id: "youtube_local", url: "file:///offline.m4a" },
+  ]);
+  f.calls.length = 0;
+  await f.NativePlaybackPlayer.refreshUpcomingSources();
+  await new Promise(resolve => setImmediate(resolve));
+  const calls = f.calls.filter(([name]) => name === "update").map(([, args]) => [args.index, args.metadata.url]);
+  assert.deepEqual(calls, [[1, mediumUrl]]);
+  assert.equal(f.state.queue[0].url, highUrl);
+  assert.equal(f.state.queue[2].url, "file:///offline.m4a");
+});
+
 test('native progress exposes real buffering and remains compatible with older binaries', async () => {
   const f = fixture();
   f.state.position = 12.25; f.state.duration = 180; f.state.buffered = 64.125;

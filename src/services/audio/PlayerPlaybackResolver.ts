@@ -10,6 +10,8 @@ import type { PlaybackQualityState,ResolvedPlaybackResult } from "@/types/playba
 import { toDurationSeconds } from "@/utils/timeFormatters";
 
 import { getInfoAsync } from "expo-file-system/legacy";
+import { addNetworkStateListener, getNetworkStateAsync, NetworkStateType } from "expo-network";
+import { canUseHighAutoQuality } from "./NativePlaybackPlayer";
 
 export type SongPlaybackSource = Partial<Song> & {
   url?: string;
@@ -152,8 +154,8 @@ export function songToTrack(song: Song, localUrl?: string | null, cachedUrlMap?:
 
 let cachedQualityPreference: {
   requested: "auto" | "low" | "medium" | "high";
-  effective: "low" | "medium" | "high";
   unlocked: boolean;
+  dataSaver: boolean;
   cachedAt: number;
   preferJioSaavn: boolean;
 } | null = null;
@@ -172,43 +174,67 @@ export async function warmPlaybackResolver(): Promise<void> {
   ]);
 }
 
-export async function detectAutoStreamingQuality(unlocked: boolean): Promise<"low" | "medium" | "high"> {
-  // Always output highest quality audio (320kbps) as requested by user
-  return unlocked !== false ? "high" : "medium";
+export async function detectAutoStreamingQuality(unlocked: boolean, dataSaver = false): Promise<"low" | "medium" | "high"> {
+  if (dataSaver) return "low";
+  if (!unlocked) return "medium";
+  try {
+    const native = canUseHighAutoQuality();
+    if (native !== undefined) return native ? "high" : "medium";
+    const network = await getNetworkStateAsync();
+    return network.isConnected && network.isInternetReachable !== false &&
+      (network.type === NetworkStateType.WIFI || network.type === NetworkStateType.ETHERNET) ? "high" : "medium";
+  } catch {
+    return "medium";
+  }
 }
 
-export async function getRequestedQualityPreference(): Promise<{
+export async function getRequestedQualityPreference(override?: "auto" | "low" | "medium" | "high"): Promise<{
   requested: "auto" | "low" | "medium" | "high";
   effective: "low" | "medium" | "high";
   unlocked: boolean;
   preferJioSaavn: boolean;
 }> {
-  const now = Date.now();
-  if (cachedQualityPreference && now - cachedQualityPreference.cachedAt < 30000) {
-    return cachedQualityPreference;
-  }
-
   try {
-    const settings = await Storage.getSettings();
-    const unlocked = Storage.isHighQualityEntitled(settings);
-    const requested = (settings.streamingQuality || "auto") as "auto" | "low" | "medium" | "high";
-    let effective: "low" | "medium" | "high";
-
-    if (requested === "auto") {
-      effective = await detectAutoStreamingQuality(unlocked);
-    } else if (requested === "high") {
-      effective = unlocked ? "high" : "medium";
-    } else {
-      effective = requested;
+    const now = Date.now();
+    let preference = cachedQualityPreference;
+    if (!preference || now - preference.cachedAt >= 30_000) {
+      const settings = await Storage.getSettings();
+      preference = {
+        requested: settings.streamingQuality || "auto",
+        unlocked: Storage.isHighQualityEntitled(settings),
+        dataSaver: settings.dataSaverEnabled,
+        cachedAt: now,
+        preferJioSaavn: true,
+      };
+      cachedQualityPreference = preference;
     }
-
-    const preferJioSaavn = true;
-    cachedQualityPreference = { requested, effective, unlocked, cachedAt: now, preferJioSaavn };
-    return cachedQualityPreference;
+    const { unlocked, preferJioSaavn, dataSaver } = preference;
+    const requested = override ?? preference.requested;
+    const effective = requested === "auto" ? await detectAutoStreamingQuality(unlocked, dataSaver)
+      : requested === "high" && !unlocked ? "medium" : requested;
+    return { requested, effective, unlocked, preferJioSaavn };
   } catch (e) {
     logger.error("[Player] Failed to determine streaming quality preference", e);
-    return { requested: "auto", effective: "medium", unlocked: false, preferJioSaavn: true };
+    return { requested: override ?? "auto", effective: override === "low" ? "low" : "medium", unlocked: false, preferJioSaavn: true };
   }
+}
+
+export function subscribeToAutoQualityChanges(onChange: () => void): () => void {
+  let previous: "low" | "medium" | "high" | undefined;
+  let revision = 0;
+  const check = (state?: { isConnected?: boolean }) => {
+    const current = ++revision;
+    if (state?.isConnected === false) return;
+    void getRequestedQualityPreference().then(({ requested, effective }) => {
+      if (current !== revision) return;
+      const next = requested === "auto" ? effective : undefined;
+      if (previous && next && previous !== next) onChange();
+      previous = next;
+    });
+  };
+  const subscription = addNetworkStateListener(check);
+  check();
+  return () => { revision++; subscription.remove(); };
 }
 
 /** Resolve the best playback URL and metadata for a song based on explicit quality entitlement. */
@@ -217,20 +243,11 @@ export async function resolvePlaybackUrlWithDetails(
   forcedQuality?: "auto" | "low" | "medium" | "high",
   signal?: AbortSignal
 ): Promise<ResolvedPlaybackResult> {
-  const { requested, effective, unlocked, preferJioSaavn } = await getRequestedQualityPreference();
-  let targetQuality: "low" | "medium" | "high";
-
-  if (forcedQuality === "auto") {
-    targetQuality = await detectAutoStreamingQuality(unlocked);
-  } else if (forcedQuality) {
-    targetQuality = forcedQuality === "high" && !unlocked ? "medium" : forcedQuality;
-  } else {
-    targetQuality = effective;
-  }
-
-  const effectiveRequested = forcedQuality || requested;
+  const { requested: effectiveRequested, effective: targetQuality, unlocked, preferJioSaavn } =
+    await getRequestedQualityPreference(forcedQuality);
   const defaultQualityState: PlaybackQualityState = {
     requested: effectiveRequested,
+    effective: targetQuality,
     actualBitrate: 0,
     qualityLabel: "Original audio",
     unlocked,
@@ -284,9 +301,9 @@ export async function resolvePlaybackUrlWithDetails(
     const playableUrl = readAudioCandidate(stream.url);
     if (!playableUrl || isAudioPreviewUrl(playableUrl)) throw new Error("The music provider returned an invalid audio source.");
     const bitrate = Number.isFinite(stream.bitrate) && stream.bitrate > 0 ? Math.round(stream.bitrate / 1000) : 0;
-    return { url: playableUrl, qualityState: { requested: effectiveRequested,
+    return { url: playableUrl, qualityState: { ...defaultQualityState,
       actualBitrate: bitrate, codec: stream.codec, qualityLabel: `${bitrate > 0 ? `${bitrate}kbps` : "Original audio"}${stream.codec ? ` · ${stream.codec}` : ""}`,
-      unlocked, isFallback: Boolean(stream.isFallback) } };
+      isFallback: Boolean(stream.isFallback) } };
   }
 
   let attemptedFullSongResolve = false;

@@ -4,14 +4,15 @@ import { AppState } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/contexts/AuthContext";
 import { useNetwork } from "@/contexts/NetworkContext";
-import { accountStorageKey, getAccountScope, isCurrentAccount } from "@/lib/accountScope";
+import { getAccountScope, isCurrentAccount } from "@/lib/accountScope";
 import type { Song } from "@/lib/musicData";
-import { getRecentlyPlayed } from "@/lib/storage";
+import { getRecentlyPlayed, subscribeHistoryClear } from "@/lib/storage";
 import { clearYouTubeHomeCache, isYouTubeSong, loadYouTubeExplore, youTubeAvailable } from "@/services/youtube/YouTubeMusic";
-import { readHomeFeedCache, writeHomeFeedCache } from "./homeFeedCache";
+import { exploreCacheKey, readHomeFeedCache, recommendationsCacheKey, writeHomeFeedCache } from "./homeFeedCache";
 import { getYouTubeHomeRecommendations, type YouTubeRecommendationFeed } from "@/services/youtube/YouTubeHomeRecommendations";
 
 const HOME_STALE_MS = 20 * 60 * 1000;
+const exploreQueryKey = ["youtube-explore", "IN", "en", "editorial-v1"] as const;
 
 type ExploreFeed = Awaited<ReturnType<typeof loadYouTubeExplore>>;
 
@@ -24,20 +25,17 @@ function subscribeHomeCacheHydration(
   const controller = new AbortController();
   const accountScope = getAccountScope();
   const homeKey = ["youtube-home", account, accountScope.generation];
-  const exploreKey = ["youtube-explore", "IN", "en", "regional-v3"];
 
-  const homeCache = readHomeFeedCache<YouTubeRecommendationFeed>(accountStorageKey("home-recommendations-v1", account)).then(cached => {
+  const homeCache = readHomeFeedCache<YouTubeRecommendationFeed>(recommendationsCacheKey(account)).then(cached => {
     if (!controller.signal.aborted && isCurrentAccount(accountScope) && cached && !queryClient.getQueryData(homeKey)) {
       queryClient.setQueryData(homeKey, cached.data, { updatedAt: cached.at });
     }
   });
-  const exploreCache = readHomeFeedCache<ExploreFeed>("@mavrixfy_explore_IN_en_regional_v3")
-    .then(cached => cached ?? readHomeFeedCache<ExploreFeed>("@mavrixfy_explore_IN_en_regional_v2"))
-    .then(cached => {
-      if (!controller.signal.aborted && cached && !queryClient.getQueryData(exploreKey)) {
-        queryClient.setQueryData(exploreKey, cached.data, { updatedAt: cached.at });
-      }
-    });
+  const exploreCache = readHomeFeedCache<ExploreFeed>(exploreCacheKey).then(cached => {
+    if (!controller.signal.aborted && cached && !queryClient.getQueryData(exploreQueryKey)) {
+      queryClient.setQueryData(exploreQueryKey, cached.data, { updatedAt: cached.at });
+    }
+  });
 
   void Promise.allSettled([homeCache, exploreCache]).then(() => {
     if (!controller.signal.aborted && isCurrentAccount(accountScope)) {
@@ -85,6 +83,9 @@ export function useYouTubeHomeFeed() {
     refreshHistory();
     return () => { active = false; setFocused(false); };
   }, [account, scope.generation]));
+  useEffect(() => subscribeHistoryClear(history => {
+    if (history === "listening") setHistory({ account, seeds: [] });
+  }), [account]);
   const seeds = history?.account === account ? history.seeds : undefined;
   const hydrated = cacheReady?.account === account && cacheReady.generation === scope.generation;
   const queryKey = ["youtube-home", account, scope.generation];
@@ -94,7 +95,7 @@ export function useYouTubeHomeFeed() {
       const existing = queryClient.getQueryState?.(queryKey);
       const lastAt = Math.max(existing?.dataUpdatedAt ?? 0, existing?.errorUpdatedAt ?? 0);
       if (lastAt > 0 && Date.now() - lastAt >= HOME_STALE_MS) {
-        clearYouTubeHomeCache();
+        clearYouTubeHomeCache("home");
       }
       return getYouTubeHomeRecommendations(seeds || [], signal, partial => {
         if (!signal.aborted) queryClient.setQueryData(queryKey, (previous: typeof partial | undefined) => previous ?? partial);
@@ -120,8 +121,12 @@ export function useYouTubeHomeFeed() {
     refetchOnWindowFocus: false,
   });
   const explore = useQuery({
-    queryKey: ["youtube-explore", "IN", "en", "regional-v3"],
-    queryFn: ({ signal }) => loadYouTubeExplore(signal),
+    queryKey: exploreQueryKey,
+    queryFn: ({ signal }) => {
+      const updatedAt = queryClient.getQueryState?.(exploreQueryKey)?.dataUpdatedAt ?? 0;
+      if (updatedAt && Date.now() - updatedAt >= HOME_STALE_MS) clearYouTubeHomeCache("explore");
+      return loadYouTubeExplore(signal);
+    },
     enabled: youTubeAvailable() && isOnline && hydrated,
     staleTime: HOME_STALE_MS, gcTime: 30 * 60 * 1000,
     retry: 1,
@@ -140,11 +145,11 @@ export function useYouTubeHomeFeed() {
   );
   useEffect(() => {
     if (home.data && !home.isFetching && home.isSuccess && !home.isPlaceholderData)
-      void writeHomeFeedCache(accountStorageKey("home-recommendations-v1", account), home.data, home.dataUpdatedAt);
+      void writeHomeFeedCache(recommendationsCacheKey(account), home.data, home.dataUpdatedAt);
   }, [account, home.data, home.dataUpdatedAt, home.isFetching, home.isSuccess, home.isPlaceholderData]);
   useEffect(() => {
     if (explore.data && !explore.isFetching && explore.isSuccess)
-      void writeHomeFeedCache("@mavrixfy_explore_IN_en_regional_v3", explore.data, explore.dataUpdatedAt);
+      void writeHomeFeedCache(exploreCacheKey, explore.data, explore.dataUpdatedAt);
   }, [explore.data, explore.dataUpdatedAt, explore.isFetching, explore.isSuccess]);
   return { ...home, explore };
 }

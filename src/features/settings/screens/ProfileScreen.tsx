@@ -6,9 +6,16 @@ import { useDownloads } from "@/contexts/DownloadContext";
 import { usePlayerActions } from "@/contexts/PlayerContext";
 import { clearCatalogPlaylistCache } from "@/data/providers/MusicCatalogProvider";
 import { clearDailyNewReleaseSongCache } from "@/data/providers/NewReleaseProvider";
+import { clearFeaturedArtistsCache } from "@/data/providers/ArtistProvider";
+import { clearQuickPicksCache } from "@/data/providers/QuickPicksProvider";
+import { getAccountScope } from "@/lib/accountScope";
 import { setHapticsPreference } from "@/lib/haptics";
 import { clearCachedHomePublicPlaylists,notifyHomeCacheInvalidated } from "@/lib/homeCache";
+import { queryClient } from "@/lib/query-client";
+import { clearSearchRepositoryCache } from "@/lib/searchRepository";
 import {
+clearRecentlyPlayed,
+clearSearchHistory,
 getSettings,
 hasSeenNewFeatures,
 isHighQualityEntitled,
@@ -19,7 +26,10 @@ type AppSettings,
 } from "@/lib/storage";
 import { requestHighQualityUnlockWithRewardedAd } from "@/services/ads/highQualityEntitlementService";
 import { checkAppVersion,getInstalledAppVersion,getInstalledBuildNumber } from "@/services/notificationService";
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import { clearYouTubeConnectionStreams, clearYouTubeHomeCache, clearYouTubeSearchCache } from "@/services/youtube/YouTubeMusic";
+import { NativePlaybackPlayer } from "@/services/audio/NativePlaybackPlayer";
+import { clearUnusedPreparedAudio } from "@/services/audio/nextTrackPreload";
+import { clearSavedYouTubeHomeCache } from "@/features/home/hooks/homeFeedCache";
 import { Image } from "expo-image";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
@@ -260,8 +270,8 @@ function useProfileSettingsController() {
 
   const handleClearCache = useCallback(() => {
     Alert.alert(
-      "Clear Cache",
-      "This will clear temporary song cache and search history. Your saved songs and playlists will not be affected.",
+      "Clear Cache & History",
+      "Clear temporary files, search history, and listening history?",
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -269,21 +279,38 @@ function useProfileSettingsController() {
           style: "destructive",
           onPress: async () => {
             try {
-              await clearCatalogPlaylistCache().catch(() => {});
-              await Promise.all([
+              const account = getAccountScope().accountId ?? "guest";
+              const homeQueries = { predicate: ({ queryKey }: { queryKey: readonly unknown[] }) =>
+                (queryKey[0] === "youtube-home" && queryKey[1] === account) ||
+                queryKey[0] === "youtube-explore" || queryKey[0] === "youtube-playlist-suggestions" };
+              const histories = Promise.allSettled([clearSearchHistory(), clearRecentlyPlayed()]);
+              clearSearchRepositoryCache();
+              clearYouTubeSearchCache();
+              clearYouTubeHomeCache();
+              clearYouTubeConnectionStreams();
+              await queryClient.cancelQueries(homeQueries);
+              const caches = await Promise.allSettled([
+                clearCatalogPlaylistCache(),
                 clearCachedHomePublicPlaylists(),
+                clearSavedYouTubeHomeCache(account),
                 clearDailyNewReleaseSongCache(),
+                clearFeaturedArtistsCache(),
+                clearQuickPicksCache(),
+                Image.clearDiskCache(),
+                Image.clearMemoryCache(),
+                NativePlaybackPlayer.clearStreamingCache(),
+                clearUnusedPreparedAudio(),
               ]);
-              await Image.clearDiskCache().catch(() => {});
-              Image.clearMemoryCache();
-
-              await AsyncStorage.setItem("@mavrixfy_search_history", JSON.stringify([])).catch(() => {});
-              await AsyncStorage.setItem("@mavrixfy_recently_played", JSON.stringify([])).catch(() => {});
-
+              const cleared = [...await histories, ...caches];
+              void queryClient.resetQueries(homeQueries);
               notifyHomeCacheInvalidated();
-              Alert.alert("Done", "Cache cleared successfully.");
+              if (cleared.some(result => result.status === "rejected" || result.value === false)) {
+                Alert.alert("Notice", "Some cache or history could not be cleared.");
+              } else {
+                Alert.alert("Done", "Cache and history cleared.");
+              }
             } catch {
-              Alert.alert("Notice", "Some cached items could not be cleared.");
+              Alert.alert("Notice", "Some cache or history could not be cleared.");
             }
           },
         },

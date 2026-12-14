@@ -12,6 +12,11 @@ name = "AI_HOME_LIMITER"
 namespace_id = "1008"
 simple = { limit = 8, period = 60 }
 
+[[ratelimits]]
+name = "YOUTUBE_SEARCH_LIMITER"
+namespace_id = "1009"
+simple = { limit = 12, period = 60 }
+
 [vars]
 GEMINI_MODEL = "gemini-3.5-flash-lite"
 FIREBASE_PROJECT_ID = "spotify-8fefc"
@@ -54,6 +59,11 @@ simple = { limit = 120, period = 60 }
 name = "AI_HOME_LIMITER"
 namespace_id = "1008"
 simple = { limit = 60, period = 60 }
+
+[[env.dev.ratelimits]]
+name = "YOUTUBE_SEARCH_LIMITER"
+namespace_id = "1010"
+simple = { limit = 12, period = 60 }
 
 [[env.dev.durable_objects.bindings]]
 name = "AI_CHAT_ALLOWANCE"

@@ -43,6 +43,7 @@ test('existing playback receives permanent JioSaavn preference and retains the L
     '@/lib/musicData': {}, '@/services/spotify/SpotifyCatalogService': { isAudioPreviewUrl: () => false },
     '@/lib/storage': { getSettings: async () => ({ streamingQuality: 'high', preferJioSaavnAudio: false, enableJioSaavn: false }), isHighQualityEntitled: () => true },
     '@/utils/timeFormatters': { toDurationSeconds: Number }, 'expo-network': {}, 'expo-file-system/legacy': {},
+    './NativePlaybackPlayer': {},
   });
   assert.equal((await resolver.getRequestedQualityPreference()).preferJioSaavn, true);
   const song = { id: 'youtube_abcdefghijk', source: 'youtube', title: 'Song', artist: 'Artist', duration: 180 };

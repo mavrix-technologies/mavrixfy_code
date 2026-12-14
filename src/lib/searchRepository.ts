@@ -4,217 +4,30 @@ import {
   searchLiveITunesArtists,
   searchSpotifyPlaylists,
   enrichSpotifyPlaylistArtwork,
-  SPOTIFY_PRESETS,
-  SPOTIFY_PODCASTS,
 } from "@/services/spotify/SpotifyCatalogService";
 import { fetchAppApi } from "@/lib/api-config";
 import { convertJioSaavnSong } from "@/lib/musicData";
-import { getPlayableRemoteAudioUrl, Song, type JioSaavnImage } from "@/lib/musicData";
+import { getPlayableRemoteAudioUrl, type Song } from "@/lib/musicData";
 import { searchYouTubeMusic } from "@/services/youtube/YouTubeMusic";
 import { toDurationSeconds } from "@/utils/timeFormatters";
-import { fetchJsonStrict } from "@/utils/asyncUtils";
+import { normalizeQuery, rankSongs } from "@/lib/searchUtils";
 import {
   buildAcceptLanguageHeader,
   INDIA_COUNTRY_CODE,
   rankItemsByIndiaAndLanguages,
 } from "@/lib/musicLanguages";
 
+import { EMPTY_RESULTS, type AlbumResult, type ArtistResult, type PlaylistResult, type ResultFilter, type SearchResults } from "./searchResults";
+export * from "./searchResults";
+
 export interface SearchRepositoryOptions {
   preferredLanguages?: readonly string[];
 }
 
-export type ResultFilter = "all" | "songs" | "albums" | "artists" | "playlists";
-
-export interface PlaylistResult {
-  id: string;
-  name: string;
-  image: JioSaavnImage[];
-  songCount: number;
-  url?: string;
-  description?: string;
-  language?: string;
-}
-
-export interface AlbumResult {
-  id: string;
-  name: string;
-  image: JioSaavnImage[];
-  songCount: number;
-  year?: string;
-  language?: string;
-  url?: string;
-  artist?: string;
-  description?: string;
-}
-
-export interface ArtistResult {
-  id: string;
-  name: string;
-  image: JioSaavnImage[];
-  subtitle?: string;
-  url?: string;
-  followerCount?: number | null;
-  dominantLanguage?: string | null;
-}
-
-export interface SearchResults {
-  songs: Song[];
-  albums: AlbumResult[];
-  artists: ArtistResult[];
-  playlists: PlaylistResult[];
-}
-
-export const EMPTY_RESULTS: SearchResults = {
-  songs: [],
-  albums: [],
-  artists: [],
-  playlists: [],
-};
-
 const searchCache = new Map<string, { at: number; results: SearchResults }>();
-export function clearSearchRepositoryCache(): void { searchCache.clear(); }
+let searchCacheGeneration = 0;
+export function clearSearchRepositoryCache(): void { searchCacheGeneration++; searchCache.clear(); }
 const SEARCH_BUDGET_MS = 6000;
-
-const decodeHtml = (t: string): string =>
-  t
-    .replace(/&quot;/g, '"')
-    .replace(/&#0?39;/g, "'")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .trim();
-
-/**
- * Universal Search Suggestions Engine
- * Merges Spotify API suggestions, iTunes India, JioSaavn, and YouTube autocomplete
- * (Exact logic inspired by E:\ria)
- */
-export async function fetchYouTubeSuggestions(
-  query: string,
-  signal?: AbortSignal,
-  options?: SearchRepositoryOptions
-): Promise<string[]> {
-  const trimmed = query.trim();
-  if (!trimmed || trimmed.length < 2 || signal?.aborted) return [];
-  const acceptLanguage = buildAcceptLanguageHeader(options?.preferredLanguages);
-  const parentSignal = signal;
-  const controller = new AbortController();
-  const cancel = () => controller.abort();
-  parentSignal?.addEventListener("abort", cancel, { once: true });
-  signal = controller.signal;
-
-  const qLower = trimmed.toLowerCase();
-  const suggestions: string[] = [];
-
-  // 1. Spotify Presets & Podcasts Autocomplete (from E:\ria)
-
-    for (const p of SPOTIFY_PRESETS) {
-      if (p.name.toLowerCase().includes(qLower) || p.query.toLowerCase().includes(qLower)) {
-        suggestions.push(p.name);
-      }
-    }
-    for (const pod of SPOTIFY_PODCASTS) {
-      if (pod.title.toLowerCase().includes(qLower) || pod.publisher.toLowerCase().includes(qLower)) {
-        suggestions.push(pod.title);
-      }
-    }
-
-  // 2. Spotify / JioSaavn Server Autocomplete
-  const serverPromise = (async () => {
-    try {
-      const resp = await fetchAppApi(`/search?query=${encodeURIComponent(trimmed)}&country=${INDIA_COUNTRY_CODE}`, {
-        signal,
-        headers: { Accept: "application/json", "Accept-Language": acceptLanguage },
-      });
-      if (!resp?.ok) return [];
-      const payload = await resp.json();
-      const hits: string[] = [];
-      for (const bucket of [
-        payload?.data?.topQuery?.results,
-        payload?.data?.songs?.results?.slice(0, 4),
-        payload?.data?.albums?.results?.slice(0, 3),
-        payload?.data?.artists?.results?.slice(0, 3),
-        payload?.data?.playlists?.results?.slice(0, 3),
-      ]) {
-        if (!Array.isArray(bucket)) continue;
-        for (const item of bucket) {
-          const title = item?.title || item?.name;
-          if (title && typeof title === "string") hits.push(title);
-        }
-      }
-      return hits;
-    } catch {
-      return [];
-    }
-  })();
-
-  // 3. iTunes India Autocomplete (from E:\ria\js\api.js)
-  const itunesPromise = (async () => {
-    try {
-      const url = `https://itunes.apple.com/search?term=${encodeURIComponent(trimmed)}&entity=song&country=${INDIA_COUNTRY_CODE}&limit=8`;
-      const res = await fetch(url, { signal, headers: { "Accept-Language": acceptLanguage } });
-      if (!res.ok) return [];
-      const data = await res.json();
-      return (data.results || [])
-        .map((r: any) => r.trackName)
-        .filter(Boolean);
-    } catch {
-      return [];
-    }
-  })();
-
-  // 4. YouTube Autocomplete (India localized)
-  const ytPromise = (async () => {
-
-    try {
-      const url = `https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&gl=${INDIA_COUNTRY_CODE}&hl=en&q=${encodeURIComponent(trimmed)}`;
-      const data = await fetchJsonStrict<[string, string[]]>(url, signal, 4000).catch(() => null);
-      return Array.isArray(data) && Array.isArray(data[1])
-        ? data[1].flatMap((s) => (typeof s === "string" && s.trim() ? [s.trim()] : []))
-        : [];
-    } catch {
-      return [];
-    }
-  })();
-
-  const hits: string[][] = [[], [], []];
-  let done = false;
-  let timeout: ReturnType<typeof setTimeout> | undefined;
-  const stopped = new Promise<void>(resolve => {
-    signal.addEventListener("abort", () => resolve(), { once: true });
-    timeout = setTimeout(cancel, 1200);
-  });
-  try {
-    await Promise.race([Promise.all([serverPromise, itunesPromise, ytPromise].map(async (task, index) => {
-      const result = await task;
-      if (!done) hits[index] = result;
-    })), stopped]);
-  } finally {
-    done = true;
-    clearTimeout(timeout);
-    parentSignal?.removeEventListener("abort", cancel);
-    controller.abort();
-  }
-  if (parentSignal?.aborted) return [];
-  const combined = [...suggestions, ...hits.flat()];
-  const seen = new Set<string>();
-  const deduped: string[] = [];
-
-  for (const item of combined) {
-    const clean = decodeHtml(item);
-    const key = clean.toLowerCase();
-    if (!key || seen.has(key)) continue;
-    seen.add(key);
-    deduped.push(clean);
-  }
-
-  return rankItemsByIndiaAndLanguages(
-    deduped,
-    trimmed,
-    options?.preferredLanguages,
-    (label) => ({ title: label })
-  ).slice(0, 12);
-}
 
 export function parseApiSong(s: any): Song | null {
   if (!s?.id) return null;
@@ -297,9 +110,11 @@ export async function searchRepository(
     ? preferredLanguages.map((lang) => lang.trim().toLowerCase()).filter(Boolean).join(",")
     : "default";
   const acceptLanguage = buildAcceptLanguageHeader(preferredLanguages);
-  const cacheKey = `${filter}:${INDIA_COUNTRY_CODE}:${langCacheKey}:${trimmed.toLowerCase()}`;
+  const cacheScope = `${INDIA_COUNTRY_CODE}:${langCacheKey}`;
+  const cacheKey = `${filter}:${cacheScope}:${trimmed.toLowerCase()}`;
   const cached = searchCache.get(cacheKey);
   if (cached && Date.now() - cached.at < 120_000) return cached.results;
+  const cacheGeneration = searchCacheGeneration;
   const parentSignal = signal;
   const controller = new AbortController();
   const cancel = () => controller.abort();
@@ -314,11 +129,17 @@ export async function searchRepository(
   const artists: ArtistResult[] = [];
 
   function snapshot(): SearchResults {
-    // Deduplicate songs by normalized title + artist
+    const localizedSongs = rankItemsByIndiaAndLanguages(songs, "", preferredLanguages, song => ({
+      title: song.title,
+      subtitle: `${song.artist || ""} ${song.album || ""}`,
+      language: song.language || song.genre,
+    }));
+    // Rank before deduplicating so the first provider to reply cannot hide the better match.
     const seenSongKeys = new Set<string>();
     const dedupedSongs: Song[] = [];
-    for (const s of songs) {
-      const key = `${s.title.toLowerCase().trim()}_${s.artist.toLowerCase().trim()}`;
+    const rankedSongs = rankSongs(localizedSongs, trimmed);
+    for (const s of rankedSongs) {
+      const key = JSON.stringify([normalizeQuery(s.title) || s.title, normalizeQuery(s.artist) || s.artist]);
       if (!seenSongKeys.has(key)) {
         seenSongKeys.add(key);
         dedupedSongs.push(s);
@@ -356,11 +177,7 @@ export async function searchRepository(
     }
 
     return {
-      songs: rankItemsByIndiaAndLanguages(dedupedSongs, trimmed, preferredLanguages, (song) => ({
-        title: song.title,
-        subtitle: `${song.artist || ""} ${song.album || ""}`,
-        language: song.language || song.genre,
-      })),
+      songs: dedupedSongs,
       playlists: rankItemsByIndiaAndLanguages(dedupedPlaylists, trimmed, preferredLanguages, (pl) => ({
         title: pl.name,
         subtitle: pl.description,
@@ -535,7 +352,8 @@ export async function searchRepository(
                 for (const raw of rawList) {
                   const s = convertJioSaavnSong(raw);
                   if (s?.id) {
-                    songs.push(s);
+                    const playCount = Number(raw.playCount ?? raw.play_count);
+                    songs.push(playCount > 0 && Number.isFinite(playCount) ? { ...s, playCount } : s);
                   }
                 }
               })()
@@ -654,16 +472,16 @@ export async function searchRepository(
     const result = snapshot();
     const hasResults = Object.values(result).some(items => items.length);
     if (!hasResults && signal.aborted) throw new Error("Search timed out");
-    if (hasResults) {
+    if (hasResults && cacheGeneration === searchCacheGeneration) {
       const cachedAt = Date.now() - (signal.aborted ? 105_000 : 0);
       searchCache.delete(cacheKey);
       searchCache.set(cacheKey, { at: cachedAt, results: result });
       if (filter === "all" && !signal.aborted) {
         const lowerQuery = trimmed.toLowerCase();
-        const subFilters: readonly (keyof SearchResults)[] = ["songs", "artists", "albums", "playlists"];
+        const subFilters = ["songs", "artists", "albums", "playlists"] as const;
         for (const subFilter of subFilters) {
           if (result[subFilter].length === 0) continue;
-          const subKey = `${subFilter}:${INDIA_COUNTRY_CODE}:${langCacheKey}:${lowerQuery}`;
+          const subKey = `${subFilter}:${cacheScope}:${lowerQuery}`;
           searchCache.delete(subKey);
           searchCache.set(subKey, {
             at: cachedAt,

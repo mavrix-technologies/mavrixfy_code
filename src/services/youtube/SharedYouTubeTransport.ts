@@ -74,9 +74,22 @@ const cache = {
   remove: async (key: string) => { values.delete(key); },
 };
 let session: Promise<Innertube> | undefined;
-function youtube() {
-  return session ??= Innertube.create({ lang: "en", location: "IN", cache, fetch: timedFetch,
-    enable_session_cache: false, retrieve_player: false }).catch(error => { session = undefined; throw error; });
+let regionalSession: { country: string; client: Promise<Innertube> } | undefined;
+function createSession(country: string) {
+  return Innertube.create({ lang: "en", location: country, cache, fetch: timedFetch,
+    enable_session_cache: false, retrieve_player: false });
+}
+function youtube(country = "IN") {
+  if (country === "IN") {
+    return session ??= createSession(country).catch(error => { session = undefined; throw error; });
+  }
+  if (regionalSession?.country === country) return regionalSession.client;
+  const client = createSession(country).catch(error => {
+    if (regionalSession?.client === client) regionalSession = undefined;
+    throw error;
+  });
+  regionalSession = { country, client };
+  return client;
 }
 const playerRequests = new WeakMap<Innertube, Promise<void>>();
 async function preparePlayer(yt: Innertube) {
@@ -99,12 +112,23 @@ async function request<T>(id: string, run: (check: () => void, signal: AbortSign
   finally { requests.delete(id); }
 }
 
+function trackPlayCount(label: string): number | undefined {
+  const match = label.trim().match(/^(\d[\d,]*(?:\.\d+)?)\s*(K|M|B|lakh|crore)?\s+(?:views?|plays?)$/i);
+  if (!match) return;
+  const scale: Record<string, number> = { k: 1e3, m: 1e6, b: 1e9, lakh: 1e5, crore: 1e7 };
+  const count = Number(match[1].replace(/,/g, "")) * (scale[match[2]?.toLowerCase()] ?? 1);
+  if (Number.isFinite(count) && count > 0) return Math.round(count);
+}
+
 function track(item: InstanceType<typeof YTNodes.MusicResponsiveListItem>): NativeTrack | undefined {
   if (!item.id || !/^[\w-]{11}$/.test(item.id)) return;
+  const labels = item.flex_columns?.[1]?.title.runs ?? [];
+  const playCount = trackPlayCount(item.views ?? "") ?? labels.map(label => trackPlayCount(label.text)).find(count => count != null);
   return { videoId: item.id, title: item.title || "Mavrixfy Music track",
     artist: item.artists?.map(artist => artist.name).join(", ") || item.author?.name || "Mavrixfy Music",
     artists: item.artists?.flatMap(artist => artist.channel_id && validArtistChannelId(artist.channel_id) ? [{ id: artist.channel_id, name: artist.name }] : []),
-    coverUrl: youTubeArtworkUrl(bestYouTubeSongThumbnail(item.thumbnails)), duration: item.duration?.seconds || 0 };
+    coverUrl: youTubeArtworkUrl(bestYouTubeSongThumbnail(item.thumbnails)), duration: item.duration?.seconds || 0,
+    ...(playCount != null ? { playCount } : {}) };
 }
 function artistItem(item: InstanceType<typeof YTNodes.MusicResponsiveListItem> | InstanceType<typeof YTNodes.MusicTwoRowItem>): NativeArtist | undefined {
   if (item.item_type !== "artist" || !item.id || !validArtistChannelId(item.id)) return;
@@ -129,27 +153,27 @@ function safeError(error: unknown) {
     .replace(/https?:\/\/[^\s"']+/gi, "[URL]")
     .replace(/(?:authorization|cookie|(?:po_?)?token|signature)\s*[:=]\s*[^\r\n;,]+/gi, "[redacted]").slice(0, 400);
 }
-const releaseShelfTitle = /\b(?:new releases?|new music|latest releases?|fresh releases?)\b/i;
+const releaseShelfTitle = /\b(?:new releases?|new albums?(?:\s*&\s*singles)?|new music(?! videos?\b)|latest releases?|fresh releases?)\b/i;
 const chartShelfTitle = /\b(?:trending|charts|top (?:songs|tracks))\b/i;
 
-function parseHomeShelves(homeSections: Iterable<InstanceType<typeof YTNodes.MusicCarouselShelf> | InstanceType<typeof YTNodes.MusicTastebuilderShelf>>, includeAlbums = false) {
+function parseHomeShelves(homeSections: Iterable<InstanceType<typeof YTNodes.MusicCarouselShelf> | InstanceType<typeof YTNodes.MusicTastebuilderShelf>>, feed: "home" | "explore") {
   const songs: NativeTrack[] = [], playlists: NativePlaylist[] = [];
   const sections: NativeHomeSection[] = [];
   for (const section of homeSections) {
     if (!section.is(YTNodes.MusicCarouselShelf)) continue;
-    const row: NativeHomeSection = { id: `youtube-${includeAlbums ? "explore" : "shelf"}-${sections.length}`, title: section.header?.title?.toString() || "Explore Mavrixfy Music", songs: [], playlists: [] };
+    const row: NativeHomeSection = { id: `youtube-${feed === "explore" ? "explore" : "shelf"}-${sections.length}`, title: section.header?.title?.toString() || "Explore Mavrixfy Music", songs: [], playlists: [] };
     for (const item of section.contents) {
       if (item.is(YTNodes.MusicResponsiveListItem)) {
-        if (item.item_type !== "song" && item.item_type !== "video") continue;
+        if (item.item_type !== "song") continue;
         const song = track(item); if (song) row.songs.push(song);
       } else if (item.is(YTNodes.MusicTwoRowItem)) {
         const videoId = item.endpoint.payload.videoId;
-        if ((item.item_type === "song" || item.item_type === "video") && typeof videoId === "string" && /^[\w-]{11}$/.test(videoId)) {
+        if (item.item_type === "song" && typeof videoId === "string" && /^[\w-]{11}$/.test(videoId)) {
           row.songs.push({ videoId, title: item.title.toString(),
             artist: item.artists?.map(artist => artist.name).join(", ") || item.author?.name || "Mavrixfy Music",
             artists: item.artists?.flatMap(artist => artist.channel_id && validArtistChannelId(artist.channel_id) ? [{ id: artist.channel_id, name: artist.name }] : []),
             coverUrl: youTubeArtworkUrl(bestYouTubeSongThumbnail(item.thumbnail)), duration: 0 });
-        } else if ((item.item_type === "playlist" || (includeAlbums && item.item_type === "album")) && item.id) {
+        } else if (item.id && (item.item_type === "playlist" || (item.item_type === "album" && item.id.startsWith("MPRE")))) {
           const playlistId = item.id.replace(/^VL/, "");
           const owner = item.subtitle.runs?.flatMap(run => "endpoint" in run ? [{ id: run.endpoint?.payload?.browseId, name: run.text }] : []).find(run => /^UC[\w-]{22}$/.test(run.id || ""));
           row.playlists.push({ id: playlistId, name: item.title.toString(), coverUrl: youTubeArtworkUrl(bestYouTubeThumbnail(item.thumbnail)),
@@ -167,73 +191,147 @@ function parseHomeShelves(homeSections: Iterable<InstanceType<typeof YTNodes.Mus
   return { songs, playlists, sections };
 }
 
+function editorialTrackTitle(title: string) {
+  return title.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, " ").trim();
+}
+
+const hindiReleaseLabels = [
+  { name: "T-Series", channelId: "UCq-Fj5jknLsUf-MWSy4_brA" },
+  { name: "Zee Music Company", channelId: "UCFFbwnve3yF62-tVXkTyHqg" },
+  { name: "Saregama Music", channelId: "UC_A7K2dXFsTMAciGmnNxy-Q" },
+  { name: "Sony Music India", channelId: "UC56gTxNs4f9xZ7Pa2i5xNzg" },
+  { name: "Tips Official", channelId: "UCCOd9Vy8QaF5P3gIE-H4MAA" },
+];
+
+async function hindiLabelUploads(yt: Innertube) {
+  const uploads = await Promise.allSettled(hindiReleaseLabels.map(async ({ name, channelId }) => {
+    const page = await yt.getPlaylist(`UU${channelId.slice(2)}`);
+    return page.videos.flatMap(item => {
+      if (item.is(YTNodes.LockupView) && item.content_type === "VIDEO") {
+        const views = item.metadata?.metadata?.metadata_rows[1]?.metadata_parts?.[0]?.text?.toString() ?? "";
+        return [{ id: item.content_id, name, playCount: trackPlayCount(views.endsWith("views") ? views : `${views} views`) }];
+      }
+      if (item.is(YTNodes.PlaylistVideo) && item.is_playable && !item.is_live && !item.is_upcoming) {
+        return [{ id: item.id, name, playCount: trackPlayCount(item.video_info.toString().split("•")[0]) }];
+      }
+      return [];
+    });
+  }));
+  return new Map(uploads.flatMap(result => result.status === "fulfilled"
+    ? result.value.map(item => [item.id, item] as const) : []));
+}
+
+function hindiReleaseTrack(item: InstanceType<typeof YTNodes.MusicResponsiveListItem>,
+  uploads: Awaited<ReturnType<typeof hindiLabelUploads>>) {
+  const publisher = item.id ? uploads.get(item.id) : undefined;
+  if (item.item_type !== "song" && (
+    item.item_type !== "video" || !publisher || /\b(?:trailer|teaser|promo|behind the scenes)\b/i.test(item.title || "")
+  )) return;
+  const song = track(item);
+  if (!song || !publisher) return song;
+  const artists = item.flex_columns?.[1]?.title.runs?.flatMap(run => {
+    if (!("endpoint" in run)) return [];
+    const payload = run.endpoint?.payload;
+    return payload?.browseEndpointContextSupportedConfigs?.browseEndpointContextMusicConfig?.pageType === "MUSIC_PAGE_TYPE_ARTIST" &&
+      validArtistChannelId(payload.browseId) ? [{ id: payload.browseId, name: run.text }] : [];
+  });
+  return {
+    ...song, publisher: publisher.name, playCount: publisher.playCount ?? song.playCount,
+    artist: artists?.length ? [...new Set(artists.map(artist => artist.name))].join(", ") : publisher.name,
+    artists: artists?.length ? artists : song.artists,
+  };
+}
+
+function rankHindiReleases(releases: NativeTrack[], hitlist: InstanceType<typeof YTNodes.MusicResponsiveListItem>[]) {
+  const ranked = releases.map(song => {
+    const title = editorialTrackTitle(song.title);
+    const artists = new Set(song.artists?.map(artist => editorialTrackTitle(artist.name)));
+    const rank = hitlist.findIndex(item => item.id === song.videoId || (
+      title && editorialTrackTitle(item.title || "") === title &&
+      (item.flex_columns?.[1]?.title.runs || []).some(run => artists.has(editorialTrackTitle(run.text)))
+    ));
+    return { song, rank: rank < 0 ? hitlist.length : rank };
+  });
+  return ranked.sort((a, b) => Number(Boolean(b.song.publisher)) - Number(Boolean(a.song.publisher)) ||
+    a.rank - b.rank || (b.song.playCount ?? 0) - (a.song.playCount ?? 0))
+    .map(({ song }) => song);
+}
+
 export const sharedYouTubeTransport: YouTubeNative = {
-  home(id, onFirstPage) {
+  home(id, onFirstPage, country) {
     return request(id, async check => {
-      const yt = await youtube(); check();
+      const yt = await youtube(country); check();
       const page = await yt.music.getHomeFeed(); check();
       // One additional page expands playlist discovery without an unbounded
       // crawl. A failed continuation leaves the first page usable.
       const homeSections = [...(page.sections || [])];
-      onFirstPage?.(parseHomeShelves(homeSections));
+      onFirstPage?.(parseHomeShelves(homeSections, "home"));
       if (page.has_continuation) {
         try { const more = await page.getContinuation(); check(); homeSections.push(...(more.sections || [])); }
         catch { check(); }
       }
-      return parseHomeShelves(homeSections);
-
+      return parseHomeShelves(homeSections, "home");
     });
   },
   explore(id) {
     return request(id, async check => {
       const yt = await youtube(); check();
-      // Region alone still includes international releases. Resolve the server's
-      // actual language endpoints, rather than guessing an item's origin by name.
-      const response = await yt.actions.execute("/browse", { client: "YTMUSIC", browseId: "FEmusic_moods_and_genres" });
+      const page = await yt.music.getExplore(); check();
+      const feed = parseHomeShelves(page.sections || [], "explore");
+      if (!feed.sections.length) throw new Error("YouTube Music Explore is unavailable.");
+      return feed;
+    });
+  },
+  playlistCharts(country, id) {
+    return request(id, async check => {
+      const yt = await youtube(country); check();
+      const response = await yt.actions.execute("/browse", { browseId: "FEmusic_charts", client: "YTMUSIC" });
       check();
-      const buttons = Parser.parseResponse(response.data).contents_memo?.getType(YTNodes.MusicNavigationButton) || [];
-      const languages = ["Hindi", "Punjabi", "Tamil", "Telugu", "Marathi", "Bengali"];
-      const regional: NativeHomeSection[] = [];
-      const releases: NativePlaylist[] = [];
-      const releaseSongs: NativeTrack[] = [];
-      // At most two regional requests in flight, no playlist/song stream preloading.
-      for (let offset = 0; offset < languages.length; offset += 2) {
-        const batch = await Promise.allSettled(languages.slice(offset, offset + 2).map(async language => {
-          const button = buttons.find(item => item.button_text === language);
-          if (!button) return;
-          const result = await button.endpoint.call(yt.actions, { client: "YTMUSIC" }); check();
-          const shelves = Parser.parseResponse(result.data).contents_memo?.getType(YTNodes.MusicCarouselShelf) || [];
-          // Community uploads are not the regional editorial catalog.
-          const feed = parseHomeShelves(shelves.filter(shelf => !/community/i.test(shelf.header?.title?.toString() || "")), true);
-          return { language, feed };
-        }));
-        check();
-        for (const result of batch) {
-          if (result.status !== "fulfilled" || !result.value) continue;
-          const { language, feed } = result.value;
-          const regionalId = `youtube-regional-${language.toLowerCase()}`;
-          for (const section of feed.sections) {
-            if (section.category === "new-releases") {
-              releaseSongs.push(...section.songs);
-              releases.push(...section.playlists);
-            } else if (section.category === "trending") {
-              regional.push({ ...section, id: `${regionalId}-${section.id}`, title: `${language} · ${section.title}` });
-            }
-          }
-          releases.push(...feed.playlists.filter(item => releaseShelfTitle.test(item.name)));
-          const discovery = feed.sections.filter(section => section.category === "discover");
-          const songs = discovery.flatMap(section => section.songs).slice(0, 12);
-          const playlists = discovery.flatMap(section => section.playlists).filter(item => !releaseShelfTitle.test(item.name)).slice(0, 14);
-          if (songs.length || playlists.length) regional.push({ id: regionalId,
-            title: `${language} Hits`, category: "discover", songs, playlists });
-        }
+      const shelves = Parser.parseResponse(response.data).contents_memo?.getType(YTNodes.MusicCarouselShelf) || [];
+      return parseHomeShelves(shelves, "explore");
+    });
+  },
+  hindiEditorial(id) {
+    return request(id, async check => {
+      const yt = await youtube(); check();
+      const uploadsTask = hindiLabelUploads(yt);
+      const genreResponse = await yt.actions.execute("/browse", { browseId: "FEmusic_moods_and_genres", client: "YTMUSIC" });
+      check();
+      const hindi = Parser.parseResponse(genreResponse.data).contents_memo?.getType(YTNodes.MusicNavigationButton)
+        .find(item => item.button_text.trim().toLowerCase() === "hindi");
+      if (!hindi) return [];
+      const hindiPage = await hindi.endpoint.call(yt.actions, { client: "YTMUSIC" });
+      check();
+      const shelves = Parser.parseResponse(hindiPage.data).contents_memo?.getType(YTNodes.MusicCarouselShelf) || [];
+      const featured = shelves.find(shelf => /^featured playlists$/i.test(shelf.header?.title?.toString() || ""));
+      const playlists = featured?.contents.filterType(YTNodes.MusicTwoRowItem) || [];
+      const getPlaylistItems = async (name: string) => {
+        const playlist = playlists.find(item => item.item_type === "playlist" && item.title.toString() === name);
+        if (!playlist?.id) return [];
+        const page = await yt.music.getPlaylist(playlist.id.replace(/^VL/, ""));
+        return page.items.filterType(YTNodes.MusicResponsiveListItem);
+      };
+      const [releases, hitlist, uploads] = await Promise.allSettled([
+        getPlaylistItems("New Music Hindi"), getPlaylistItems("Bollywood Hitlist"), uploadsTask,
+      ]);
+      check();
+      const result: NativeHomeSection[] = [];
+      if (releases.status === "fulfilled") {
+        const labelUploads = uploads.status === "fulfilled" ? uploads.value : new Map();
+        const songs = releases.value.flatMap(item => {
+          const song = hindiReleaseTrack(item, labelUploads);
+          return song ? [song] : [];
+        });
+        if (songs.length) result.push({
+          id: "youtube-hindi-new-releases", title: "New Music Hindi", category: "new-releases",
+          songs: rankHindiReleases(songs, hitlist.status === "fulfilled" ? hitlist.value : []).slice(0, 10), playlists: [],
+        });
       }
-      const latest: NativeHomeSection = { id: "youtube-regional-new-releases", title: "New Releases", category: "new-releases",
-        songs: [...new Map(releaseSongs.map(song => [song.videoId, song])).values()],
-        playlists: [...new Map(releases.map(item => [item.id, item])).values()] };
-      if (!latest.songs.length && !latest.playlists.length && !regional.length) throw new Error("Regional music feeds are unavailable");
-      const sections = [...(latest.songs.length || latest.playlists.length ? [latest] : []), ...regional];
-      return { sections, songs: sections.flatMap(section => section.songs), playlists: sections.flatMap(section => section.playlists) };
+      const hindiSongs = parseHomeShelves(shelves.filter(shelf => /^songs$/i.test(shelf.header?.title?.toString() || "")), "explore").songs;
+      if (hindiSongs.length) result.push({
+        id: "youtube-hindi-songs", title: "Hindi Songs", category: "trending", songs: hindiSongs.slice(0, 10), playlists: [],
+      });
+      return result;
     });
   },
   cancel(id) { requests.get(id)?.abort(); },
@@ -258,13 +356,18 @@ export const sharedYouTubeTransport: YouTubeNative = {
       const [songsPage, playlistsPage, artistsPage, albumsPage] = results.map(result => result.status === "fulfilled" ? result.value : undefined);
       const items = (page: typeof songsPage) => (page?.contents || []).flatMap(section =>
         section.is(YTNodes.MusicShelf) ? [...section.contents.as(YTNodes.MusicResponsiveListItem)] : []);
+      const songs = items(songsPage).flatMap(item => {
+        if (item.item_type !== "song") return [];
+        const song = track(item);
+        return song ? [song] : [];
+      });
       return {
         albums: items(albumsPage).flatMap(item => item.item_type === "album" && item.id?.startsWith("MPRE") ? [{
           id: item.id, name: item.title || "Album", coverUrl: youTubeArtworkUrl(bestYouTubeThumbnail(item.thumbnails)),
           songCount: 0, url: `https://music.youtube.com/browse/${item.id}`, description: item.subtitle?.toString() || "", kind: "album" as const,
         }] : []),
         artists: items(artistsPage).flatMap(item => { const artist = artistItem(item); return artist ? [artist] : []; }),
-        songs: items(songsPage).flatMap(item => { const song = track(item); return song ? [song] : []; }),
+        songs,
         playlists: items(playlistsPage).flatMap(item => item.id ? [{ id: item.id.replace(/^VL/, ""),
           name: item.title || item.name || "Playlist", coverUrl: youTubeArtworkUrl(bestYouTubeThumbnail(item.thumbnails)),
           songCount: Number(item.item_count) || 0,
@@ -574,7 +677,9 @@ function resolveMediaStream(videoId: string, quality: string, id: string, video 
               video ? "No compatible H.264 video stream" : "No compatible audio stream");
             // Medium avoids premium/high-bitrate formats when a standard AAC/Opus
             // format exists. High selects the best actually available audio track.
-            const standard = formats.filter(format => format.bitrate <= 160000);
+            // Standard Opus uses variable bitrate and can report above 160 kbps.
+            const standard = formats.filter(format => format.bitrate <= 160000 ||
+              (format.itag === 251 && /opus/i.test(format.mime_type)));
             const candidates = video ? selectVideoFormats(formats, quality) : quality === "low" ? formats : quality === "medium"
               ? (standard.length ? standard.reverse() : formats.reverse())
               : formats.reverse();

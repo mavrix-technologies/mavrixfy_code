@@ -13,7 +13,7 @@
       "icon": "./assets/images/mavrixfy_icon.png",
       "bundleIdentifier": "com.mavrixfy.app",
       "buildNumber": "37000",
-      "runtimeVersion": "3.7.0-37000-sdk58-native-player3-audio-details1",
+      "runtimeVersion": "3.7.0-37000-sdk58-native-player3-audio-details1-playlist-region1",
       "bitcode": false,
       "usesAppleSignIn": true,
       "infoPlist": {
@@ -65,7 +65,7 @@
       "scheme": "mavrixfy",
       "package": "com.mavrixfy.app",
       "versionCode": 37000,
-      "runtimeVersion": "3.7.0-37000-sdk58-native-player4-audio-details1",
+      "runtimeVersion": "3.7.0-37000-sdk58-native-player4-audio-details1-playlist-region1-auto-quality1",
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/mavrixfy_icon_foreground.png",
@@ -74,6 +74,7 @@
       },
       "permissions": [
         "INTERNET",
+        "ACCESS_COARSE_LOCATION",
         "ACCESS_NETWORK_STATE",
         "WAKE_LOCK",
         "FOREGROUND_SERVICE",
@@ -84,7 +85,6 @@
         "com.google.android.gms.permission.AD_ID"
       ],
       "blockedPermissions": [
-        "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION",
         "android.permission.BLUETOOTH",
         "android.permission.BLUETOOTH_ADMIN",
@@ -98,6 +98,18 @@
     },
     "plugins": [
       "expo-router",
+      "expo-localization",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Mavrixfy uses your approximate location to suggest playlists in your country.",
+          "locationAlwaysPermission": false,
+          "locationAlwaysAndWhenInUsePermission": false,
+          "motionUsagePermission": false,
+          "locationFullAccuracyPermission": false,
+          "isIosReducedAccuracyByDefault": true
+        }
+      ],
       "expo-secure-store",
       "expo-status-bar",
       [

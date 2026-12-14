@@ -9,8 +9,13 @@ function load(path, imports = {}, globals = {}) {
   vm.runInNewContext(code, { module, exports: module.exports, AbortController, setTimeout, clearTimeout, ...globals, require: name => { if (name in imports) return imports[name]; throw new Error(name); } });
   return module.exports;
 }
+const searchUtils = load('src/lib/searchUtils.ts');
+const { buildHomeSections } = load('src/features/home/hooks/buildHomeSections.ts', {
+  '@/lib/musicLanguages': load('src/lib/musicLanguages.ts'),
+});
 const empty = { songs: [], artists: [], albums: [], playlists: [] };
-test('clearing recents follows pending writes and stays within the selected account', async () => {
+const sharedResults = { EMPTY_RESULTS: empty };
+test('clearing both histories follows pending writes and keeps other accounts intact', async () => {
   let account = 'a';
   const disk = new Map();
   const storage = load('src/lib/storage.ts', {
@@ -18,41 +23,56 @@ test('clearing recents follows pending writes and stays within the selected acco
     '@/lib/logger': { logger: { error() { } } },
     '@/lib/smartAutoplayConfig': {},
     '@/utils/idleTask': {}, react: {}, 'react-native': {},
-    './accountScope': { accountStorageKey: key => account + key, getAccountScope: () => ({ accountId: account }) },
+    './accountScope': { accountStorageKey: key => account + key, getAccountScope: () => ({ accountId: account }), isCurrentAccount: scope => scope.accountId === account },
     '@react-native-async-storage/async-storage': { getItem: async key => disk.get(key) ?? null, setItem: async (key, value) => disk.set(key, value) },
   });
   const old = storage.addSearchHistoryItem('Old search');
   const clear = storage.clearSearchHistory();
+  const oldPlay = storage.addRecentlyPlayed({ id: 'old', name: 'Old track', type: 'song' });
+  const clearPlays = storage.clearRecentlyPlayed();
   account = 'b';
   await storage.addSearchHistoryItem('Other account');
-  await Promise.all([old, clear]);
+  await storage.addRecentlyPlayed({ id: 'other', name: 'Other track', type: 'song' });
+  await Promise.all([old, clear, oldPlay, clearPlays]);
   assert.equal((await storage.getSearchHistory())[0].label, 'Other account');
+  assert.equal((await storage.getRecentlyPlayed())[0].id, 'other');
   account = 'a';
   assert.equal((await storage.getSearchHistory()).length, 0);
+  assert.equal((await storage.getRecentlyPlayed()).length, 0);
+  assert.equal(disk.get('a@mavrixfy_search_history'), '[]');
+  assert.equal(disk.get('a@mavrixfy_recently_played'), '[]');
+  const cleared = [];
+  const unsubscribe = storage.subscribeHistoryClear(history => cleared.push(history));
+  await storage.clearSearchHistory();
+  await storage.clearRecentlyPlayed();
+  unsubscribe();
+  assert.deepEqual(cleared, ['search', 'listening']);
 });
 test('search reducer starts with songs, clears stale rows while typing and keeps the selected tab on clear', () => {
-  const f = load('src/features/search/hooks/searchEngineReducer.ts', { '@/lib/searchRepository': { EMPTY_RESULTS: empty } });
+  const f = load('src/features/search/hooks/searchEngineReducer.ts', { '@/lib/searchResults': sharedResults });
   let state = f.createInitialSearchState(''); assert.equal(state.resultFilter, 'songs');
   state = f.searchScreenReducer(state, { type: 'SEARCH_SUCCESS', results: { ...empty, songs: [{ id: 'old' }] }, displayQuery: 'old' });
   state = f.searchScreenReducer(state, { type: 'SET_QUERY', query: 'a' });
-  assert.equal(state.results.songs.length, 0); assert.equal(state.suggestionsOpen, true);
-  state = f.searchScreenReducer(state, { type: 'SET_RESULT_FILTER', filter: 'albums' });
-  assert.equal(state.suggestionsOpen, false); assert.equal(state.searchLoading, true);
+  assert.equal(state.results.songs.length, 0); assert.equal(state.submittedQuery, '');
+  state = f.searchScreenReducer(state, { type: 'SET_RESULT_FILTER', filter: 'playlists' });
+  assert.equal(state.searchLoading, false);
   state = f.searchScreenReducer(state, { type: 'CLEAR_SEARCH' });
-  assert.equal(state.resultFilter, 'albums'); assert.equal(state.searchLoading, false);
+  assert.equal(state.resultFilter, 'playlists'); assert.equal(state.searchLoading, false);
 });
 test('search merges available catalogs and aborts before dispatching new work', async () => {
-  const calls = [], endpoints = []; let suggestionEndpoint;
+  const calls = [], endpoints = [];
   const song = { id: 'catalog', title: 'Catalog Song', artist: 'Artist' };
   const f = load('src/lib/searchRepository.ts', {
+    '@/lib/searchUtils': searchUtils, './searchResults': sharedResults,
     '@/services/spotify/SpotifyCatalogService': {
       searchLiveITunesSongs: async () => [{ id: 'sp_track', title: 'Featured Song', artist: 'Artist' }],
       searchSpotifyPlaylists: () => [], generateDynamicSpotifyPlaylists: () => [], SPOTIFY_PRESETS: [], SPOTIFY_PODCASTS: []
     },
-    '@/lib/api-config': { fetchAppApi: async path => { endpoints.push(path); return { ok: true, json: async () => ({ data: { results: path.startsWith('/search/songs') ? [song] : [] } }) }; } },
+    '@/lib/api-config': { fetchAppApi: async path => { endpoints.push(path); return { ok: true, json: async () => ({ data: { results: path.startsWith('/search/songs') ? [song] : [], topQuery: { results: [{ title: 'Unrelated popular song' }, { title: 'Ab cover' }] } } }) }; } },
     '@/lib/musicData': { convertJioSaavnSong: s => s }, '@/lib/musicLanguages': load('src/lib/musicLanguages.ts'), '@/utils/timeFormatters': {},
-    '@/services/youtube/YouTubeMusic': { searchYouTubeMusic: async (...args) => { calls.push(args); return { ...empty, songs: [{ id: 'youtube_abcdefghijk', title: 'Music Song', artist: 'Artist' }] }; } },
-    '@/utils/asyncUtils': { fetchJsonStrict: async (...args) => { suggestionEndpoint = args; return ['ab', ['ab', 'abc']]; } }
+    '@/services/youtube/YouTubeMusic': {
+      searchYouTubeMusic: async (...args) => { calls.push(args); return { ...empty, songs: [{ id: 'youtube_abcdefghijk', title: 'Music Song', artist: 'Artist' }] }; },
+    },
   });
   const result = await f.searchRepository(' ab ', 'songs');
   assert.equal(calls.length, 1); assert.equal(calls[0][0], 'ab'); assert.equal(calls[0][1], 'songs');
@@ -60,19 +80,17 @@ test('search merges available catalogs and aborts before dispatching new work', 
   assert.ok(endpoints.some(path => path.startsWith('/spotify/search') && path.includes('country=IN'))); assert.ok(endpoints.some(path => path.startsWith('/search/songs') && path.includes('country=IN')));
   const controller = new AbortController(); controller.abort(); await assert.rejects(f.searchRepository('ab', 'songs', controller.signal), /cancelled/);
   await f.searchRepository('   ', 'songs'); assert.equal(calls.length, 1);
-  assert.equal((await f.fetchYouTubeSuggestions('ab')).join(), 'ab,abc'); assert.match(suggestionEndpoint[0], /ds=yt&gl=IN&hl=en/); assert.equal(suggestionEndpoint[2], 4000);
 });
 
 test('home restores the artists row once while keeping Quick Picks first', () => {
-  const { buildHomeSections } = load('src/features/home/hooks/buildHomeSections.ts');
   const result = buildHomeSections('All', true, [], [{ id: 'artists', type: 'artists' }, { id: 'break', type: 'category' }]);
   assert.equal(result[0].type, 'youtube-quick-picks'); assert.equal(result.filter(row => row.type === 'artists').length, 1);
-  assert.equal(result.filter(row => row.type === 'category').length, 1);
+  assert.equal(result.filter(row => row.type === 'category').length, 0);
 });
 
 // Small hook harness exercises timers and request races without a device or network.
 function engineFixture() {
-  let slots = [], cursor = 0, pending = [], dirty = false, value, now = 0, serial = 0; const timers = new Map(), requests = [], suggestions = [];
+  let slots = [], cursor = 0, pending = [], dirty = false, value; const requests = [];
   const equal = (a, b) => a && b && a.length === b.length && a.every((x, i) => Object.is(x, b[i]));
   const react = {
     useRef(initial) { const i = cursor++; return slots[i] || (slots[i] = { current: initial }); },
@@ -84,88 +102,75 @@ function engineFixture() {
   };
   // Destructured hook functions must retain access to the harness.
   react.useCallback = (fn, deps) => react.useMemo(() => fn, deps);
-  const reducer = load('src/features/search/hooks/searchEngineReducer.ts', { '@/lib/searchRepository': { EMPTY_RESULTS: empty } });
+  const reducer = load('src/features/search/hooks/searchEngineReducer.ts', { '@/lib/searchResults': sharedResults });
   const noop = () => { }; const scroll = { handleHeaderScroll: noop, resetHeaderElevation: noop }; const push = noop, play = noop;
   const imports = {
     react, 'expo-router': { useRouter: () => ({ push }), useFocusEffect: noop }, 'react-native': { Platform: { OS: 'android' }, Keyboard: { dismiss: noop } },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0 }) }, '@/components/AppTopHeader': { useAppTopHeaderScrollElevation: () => scroll },
     '@/contexts/NetworkContext': { useNetwork: () => ({ isOnline: true }), useOnReconnect: noop }, '@/contexts/PlayerContext': { usePlayerRowActions: () => ({ playSong: play }) },
     '@/lib/musicData': {}, '@/lib/searchUtils': { normalizeText: s => s.toLowerCase() }, '@/services/youtube/YouTubeMusic': { clearYouTubeSearchCache: noop },
-    '@/lib/storage': { addSearchHistoryItem: async () => [] }, '../types': { getRouteSearchQuery: () => '', normalizeRecentSearchLabel: s => s.trim(), normalizeSearchSuggestionList: s => s, STITCH_BROWSE_CATEGORIES: [], toRecentSearchItems: s => s },
-    './searchEngineReducer': reducer, '@/lib/searchRepository': { searchRepository: (q, filter, signal, onPartial) => new Promise(resolve => requests.push({ q, filter, signal, onPartial, resolve })), fetchYouTubeSuggestions: (q, signal) => new Promise(resolve => suggestions.push({ q, signal, resolve })) }
+    '@/lib/storage': { addSearchHistoryItem: async () => [], subscribeHistoryClear: () => noop }, '../types': { getRouteSearchQuery: () => '', normalizeRecentSearchLabel: s => s.trim(), normalizeSearchSuggestionList: s => s, STITCH_BROWSE_CATEGORIES: [], toRecentSearchItems: s => s },
+    './searchEngineReducer': reducer, '@/services/youtube/YouTubeMusic': { searchYouTubeMusic: (q, filter, signal) => new Promise(resolve => requests.push({ q, filter, signal, resolve })) }
   };
   const module = { exports: {} };
   const code = ts.transpileModule(fs.readFileSync('src/features/search/hooks/useSearchEngine.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   vm.runInNewContext(code, {
     module, exports: module.exports, AbortController, require: n => { if (n in imports) return imports[n]; throw new Error(n); },
-    setTimeout: (fn, ms) => { const id = ++serial; timers.set(id, { fn, at: now + ms }); return id; }, clearTimeout: id => timers.delete(id)
   });
   function render() { let count = 0; do { dirty = false; cursor = 0; value = module.exports.useSearchEngine({}); const work = pending; pending = []; work.forEach(fn => fn()); if (++count > 20) throw new Error('render loop'); } while (dirty); return value; }
-  return { render, requests, suggestions, advance(ms) { now += ms; for (const [id, t] of [...timers]) if (t.at <= now) { timers.delete(id); t.fn(); } return render(); }, async settle() { await new Promise(resolve => setImmediate(resolve)); return render(); } };
+  return { render, requests, async settle() { await new Promise(resolve => setImmediate(resolve)); return render(); } };
 }
-test('search debounces, rejects stale responses and restarts after rapid tab reversal', async () => {
-  const f = engineFixture(); f.render().handleChangeText('cha'); f.render(); f.advance(119); assert.equal(f.suggestions.length, 0);
-  f.advance(1); assert.equal(f.suggestions.length, 1); assert.equal(f.requests.length, 0);
-  f.advance(99); assert.equal(f.requests.length, 0); f.advance(1); assert.equal(f.requests.length, 1); assert.equal(f.requests[0].filter, 'songs');
-  f.render().handleChangeText('chaleya'); f.render(); assert.equal(f.requests[0].signal.aborted, true);
-  f.requests[0].resolve({ ...empty, songs: [{ id: 'stale' }] }); assert.equal((await f.settle()).songResults.length, 0);
-  f.advance(400); assert.equal(f.requests.length, 2);
-  f.render().handleResultFilterSelect('albums'); f.render();
-  f.render().handleResultFilterSelect('songs'); f.render(); f.advance(0);
-  assert.equal(f.requests.length, 3); assert.equal(f.requests[2].filter, 'songs');
-  f.requests[2].resolve({ ...empty, songs: [{ id: 'fresh' }] }); assert.equal((await f.settle()).songResults[0].id, 'fresh');
-  f.render().handleClear(); f.render(); f.advance(500); assert.equal(f.render().songResults.length, 0);
-});
-
-test('submit searches immediately and a late autocomplete response cannot reopen suggestions', async () => {
-  const f = engineFixture(); f.render().handleChangeText('chaleya'); f.render(); f.advance(120);
-  f.render().handleSubmitSearch(); f.render(); assert.equal(f.requests.length, 1);
-  f.suggestions[0].resolve(['chaleya song']); await f.settle();
-  assert.equal(f.render().suggestionsOpen, false); f.advance(400); assert.equal(f.requests.length, 1);
-  f.requests[0].resolve({ ...empty, songs: [{ id: 'played' }] }); assert.equal((await f.settle()).songResults[0].id, 'played');
+test('search waits for submit and discards stale results across typing and tabs', async () => {
+  const f = engineFixture();
+  f.render().handleChangeText('alfaz');
+  assert.equal(f.render().submittedQuery, '');
+  assert.equal(f.requests.length, 0);
+  f.render().handleSubmitSearch(); f.render();
+  assert.equal(f.requests[0].q, 'alfaz');
+  f.render().handleChangeText('alfaaz'); f.render();
+  assert.equal(f.requests[0].signal.aborted, true);
+  f.requests[0].resolve({ ...empty, songs: [{ id: 'stale' }] });
+  assert.equal((await f.settle()).songResults.length, 0);
+  f.render().handleSubmitSearch(); f.render();
+  f.render().handleResultFilterSelect('playlists'); f.render();
+  assert.equal(f.requests[1].signal.aborted, true);
+  assert.equal(f.requests[2].filter, 'playlists');
+  assert.equal(f.requests[2].q, 'alfaaz');
+  f.render().handleResultFilterSelect('artists'); f.render();
+  assert.equal(f.requests[2].signal.aborted, true);
+  assert.equal(f.requests[3].filter, 'artists');
+  f.requests[3].resolve({ ...empty, artists: [{ id: 'artist', name: 'Neel Ugale' }] });
+  assert.equal((await f.settle()).artistResults[0].name, 'Neel Ugale');
 });
 
 test('search tab pager utilities map filters cleanly, clamp swipe bounds, and build accessible labels', () => {
   const u = load('src/features/search/components/searchTabPagerUtils.ts', {
-    '../types': { RESULT_FILTERS: [{ key: 'songs', label: 'Songs' }, { key: 'artists', label: 'Artists' }, { key: 'albums', label: 'Albums' }, { key: 'playlists', label: 'Playlists' }] },
+    '../types': { RESULT_FILTERS: [{ key: 'songs', label: 'Songs' }, { key: 'artists', label: 'Artists' }, { key: 'playlists', label: 'Playlists' }] },
   });
-  assert.deepEqual(u.SEARCH_TAB_FILTERS, ['songs', 'artists', 'albums', 'playlists']);
+  assert.deepEqual(u.SEARCH_TAB_FILTERS, ['songs', 'artists', 'playlists']);
   assert.equal(u.getSearchTabIndex('songs'), 0);
   assert.equal(u.getSearchTabIndex('artists'), 1);
-  assert.equal(u.getSearchTabIndex('albums'), 2);
-  assert.equal(u.getSearchTabIndex('playlists'), 3);
+  assert.equal(u.getSearchTabIndex('albums'), 0);
+  assert.equal(u.getSearchTabIndex('playlists'), 2);
   assert.equal(u.getSearchTabIndex('all'), 0);
   assert.equal(u.getSearchTabFilter(-2), 'songs');
-  assert.equal(u.getSearchTabFilter(1.6), 'albums');
+  assert.equal(u.getSearchTabFilter(1.6), 'playlists');
   assert.equal(u.getSearchTabFilter(9), 'playlists');
   assert.equal(u.resolveSettledPageIndex(390, 400), 1);
   assert.equal(u.resolveSettledPageIndex(-50, 400), 0);
-  assert.equal(u.resolveSettledPageIndex(2000, 400), 3);
+  assert.equal(u.resolveSettledPageIndex(2000, 400), 2);
   assert.equal(u.resolveSettledPageIndex(100, 0), 0);
   assert.equal(u.buildSearchRowAccessibilityLabel('artists', 'Arijit Singh', 'Artist'), 'Arijit Singh, Artist');
-  assert.equal(u.buildSearchRowAccessibilityLabel('albums', 'Rockstar', 'A.R. Rahman • 2011'), 'Rockstar, Album, A.R. Rahman • 2011');
   assert.equal(u.buildSearchRowAccessibilityLabel('playlists', 'Top Hits', 'Curated'), 'Top Hits, Playlist, Curated');
 });
 
-test('a matching catalog entity leads suggestions even if autocomplete returns no queries', async () => {
-  const f = engineFixture();
-  f.render().handleChangeText('chaleya'); f.render(); f.advance(400);
-  f.suggestions[0].resolve([]);
-  f.requests[0].resolve({ ...empty, songs: [{ id: 'track', title: 'Chaleya' }] });
-  const result = await f.settle();
-  assert.equal(result.suggestionsOpen, true);
-  assert.equal(result.suggestionRows[0].kind, 'song');
-  assert.equal(result.suggestionRows[0].song.id, 'track');
-  result.handleChangeText('other'); f.render();
-  assert.equal(f.render().suggestionRows.length, 0);
-});
-
-function repositoryFixture() {
+function repositoryFixture(fastSongs = [{ id: 'fast', title: 'Fast song', artist: 'Artist' }]) {
   const timers = new Map(); let serial = 0, slowResolve, signal, ytCalls = 0;
   const partials = [];
   const repo = load('src/lib/searchRepository.ts', {
+    '@/lib/searchUtils': searchUtils, './searchResults': sharedResults,
     '@/services/spotify/SpotifyCatalogService': {
-      searchLiveITunesSongs: async () => [{ id: 'fast', title: 'Fast song', artist: 'Artist' }],
+      searchLiveITunesSongs: async () => fastSongs,
       searchSpotifyPlaylists: () => [], generateDynamicSpotifyPlaylists: () => [], SPOTIFY_PRESETS: [], SPOTIFY_PODCASTS: [],
     },
     '@/lib/api-config': { fetchAppApi: async () => ({ ok: false }) },
@@ -174,6 +179,36 @@ function repositoryFixture() {
   }, { setTimeout: (fn, ms) => { const id = ++serial; timers.set(id, { fn, ms }); return id; }, clearTimeout: id => timers.delete(id) });
   return { repo, partials, timers, get signal() { return signal; }, get calls() { return ytCalls; }, resolve: r => slowResolve(r) };
 }
+
+test('search ranks the most popular direct song match ahead of related names and first-arriving duplicates', async () => {
+  const f = repositoryFixture([
+    { id: 'unscored', title: 'Chaleya', artist: 'Arijit Singh' },
+    { id: 'related', title: 'Chaleya Remix', artist: 'DJ', playCount: 900_000_000 },
+  ]);
+  const pending = f.repo.searchRepository('chaleya', 'songs');
+  f.resolve({ ...empty, songs: [
+    { id: 'other', title: 'Chaleya', artist: 'Other Artist', playCount: 1_000_000 },
+    { id: 'popular', title: 'Chaleya', artist: 'Arijit Singh', playCount: 100_000_000 },
+  ] });
+  assert.deepEqual(Array.from((await pending).songs, song => song.id), ['popular', 'other', 'related']);
+});
+
+test('song and artist queries keep Unicode titles and give full matches priority', () => {
+  const songs = [
+    { id: 'related', title: 'காதல் காதல்', artist: 'Other', playCount: 1_000_000_000 },
+    { id: 'exact', title: 'காதல்', artist: 'அனிருத்' },
+  ];
+  assert.equal(searchUtils.rankSongs(songs, 'காதல்')[0].id, 'exact');
+  assert.equal(searchUtils.rankSongs(songs, 'காதல் அனிருத்')[0].id, 'exact');
+});
+
+test('a soundtrack credit does not demote the popular recording below an exact namesake', () => {
+  const songs = [
+    { id: 'namesake', title: 'Chaleya', artist: 'Other Artist', playCount: 1_000 },
+    { id: 'soundtrack', title: 'Chaleya (From "Jawan")', artist: 'Arijit Singh', playCount: 100_000_000 },
+  ];
+  assert.equal(searchUtils.rankSongs(songs, 'Chaleya')[0].id, 'soundtrack');
+});
 
 test('fast catalog rows publish before a slow provider; completed searches are cached', async () => {
   const f = repositoryFixture(); let done = false;
@@ -200,14 +235,6 @@ test('search budget releases loading even when a provider ignores cancellation',
   assert.equal(f.partials.length, count); assert.equal(result.songs.length, 1); assert.equal(f.timers.size, 0);
 });
 
-test('partial rows appear while loading and stale partial callbacks cannot replace a new query', async () => {
-  const f = engineFixture(); f.render().handleChangeText('first'); f.render(); f.advance(220);
-  f.requests[0].onPartial({ ...empty, songs: [{ id: 'fast' }] }); let state = f.render();
-  assert.equal(state.songResults[0].id, 'fast'); assert.equal(state.searchLoading, true);
-  state.handleChangeText('second'); f.render();
-  f.requests[0].onPartial({ ...empty, songs: [{ id: 'stale' }] }); assert.equal(f.render().songResults.length, 0);
-});
-
 test('cancelled API calls never retry or leak attempt timers', async () => {
   let calls = 0; const timers = new Set();
   const api = load('src/lib/api-config.ts', {
@@ -230,6 +257,7 @@ test('music language ranking applies India bias and user-selected languages acro
 
   const musicLanguages = langs;
   const repo = load('src/lib/searchRepository.ts', {
+    '@/lib/searchUtils': searchUtils, './searchResults': sharedResults,
     '@/services/spotify/SpotifyCatalogService': {
       searchLiveITunesSongs: async () => [
         { id: 'sp_en', title: 'Love Story', artist: 'Taylor', language: 'english', genre: 'Pop' },
@@ -271,29 +299,9 @@ test('music language ranking applies India bias and user-selected languages acro
   assert.equal(cachedSongs.artists.length, 0);
 
   // buildHomeSections allows selected regional sections while excluding unselected ones
-  const { buildHomeSections } = load('src/features/home/hooks/buildHomeSections.ts');
   const tamilSection = { id: 'youtube-regional-tamil', title: 'Tamil Trending', songs: [], playlists: [{ id: 'p1', name: 'Tamil Hits', coverUrl: '', songCount: 10, url: '', description: '', source: 'youtube' }] };
   const bhojpuriSection = { id: 'youtube-regional-bhojpuri', title: 'Bhojpuri Hits', songs: [], playlists: [{ id: 'p2', name: 'Bhojpuri', coverUrl: '', songCount: 10, url: '', description: '', source: 'youtube' }] };
-  const rows = buildHomeSections('All', true, [], [], [tamilSection, bhojpuriSection], false, ['hindi', 'tamil']);
-  assert.ok(rows.some((r) => r.id === tamilSection.id));
-  assert.ok(!rows.some((r) => r.id === bhojpuriSection.id));
-});
-
-test('suggestionRows surface songs, artists, albums, and playlists together', async () => {
-  const f = engineFixture();
-  f.render().handleChangeText('arijit'); f.render(); f.advance(400);
-  f.suggestions[0].resolve(['arijit singh songs']);
-  f.requests[0].resolve({
-    songs: [{ id: 's1', title: 'Arijit Mashup', artist: 'Arijit Singh' }],
-    artists: [{ id: 'ar1', name: 'Arijit Singh', image: [] }],
-    albums: [{ id: 'al1', name: 'Arijit Live', image: [], songCount: 8 }],
-    playlists: [{ id: 'pl1', name: 'This Is Arijit Singh', image: [], songCount: 50 }],
-  });
-  const result = await f.settle();
-  const kinds = new Set(result.suggestionRows.map((row) => row.kind));
-  assert.ok(kinds.has('song'));
-  assert.ok(kinds.has('artist'));
-  assert.ok(kinds.has('album'));
-  assert.ok(kinds.has('playlist'));
-  assert.ok(kinds.has('query'));
+  const rows = buildHomeSections('All', true, [], [], [tamilSection, bhojpuriSection], ['hindi', 'tamil']);
+  assert.ok(rows.some((r) => r.id === `playlists-${tamilSection.id}`));
+  assert.ok(!rows.some((r) => r.id === `playlists-${bhojpuriSection.id}`));
 });

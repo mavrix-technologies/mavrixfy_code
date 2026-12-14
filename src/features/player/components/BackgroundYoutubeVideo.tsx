@@ -43,6 +43,7 @@ function NativeVisual({ videoId, stream, active, initialOffsetMs, onFirstFrame, 
     instance.loop = true;
     instance.muted = true;
     instance.volume = 0;
+    instance.audioTrack = null;
     instance.audioMixingMode = "mixWithOthers";
     instance.showNowPlayingNotification = false;
     instance.staysActiveInBackground = false;

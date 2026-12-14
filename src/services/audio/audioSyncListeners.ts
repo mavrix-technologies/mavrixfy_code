@@ -241,7 +241,9 @@ export function useAudioSyncListeners({
         const youtubeStream = !localTrack && activeSong && isYouTubeSong(activeSong) ? peekYouTubeStream(activeSong) : undefined;
         if (youtubeStream) {
           const bitrate = Number.isFinite(youtubeStream.bitrate) && youtubeStream.bitrate > 0 ? Math.round(youtubeStream.bitrate / 1000) : 0;
-          setPlaybackQuality?.((previous) => ({ ...previous, actualBitrate: bitrate, codec: youtubeStream.codec,
+          const tier = youtubeStream.requestedQuality;
+          const effective = tier === "low" || tier === "medium" || tier === "high" ? tier : undefined;
+          setPlaybackQuality?.((previous) => ({ ...previous, effective, actualBitrate: bitrate, codec: youtubeStream.codec,
             qualityLabel: `${bitrate > 0 ? `${bitrate}kbps` : "Original audio"}${youtubeStream.codec ? ` · ${youtubeStream.codec}` : ""}`, isFallback: false }));
         }
 

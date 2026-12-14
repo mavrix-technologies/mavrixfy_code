@@ -6,10 +6,13 @@ const ts = require("typescript");
 const { fixture: playerFixture, tick } = require("./helpers/audio-player-fixture.cjs");
 const track = { videoId: "abcdefghijk", title: "Same title", artist: "Same artist", coverUrl: "", duration: 180 };
 
-test("refresh rotates real home catalog windows without modifying IDs, duplicates or chart order", async () => {
+test("refresh fetches Home again and displays the provider's current catalog order", async () => {
   const playlists = Array.from({ length: 30 }, (_, index) => ({ id: `PL${index}`, name: `Playlist ${index}`, coverUrl: "", songCount: 1 }));
   let requests = 0;
-  const f = fixture({ home: async () => { requests++; return { songs: [], playlists, sections: [{ id: 'mixes', title: 'Mixes', songs: [], playlists }] }; } });
+  const f = fixture({ home: async () => {
+    const items = ++requests === 1 ? playlists : [playlists[28], ...playlists.filter(item => item !== playlists[28])];
+    return { songs: [], playlists: items, sections: [{ id: 'mixes', title: 'Mixes', songs: [], playlists: items }] };
+  } });
   const first = await f.loadYouTubeHome();
   const cached = await f.loadYouTubeHome();
   assert.equal(requests, 1);
@@ -17,12 +20,42 @@ test("refresh rotates real home catalog windows without modifying IDs, duplicate
   f.clearYouTubeHomeCache();
   const refreshed = await f.loadYouTubeHome();
   assert.equal(requests, 2);
-  assert.notEqual(first.sections[0].playlists[0].id, refreshed.sections[0].playlists[0].id);
-  assert.ok(refreshed.sections[0].playlists.some(item => !first.sections[0].playlists.some(old => old.id === item.id)));
+  assert.equal(first.sections[0].playlists[0].id, 'youtube_playlist_PL0');
+  assert.equal(refreshed.sections[0].playlists[0].id, 'youtube_playlist_PL28');
+  assert.equal(refreshed.sections[0].playlists[1].id, 'youtube_playlist_PL0');
   assert.equal(new Set(refreshed.playlists.map(item => item.id)).size, 30);
   assert.equal(playlists[0].id, 'PL0');
 });
 
+test("regional playlist suggestions forward the country and contain no songs or albums", async () => {
+  const requests = [];
+  const f = fixture({ home: async (_id, _onPage, country) => {
+    requests.push(country);
+    const playlists = [{ id: "PLmix", name: "Local mix" }, { id: "MPREalbum", name: "New album", kind: "album" }];
+    return { songs: [track], playlists, sections: [{ id: "mixed", title: "Mix", songs: [track], playlists }] };
+  } });
+  const sections = await f.loadYouTubePlaylistSuggestions("JP");
+  assert.deepEqual(requests, ["JP"]);
+  assert.deepEqual(Array.from(sections[0].playlists, item => item.id), ["youtube_playlist_PLmix"]);
+  assert.equal(sections[0].songs.length, 0);
+});
+
+test("an empty or album-only regional Home falls back to its country charts", async () => {
+  const events = [];
+  const f = fixture({
+    home: async (_id, _onPage, country) => {
+      events.push(`home-${country}`);
+      return { sections: [{ id: "albums", title: "Albums", songs: [track], playlists: [{ id: "MPREalbum", kind: "album" }] }] };
+    },
+    playlistCharts: async country => {
+      events.push(`charts-${country}`);
+      return { sections: [{ id: "video-charts", title: "Video charts", songs: [], playlists: [{ id: "PLchart" }] }] };
+    },
+  });
+  assert.equal((await f.loadYouTubePlaylistSuggestions("JP"))[0].playlists[0].id, "youtube_playlist_PLchart");
+  await f.loadYouTubePlaylistSuggestions("IN", undefined, true);
+  assert.deepEqual(events, ["home-JP", "charts-JP", "charts-IN"]);
+});
 
 test("optional JioSaavn source uses the shared timeline/cache and OFF restores YouTube", async () => {
   let attempts = 0;
@@ -67,6 +100,25 @@ test("empty or failed optional lookup retains original YouTube resolution", asyn
     assert.equal(f.calls.length, 1);
   }
 });
+
+for (const quality of ["medium", "high"]) {
+  test(`${quality} compares a 131 kbps preferred match with the original when a better source is available`, async () => {
+    const preferred = { videoId: track.videoId, url: "https://aac.saavncdn.com/audio.mp4", expiresAt: 1300000,
+      headers: {}, bitrate: 131000, codec: "aac", clientProfile: "JIOSAAVN", resolutionId: "jiosaavn:catalog" };
+    const original = { ...preferred, url: "https://media.example/track", bitrate: 256000, clientProfile: "WEB" };
+    const resolver = { resolveBestJioSaavnStream: async () => ({ ...preferred }) };
+    for (const bitrate of [256000, 163060, 128000]) {
+      const f = fixture({ resolveStream: async () => ({ ...original, bitrate }) }, "android", true, resolver);
+      const result = await f.resolveYouTubeStream(f.normalizeYouTubeTrack(track), quality, true);
+      assert.equal(result.bitrate, Math.max(bitrate, 131000));
+      assert.equal(result.clientProfile, bitrate > 131000 ? "WEB" : "JIOSAAVN");
+    }
+    const offlineOriginal = fixture({ resolveStream: async () => { throw new Error("Stream unavailable"); } }, "android", true, resolver);
+    const fallback = await offlineOriginal.resolveYouTubeStream(offlineOriginal.normalizeYouTubeTrack(track), quality, true);
+    assert.equal(fallback.clientProfile, "JIOSAAVN");
+    assert.equal(fallback.bitrate, 131000);
+  });
+}
 
 test("extractor aggregate errors retain timeout and network classification", () => {
   const f = fixture();
@@ -128,7 +180,8 @@ function fixture(overrides = {}, platform = "android", installed = true, preferr
       if (name === "./YouTubeArtwork") return require("./helpers/youtube-artwork-fixture.cjs");
       if (name === "../audio/audioTimeline") return require("./helpers/audio-timeline-fixture.cjs");
       if (name === "./SharedYouTubeTransport") return { sharedYouTubeTransport: native };
-      if (name === "../audio/preferredJioSaavnStream") return { preferredJioSaavnStream: preferredStream };
+      if (name === "../audio/preferredJioSaavnStream") return typeof preferredStream === "function"
+        ? { preferredJioSaavnStream: preferredStream } : preferredStream;
       throw new Error(name);
     } });
   return { ...module.exports, calls, cancelled, rejected, advance: ms => now += ms };

@@ -3,7 +3,6 @@ import { cancelAnimation, Easing, useReducedMotion, useSharedValue, withRepeat, 
 
 export const HomeRefreshProgress = createContext<{
   progress: SharedValue<number>;
-  suggestedIds?: ReadonlySet<string>;
 } | null>(null);
 
 export function useHomeRefreshActivity(refreshing: boolean) {
