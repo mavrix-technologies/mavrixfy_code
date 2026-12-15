@@ -35,7 +35,7 @@ let resolvedMusicApiUrl: string =
 let resolvedAppApiUrl: string =
   normalizeApiUrl(process.env.EXPO_PUBLIC_APP_API_URL) || resolvedMusicApiUrl;
 
-let isHydrated = false;
+let hydration: Promise<void> | null = null;
 let isFetching = false;
 let initialized = false;
 
@@ -49,8 +49,12 @@ const listeners = new Set<RemoteConfigListener>();
 // Hydrate cached values from AsyncStorage as early as possible
 void hydrateFromStorage();
 
-async function hydrateFromStorage(): Promise<void> {
-  if (isHydrated) return;
+function hydrateFromStorage(): Promise<void> {
+  hydration ||= loadCachedConfig();
+  return hydration;
+}
+
+async function loadCachedConfig(): Promise<void> {
   try {
     const [cachedMusic, cachedApp] = await Promise.all([
       AsyncStorage.getItem(STORAGE_KEY_MUSIC_API),
@@ -63,9 +67,8 @@ async function hydrateFromStorage(): Promise<void> {
     if (cachedApp?.trim()) {
       resolvedAppApiUrl = normalizeUrl(cachedApp.trim());
     }
-    isHydrated = true;
   } catch {
-    isHydrated = true;
+    // Keep the synchronous defaults when storage is unavailable.
   }
 }
 
@@ -120,8 +123,6 @@ async function performFetch(): Promise<boolean> {
       signal: controller.signal,
     });
 
-    clearTimeout(timeoutId);
-
     if (!response.ok) {
       logger.warn(`[RemoteConfig] Fetch returned status ${response.status}`);
       return false;
@@ -154,7 +155,7 @@ async function performFetch(): Promise<boolean> {
           resolvedMusicApiUrl = normalizedMusic;
           changed = true;
         }
-        void AsyncStorage.setItem(STORAGE_KEY_MUSIC_API, normalizedMusic);
+        void AsyncStorage.setItem(STORAGE_KEY_MUSIC_API, normalizedMusic).catch(() => {});
       }
 
       if (appUrl?.trim()) {
@@ -163,10 +164,10 @@ async function performFetch(): Promise<boolean> {
           resolvedAppApiUrl = normalizedApp;
           changed = true;
         }
-        void AsyncStorage.setItem(STORAGE_KEY_APP_API, normalizedApp);
+        void AsyncStorage.setItem(STORAGE_KEY_APP_API, normalizedApp).catch(() => {});
       }
 
-      void AsyncStorage.setItem(STORAGE_KEY_LAST_FETCH, Date.now().toString());
+      void AsyncStorage.setItem(STORAGE_KEY_LAST_FETCH, Date.now().toString()).catch(() => {});
 
       if (changed) {
         notifyListeners();
@@ -177,13 +178,14 @@ async function performFetch(): Promise<boolean> {
 
     return false;
   } catch (err: any) {
-    clearTimeout(timeoutId);
     if (err?.name === "AbortError") {
       logger.warn("[RemoteConfig] Fetch timed out (6s)");
     } else {
       logger.warn("[RemoteConfig] Fetch error:", err);
     }
     return false;
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
 
@@ -226,6 +228,7 @@ export async function initRemoteConfig(force = false): Promise<void> {
  * Force fetch immediately (bypasses TTL). Useful for settings or admin refresh.
  */
 export async function fetchRemoteConfigNow(): Promise<boolean> {
+  await hydrateFromStorage();
   return await performFetch();
 }
 

@@ -4,6 +4,18 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const ts = require('typescript');
 
+test('iOS permits native landscape requests while retaining portrait launch orientation', () => {
+  const config = require('../app.config.js')({ config: {} });
+  for (const key of ['UISupportedInterfaceOrientations', 'UISupportedInterfaceOrientations~ipad']) {
+    const supported = config.ios.infoPlist[key];
+    assert.ok(supported.includes('UIInterfaceOrientationPortrait'));
+    assert.ok(supported.includes('UIInterfaceOrientationLandscapeLeft'));
+    assert.ok(supported.includes('UIInterfaceOrientationLandscapeRight'));
+  }
+  const orientationPlugin = config.plugins.find(plugin => Array.isArray(plugin) && plugin[0] === 'expo-screen-orientation');
+  assert.equal(orientationPlugin[1].initialOrientation, 'PORTRAIT_UP');
+});
+
 function notificationFixture(platform, expoGo) {
   let imports = 0, handlers = 0;
   const module = { exports: {} };

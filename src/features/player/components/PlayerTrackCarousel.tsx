@@ -33,7 +33,6 @@ export interface PlayerTrackCarouselProps {
   artworkQueue: ArtworkQueueItem[];
   cardWidth?: number;
   cardGap?: number;
-  pageWidth?: number;
   pageSnapInterval: number;
   sideInset?: number;
   artworkSize: number;
@@ -57,7 +56,6 @@ export const PlayerTrackCarousel = React.memo(function PlayerTrackCarousel({
   artworkQueue,
   cardWidth,
   cardGap,
-  pageWidth,
   pageSnapInterval,
   sideInset,
   artworkSize,

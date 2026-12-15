@@ -18,7 +18,6 @@ import {
 
 export interface PingPongScrollProps {
   text: string;
-  className?: string;
   style?: StyleProp<TextStyle>;
   velocity?: number;
   paused?: boolean;
@@ -31,7 +30,6 @@ export interface PingPongScrollProps {
 
 export const PingPongScroll: React.FC<PingPongScrollProps> = ({
   text,
-  className,
   style,
   velocity = 15,
   paused = false,

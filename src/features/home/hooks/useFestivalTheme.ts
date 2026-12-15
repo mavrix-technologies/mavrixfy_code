@@ -27,7 +27,7 @@ export function useFestivalTheme() {
     let receivedLiveTheme = false;
 
     // 1. Read cached theme immediately
-    void getCachedFestivalTheme(isDevOrAdmin).then((cached) => {
+    void getCachedFestivalTheme().then((cached) => {
       if (isMounted && !receivedLiveTheme) {
         setTheme(cached);
         prefetchBannerImage(cached.backgroundImageUrl);

@@ -18,7 +18,6 @@ import type { ArtworkQueueItem } from "../components/PlayerArtworkViews";
 import { useArtworkPalette } from "@/lib/colorExtractor";
 import { resolveLightAmbientPalette } from "@/lib/colorMath";
 import { useBackgroundVisualVideo } from "./useBackgroundVisualVideo";
-import { useDevTrackHelper } from "./useDevTrackHelper";
 import { usePlayerLayoutMetrics } from "./usePlayerLayoutMetrics";
 import { usePlayerLiveQueue } from "./usePlayerLiveQueue";
 
@@ -67,7 +66,6 @@ export function useLegacyPlayerViewState(interactionReady: boolean, viewport: { 
 
   const artworkPalette = useArtworkPalette(screenSong?.coverUrl);
 
-  const { isLoadingDevTrack, handleLoadDevTrack } = useDevTrackHelper(playSong);
 
   useEffect(() => {
     if (prevSongIdRef.current !== currentSong?.id) {
@@ -121,7 +119,6 @@ export function useLegacyPlayerViewState(interactionReady: boolean, viewport: { 
     trackSwipeSnapInterval,
     trackSwipeSideInset,
     playerIconBtnStyle,
-    songDetailActionBtnStyle,
     prevNextBtnSizeStyle,
     trackSwipePageWidth,
   } = usePlayerLayoutMetrics(screenWidth, screenHeight, insets);
@@ -230,8 +227,6 @@ export function useLegacyPlayerViewState(interactionReady: boolean, viewport: { 
     screenSong,
     playbackState,
     artworkPalette,
-    isLoadingDevTrack,
-    handleLoadDevTrack,
     isProgressSeeking,
     setIsProgressSeeking,
     interactionReady,
@@ -256,7 +251,6 @@ export function useLegacyPlayerViewState(interactionReady: boolean, viewport: { 
     trackSwipeSnapInterval,
     trackSwipeSideInset,
     playerIconBtnStyle,
-    songDetailActionBtnStyle,
     prevNextBtnSizeStyle,
     trackSwipePageWidth,
     artworkQueue,

@@ -63,17 +63,6 @@ export function usePlayerLayoutMetrics(
     [ctrlBtnBase]
   );
 
-  const songDetailActionBtnStyle = useMemo(
-    () => ({
-      width: songDetailActionSize,
-      height: songDetailActionSize,
-      borderRadius: songDetailActionSize / 2,
-      backgroundColor: "transparent",
-      borderColor: "transparent",
-    }),
-    [songDetailActionSize]
-  );
-
   const prevNextBtnSizeStyle = useMemo(
     () => ({
       width: prevNextButtonSize,
@@ -107,7 +96,6 @@ export function usePlayerLayoutMetrics(
     trackSwipeSnapInterval,
     trackSwipeSideInset,
     playerIconBtnStyle,
-    songDetailActionBtnStyle,
     prevNextBtnSizeStyle,
     trackSwipePageWidth,
   };

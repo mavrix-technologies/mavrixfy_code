@@ -48,6 +48,54 @@ interface RateLimitData {
   blockedUntil: number;
 }
 
+const sessionState = new Map<string, RateLimitData>();
+const pendingOperations = new Map<string, Promise<unknown>>();
+const MAX_SESSION_ENTRIES = 512;
+
+// Serialize the complete read/update/write cycle so simultaneous taps cannot
+// each consume the same remaining attempt. Clearing participates in this queue.
+function withRateLimitLock<T>(key: string, operation: () => Promise<T>): Promise<T> {
+  const previous = pendingOperations.get(key) || Promise.resolve();
+  const next = previous.catch(() => {}).then(operation);
+  pendingOperations.set(key, next);
+  return next.finally(() => {
+    if (pendingOperations.get(key) === next) pendingOperations.delete(key);
+  });
+}
+
+async function readRateLimit(key: string, now: number): Promise<RateLimitData> {
+  const cached = sessionState.get(key);
+  if (cached) return cached;
+  try {
+    const raw = await AsyncStorage.getItem(key);
+    const parsed = raw ? JSON.parse(raw) : null;
+    return {
+      attempts: Array.isArray(parsed?.attempts)
+        ? parsed.attempts.filter((time: unknown): time is number => typeof time === 'number' && Number.isFinite(time) && time >= 0 && time <= now)
+        : [],
+      blockedUntil: typeof parsed?.blockedUntil === 'number' && Number.isFinite(parsed.blockedUntil) && parsed.blockedUntil > 0
+        ? parsed.blockedUntil : 0,
+    };
+  } catch {
+    return { attempts: [], blockedUntil: 0 };
+  }
+}
+
+function rememberRateLimit(key: string, data: RateLimitData): void {
+  sessionState.delete(key);
+  sessionState.set(key, data);
+  if (sessionState.size > MAX_SESSION_ENTRIES) sessionState.delete(sessionState.keys().next().value!);
+}
+
+async function saveRateLimit(key: string, data: RateLimitData): Promise<void> {
+  rememberRateLimit(key, data);
+  try {
+    await AsyncStorage.setItem(key, JSON.stringify(data));
+  } catch {
+    // Enforce the session state even if persistent storage is full/unavailable.
+  }
+}
+
 /**
  * Check if an action is rate limited
  * @param action Action identifier (e.g., 'auth:login')
@@ -66,54 +114,41 @@ export async function checkRateLimit(
   }
 
   const key = `ratelimit:${action}${identifier ? ':' + identifier : ''}`;
-  const dataStr = await AsyncStorage.getItem(key);
-  const now = Date.now();
+  return withRateLimitLock(key, async () => {
+    const now = Date.now();
+    const data = await readRateLimit(key, now);
 
-  let data: RateLimitData = dataStr
-    ? JSON.parse(dataStr)
-    : { attempts: [], blockedUntil: 0 };
-
-  // Check if currently blocked
-  if (data.blockedUntil && now < data.blockedUntil) {
-    const retryAfter = Math.ceil((data.blockedUntil - now) / 1000);
-    return { allowed: false, retryAfter };
-  }
-
-  // Clear block if it has expired
-  if (data.blockedUntil && now >= data.blockedUntil) {
-    data.blockedUntil = 0;
-    data.attempts = [];
-  }
-
-  // Remove attempts outside the time window
-  data.attempts = data.attempts.filter(
-    (timestamp: number) => now - timestamp < config.windowMs
-  );
-
-  // Check if limit exceeded
-  if (data.attempts.length >= config.maxAttempts) {
-    data.blockedUntil = now + config.blockDurationMs;
-    try {
-      await AsyncStorage.setItem(key, JSON.stringify(data));
-    } catch {
-      // Storage full or unavailable — still enforce the block in-memory for this session
+    // Check if currently blocked
+    if (data.blockedUntil && now < data.blockedUntil) {
+      const retryAfter = Math.ceil((data.blockedUntil - now) / 1000);
+      return { allowed: false, retryAfter };
     }
-    const retryAfter = Math.ceil(config.blockDurationMs / 1000);
-    return { allowed: false, retryAfter };
-  }
 
-  // Calculate remaining attempts
-  const attemptsRemaining = config.maxAttempts - data.attempts.length;
+    // Clear block if it has expired
+    if (data.blockedUntil && now >= data.blockedUntil) {
+      data.blockedUntil = 0;
+      data.attempts = [];
+    }
 
-  // Record this attempt
-  data.attempts.push(now);
-  try {
-    await AsyncStorage.setItem(key, JSON.stringify(data));
-  } catch {
-    // Storage full or unavailable — allow the action; rate limit state is best-effort
-  }
+    // Remove attempts outside the time window
+    data.attempts = data.attempts.filter(
+      (timestamp: number) => now - timestamp < config.windowMs
+    );
 
-  return { allowed: true, attemptsRemaining };
+    // Check if limit exceeded
+    if (data.attempts.length >= config.maxAttempts) {
+      data.blockedUntil = now + config.blockDurationMs;
+      await saveRateLimit(key, data);
+      const retryAfter = Math.ceil(config.blockDurationMs / 1000);
+      return { allowed: false, retryAfter };
+    }
+
+    // Record this attempt
+    data.attempts.push(now);
+    await saveRateLimit(key, data);
+
+    return { allowed: true, attemptsRemaining: config.maxAttempts - data.attempts.length };
+  });
 }
 
 /**
@@ -126,7 +161,14 @@ export async function clearRateLimit(
   identifier?: string
 ): Promise<void> {
   const key = `ratelimit:${action}${identifier ? ':' + identifier : ''}`;
-  await AsyncStorage.removeItem(key);
+  await withRateLimitLock(key, async () => {
+    rememberRateLimit(key, { attempts: [], blockedUntil: 0 });
+    try {
+      await AsyncStorage.removeItem(key);
+    } catch {
+      // Successful authentication must not fail because cache cleanup failed.
+    }
+  });
 }
 
 /**

@@ -37,8 +37,12 @@ const NetworkContext = createContext<NetworkContextValue>({
 export function NetworkProvider({ children }: { children: ReactNode }) {
   const [isOnline, setIsOnline] = useState(true);
   const [isChecking, setIsChecking] = useState(true);
+  const mounted = useRef(false);
+  const revision = useRef(0);
 
   const check = useCallback(async () => {
+    const requestRevision = ++revision.current;
+    const isCurrent = () => mounted.current && revision.current === requestRevision;
     try {
       const state = await Network.getNetworkStateAsync();
       // On Android cold boot, isConnected is true while isInternetReachable may take
@@ -47,15 +51,16 @@ export function NetworkProvider({ children }: { children: ReactNode }) {
       const online =
         state.isConnected === true &&
         (state.isInternetReachable !== false || Platform.OS === "android");
-      setIsOnline(online);
+      if (isCurrent()) setIsOnline(online);
     } catch {
-      setIsOnline(true);
+      if (isCurrent()) setIsOnline(true);
     } finally {
-      setIsChecking(false);
+      if (isCurrent()) setIsChecking(false);
     }
   }, []);
 
   useEffect(() => {
+    mounted.current = true;
     // Initial check
     // check waits for the native network result before changing state.
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -63,12 +68,16 @@ export function NetworkProvider({ children }: { children: ReactNode }) {
 
     // Push-based subscription for network state transitions
     const subscription = Network.addNetworkStateListener((state) => {
+      // A push event supersedes any older async check still in flight.
+      revision.current += 1;
       const online = state.isConnected === true && state.isInternetReachable !== false;
       setIsOnline(online);
       setIsChecking(false);
     });
 
     return () => {
+      mounted.current = false;
+      revision.current += 1;
       subscription.remove();
     };
   }, [check]);

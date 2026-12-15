@@ -1,6 +1,5 @@
 export function redirectSystemPath({
   path,
-  initial,
 }: { path: string; initial: boolean }) {
   const normalizedPath = normalizeAssistantPath(path);
   if (normalizedPath) return normalizedPath;

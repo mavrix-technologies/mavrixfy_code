@@ -2,7 +2,7 @@ import { IS_IOS } from "@/constants/platform";
 import { StyleSheet } from "react-native";
 
 export const styles = StyleSheet.create({
-  // ── 1. Inline Preview Card (Screenshot 1) ──────────────────────────────────
+  // Inline lyrics card.
   spotifyCardContainer: {
     marginHorizontal: 16,
     marginTop: 4,
@@ -14,50 +14,16 @@ export const styles = StyleSheet.create({
     paddingTop: 12,
     paddingBottom: 16,
   },
-  spotifyCardPressed: {
-    opacity: 0.94,
-    transform: [{ scale: 0.995 }],
-  },
   spotifyCardHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     marginBottom: 10,
   },
-  spotifyCardHeaderIconBtn: {
-    alignItems: "center",
-    justifyContent: "center",
-  },
   spotifyCardHeaderTitle: {
     color: "#FFFFFF",
     fontSize: 15,
     fontFamily: "Inter_700Bold",
-  },
-  spotifyCardViewport: {
-    height: 132,
-    overflow: "hidden",
-    marginBottom: 16,
-    paddingHorizontal: 5,
-    justifyContent: "flex-start",
-  },
-  spotifyCardLineWrap: {
-    height: 44,
-    justifyContent: "center",
-  },
-  spotifyCardLineText: {
-    fontSize: 21,
-    lineHeight: 28,
-    fontFamily: "Inter_700Bold",
-    letterSpacing: -0.35,
-  },
-  spotifyCardLineActive: {
-    color: "#FFFFFF",
-  },
-  spotifyCardLinePassed: {
-    color: "rgba(255, 255, 255, 0.78)",
-  },
-  spotifyCardLineUpcoming: {
-    color: "rgba(255, 255, 255, 0.45)",
   },
   spotifyCardFooter: {
     flexDirection: "row",
@@ -91,7 +57,7 @@ export const styles = StyleSheet.create({
     fontFamily: "Inter_500Medium",
   },
 
-  // ── 2. Fullscreen Modal (Screenshot 2) ──────────────────────────────────────
+  // Full-screen lyrics and track header.
   spotifyModalRoot: {
     flex: 1,
   },
@@ -108,6 +74,14 @@ export const styles = StyleSheet.create({
     height: 44,
     borderRadius: 8,
     backgroundColor: "rgba(255, 255, 255, 0.08)",
+    flexShrink: 0,
+  },
+  lyricsHeaderTrack: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
   },
   spotifyHeaderArtworkFallback: {
     alignItems: "center",
@@ -141,70 +115,6 @@ export const styles = StyleSheet.create({
     justifyContent: "center",
     flexShrink: 0,
   },
-  spotifyModalListContent: {
-    paddingHorizontal: 22,
-  },
-  spotifyLinePressable: {
-    paddingVertical: 12,
-  },
-  spotifyLinePressed: {
-    opacity: 0.75,
-  },
-  spotifyLineText: {
-    fontSize: 25,
-    lineHeight: 35,
-    fontFamily: "Inter_700Bold",
-    letterSpacing: -0.4,
-  },
-  spotifyLineActive: {
-    color: "#FFFFFF",
-  },
-  spotifyLinePassed: {
-    color: "rgba(255, 255, 255, 0.78)",
-  },
-  spotifyLineUpcoming: {
-    color: "rgba(255, 255, 255, 0.45)",
-  },
-  spotifyWordBase: {
-    fontSize: 25,
-    lineHeight: 35,
-    fontFamily: "Inter_700Bold",
-    letterSpacing: -0.4,
-  },
-  spotifyWordActive: {
-    color: "#FFFFFF",
-  },
-  spotifyWordUpcoming: {
-    color: "rgba(255, 255, 255, 0.40)",
-  },
-  spotifyBreakContainer: {
-    paddingVertical: 14,
-    alignItems: "flex-start",
-    justifyContent: "center",
-  },
-  spotifyBreakContainerCompact: {
-    paddingVertical: 4,
-  },
-  spotifyBreakDotsRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 9,
-    paddingVertical: 6,
-  },
-  spotifyBreakDotsRowCompact: {
-    gap: 6,
-    paddingVertical: 2,
-  },
-  spotifyBreakDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  spotifyBreakDotCompact: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
   spotifyModalCenterState: {
     flex: 1,
     alignItems: "center",
@@ -222,11 +132,6 @@ export const styles = StyleSheet.create({
     fontSize: 17,
     fontFamily: "Inter_700Bold",
     textAlign: "center",
-  },
-  spotifyModalEmptySubtext: {
-    color: "rgba(255,255,255,0.7)",
-    fontSize: 13,
-    fontFamily: "Inter_400Regular",
   },
 
   // Bottom Control Bar matching screenshot

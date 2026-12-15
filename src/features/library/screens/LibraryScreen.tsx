@@ -167,11 +167,6 @@ export function LibraryScreen() {
     router.push({ pathname: "/playlist/[id]", params: { ...collection.params, id: collection.params.id || "" } });
   }, []);
 
-  const openBrowseArtists = useCallback(() => {
-    void triggerImpact(Haptics.ImpactFeedbackStyle.Light);
-    router.push("/artists");
-  }, []);
-
   const openDownloads = useCallback(() => {
     void triggerImpact(Haptics.ImpactFeedbackStyle.Light);
     router.push("/downloaded-songs");
@@ -245,7 +240,6 @@ export function LibraryScreen() {
         onChangeViewMode={setViewMode}
         onOpenLikedSongs={openLikedSongs}
         onOpenArtist={openArtistProfile}
-        onBrowseArtists={openBrowseArtists}
         onOpenSavedCollection={openSavedCollection}
       />
     ),
@@ -258,7 +252,6 @@ export function LibraryScreen() {
       savedCollections,
       openLikedSongs,
       openArtistProfile,
-      openBrowseArtists,
       openSavedCollection,
     ]
   );

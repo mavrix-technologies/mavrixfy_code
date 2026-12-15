@@ -110,7 +110,6 @@ export interface PlayerAmbientBackdropProps {
   shouldRender: boolean;
   freezeColors?: boolean;
   screenHeight: number;
-  screenWidth: number;
   isLowEnd: boolean;
   quality: YouTubeVideoQualityPreference;
   backgroundVideoId: string | null;
@@ -132,7 +131,6 @@ export const PlayerAmbientBackdrop = React.memo(function PlayerAmbientBackdrop({
   shouldRender,
   freezeColors = false,
   screenHeight,
-  screenWidth,
   isLowEnd,
   quality,
   backgroundVideoId,

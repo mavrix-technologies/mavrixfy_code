@@ -199,6 +199,10 @@ export function matchesOfficialJioSaavnFallback(song: Song, candidate: Song): bo
   const songDur = toDurationSeconds(song.duration);
   const candDur = toDurationSeconds(candidate.duration);
   if (candDur <= 0 || (candDur < 45 && !(songDur > 0 && songDur < 45))) return false;
+  // Unmeasured home cards cannot establish that a short catalog entry is the
+  // full recording. Keep the original video instead of substituting a clip.
+  // Explicitly selected short songs still match their known duration below.
+  if (songDur <= 0 && candDur < 120) return false;
   if (songDur > 0) {
     const maxDiff = Math.max(18, Math.min(45, Math.round(songDur * 0.15)));
     if (Math.abs(songDur - candDur) > maxDiff) return false;

@@ -28,6 +28,8 @@ function fixture(file, exportName, props) {
     "@/constants/colors": require("../src/constants/colors.ts"),
     "@/lib/colorMath": require("../src/lib/colorMath.ts"),
     react, '@/lib/nativeAnimated': animated, '@/lib/appActivity': { useAppIsActive: () => foreground },
+    '@/services/audio/PlaybackEngine': { usePlaybackEngineSelector: () => false },
+    './YumaLyricsSurface': { YumaLyricsSurface: 'LyricsSurface' },
     'react-native': { View: 'View', Text: 'Text', Pressable: 'Pressable', Platform: { OS: 'android' },
       Easing: { out: value => value, inOut: value => value, cubic: 0, linear: 0 }, StyleSheet: { create: value => value, flatten: value => value || {} } },
     'expo-linear-gradient': { LinearGradient: 'Gradient' }, './styles/karaokeLyricsStyles': { styles: {} },
@@ -46,15 +48,15 @@ test('loading skeleton stops its loop in background and resumes once', () => {
   f.unmount(); assert.deepEqual(f.counts(), { loops: 2, stopped: 2 });
 });
 
-test('instrumental dots release all three loops when backgrounded', () => {
-  const props = { item: { time: 0 }, isActive: true, isPassed: false, isPlaying: false };
-  const f = fixture('src/components/KaraokeLyricsSubComponents.tsx', 'SpotifyInstrumentalBreak', props);
-  f.render(); assert.equal(f.counts().loops, 0, 'a paused active line is static');
-  props.isPlaying = true;
-  f.render(); assert.equal(f.counts().loops, 3);
-  f.setActive(false); f.render(); assert.equal(f.counts().stopped, 3);
-  f.setActive(true); f.render(); assert.equal(f.counts().loops, 6);
-  f.unmount(); assert.equal(f.counts().stopped, 6);
+test('the active lyrics renderer pauses its media clock while backgrounded', () => {
+  const props = { isPlaying: true };
+  const f = fixture('src/components/yumaLyrics/YumaKaraokeView.tsx', 'YumaKaraokeView', props);
+  assert.equal(f.render().props.isPlaying, true);
+  f.setActive(false); assert.equal(f.render().props.isPlaying, false);
+  f.setActive(true); assert.equal(f.render().props.isPlaying, true);
+  props.isPlaying = false;
+  assert.equal(f.render().props.isPlaying, false);
+  assert.equal(f.counts().loops, 0, 'no legacy native animation loops are allocated');
 });
 
 test('overflowing marquee stops while backgrounded and restores on foreground', () => {

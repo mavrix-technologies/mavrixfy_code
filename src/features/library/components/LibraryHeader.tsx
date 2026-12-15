@@ -24,7 +24,6 @@ interface LibraryHeaderProps {
   onChangeViewMode: (mode: ViewMode) => void;
   onOpenLikedSongs: () => void;
   onOpenArtist: (artist: FollowedArtist) => void;
-  onBrowseArtists: () => void;
   onOpenSavedCollection: (collection: SavedCollection) => void;
 }
 
@@ -39,7 +38,6 @@ export const LibraryHeader = memo(function LibraryHeader({
   onChangeViewMode,
   onOpenLikedSongs,
   onOpenArtist,
-  onBrowseArtists,
   onOpenSavedCollection,
 }: LibraryHeaderProps) {
   const Colors = useAppColors();

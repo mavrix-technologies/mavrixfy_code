@@ -61,6 +61,15 @@ function loadFallbackModule({
   return { ...module.exports, calls };
 }
 
+test('unknown-duration Alfaaz home cards cannot substitute the 83-second catalog release', () => {
+  const { matchesOfficialJioSaavnFallback: matches } = loadFallbackModule();
+  const song = { id: 'youtube_Vug4YLiIsaU', title: 'Alfaaz', artist: 'Hamza Malik, Zain Zohaib', duration: 0 };
+  const short = { title: 'Alfaaz', artist: 'Hamza Malik', duration: 83 };
+  assert.equal(matches(song, short), false);
+  assert.equal(matches({ ...song, duration: 184 }, short), false);
+  assert.equal(matches({ ...song, duration: 83 }, short), true, 'a deliberately selected short recording remains playable');
+});
+
 test("fallbackToJioSaavnStream matches exact official studio tracks despite MV noise, unmeasured duration, or Topic labels while rejecting remixes", async () => {
   const lofiFake = {
     id: "bad-lofi",

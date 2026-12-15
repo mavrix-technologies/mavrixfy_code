@@ -60,6 +60,8 @@ Desktop.ini
 .env
 
 # Temporary files
+__pycache__/
+*.py[cod]
 attached_assets/
 *.tmp
 *.log
@@ -86,7 +88,6 @@ server_dist/
 android/app/mavrixfy-release.keystore
 android/keystore.properties
 
-.vercel
 .native-doctor-cache/
 .native-doctor/
 native-doctor-report.md

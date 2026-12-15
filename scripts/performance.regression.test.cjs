@@ -48,7 +48,7 @@ test('decorative consumers share one lifecycle listener and release it on unmoun
 test('shared player sheet closes once and retains its presentation through background and StandBy', () => {
   let foreground = true, focused = true, standbyEnabled = false, viewport = null, canGoBack = true;
   let preventRemoval, removalBlocked;
-  const closedSheets = [], played = [], focusEffects = [], closed = [], backHandlers = [];
+  const closedSheets = [], played = [], focusEffects = [], closed = [], backHandlers = [], orientations = [];
   const refs = [];
   const states = [], effectDeps = [];
   const sharedValues = [];
@@ -73,6 +73,7 @@ test('shared player sheet closes once and retains its presentation through backg
     },
     createElement: (type, props, ...children) => ({ type, props, children }),
   };
+  react.useLayoutEffect = react.useEffect;
   const dependencies = {
     react,
     '@/lib/appActivity': { useAppIsActive: () => foreground, useAppIsBackgrounded: () => !foreground },
@@ -112,7 +113,8 @@ test('shared player sheet closes once and retains its presentation through backg
       exitStandBy: () => { standbyEnabled = false; },
     }) },
   };
-  const navigation = { canGoBack: () => canGoBack, goBack: () => closed.push('route-back') };
+  const navigation = { canGoBack: () => canGoBack, goBack: () => closed.push('route-back'),
+    setOptions: options => orientations.push(options.orientation) };
   let nativeGestureEnds = 0;
   for (const name of ['@/components/FullscreenKaraokeModal', '@/services/audio/playbackProgressStore',
     'react-native-worklets', '../components/PlayerAmbientBackdrop', '../components/PlayerTrackCarousel',
@@ -126,6 +128,7 @@ test('shared player sheet closes once and retains its presentation through backg
   const freshRoute = () => { refs.length = 0; states.length = 0; effectDeps.length = 0; return render(); };
   const completeClose = () => { find(render(), 'Transition').props.onCloseComplete(); render(); };
   const initial = render();
+  assert.equal(orientations.at(-1), 'portrait', 'the presented native controller starts in portrait');
   const initialSheet = find(initial, 'BottomSheet');
   const layoutState = initialSheet.props.containerLayoutState;
   assert.equal(layoutState.get().height, 844, 'supported layout API seeds the first frame before native measurement');
@@ -215,6 +218,7 @@ test('shared player sheet closes once and retains its presentation through backg
   ui.expandPlayer();
   content(first).props.onEnterStandBy();
   const standby = render();
+  assert.equal(orientations.at(-1), 'landscape', 'tap updates the presented native controller, not only the root Expo lock');
   assert.ok(content(standby), "player stays mounted beneath StandBy");
   assert.equal(content(standby).props.interactionReady, false);
   assert.ok(find(standby, 'BottomSheet'), 'StandBy keeps the sheet mounted');
@@ -231,6 +235,7 @@ test('shared player sheet closes once and retains its presentation through backg
   assert.equal(played[0].song, song);
   overlay.props.onExitStandBy();
   assert.ok(content(render()), 'StandBy Back restores the same route');
+  assert.equal(orientations.at(-1), 'portrait', 'exit restores the native controller orientation');
   assert.equal(find(render(), 'BottomSheet').props.enableContentPanningGesture, undefined);
   assert.equal(ui.current, 'expanded');
   foreground = false;
@@ -304,22 +309,26 @@ test('inline lyrics start in a visible loading state without a mount fade', () =
     useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}],
     createElement: (type, props, ...children) => ({ type, props, children }),
   };
+  const { useSongLyrics } = load('src/components/yumaLyrics/useSongLyrics.ts', {
+    react, '@/services/lyricsService': {},
+  });
   const { KaraokeLyricsView } = load('src/components/KaraokeLyricsView.tsx', {
     react,
     'react-native': { View: 'View', Pressable: 'Pressable', Text: 'Text', ActivityIndicator: 'Loading' },
     '@expo/vector-icons': { Ionicons: 'Ionicons', MaterialIcons: 'MaterialIcons' },
-    '@/lib/nativeAnimated': { Value: class {} },
-    '@/services/lyricsService': {},
-    './KaraokeLyricsSubComponents': { PREVIEW_LINE_HEIGHT: 44 },
     './karaokeLyricsUtils': { getSpotifyLyricsBg: () => '#101010' },
     './styles/karaokeLyricsStyles': { styles: {} },
     './FullscreenKaraokeModal': {},
+    './yumaLyrics/YumaKaraokeView': {},
+    './yumaLyrics/lyricsDocument': {},
+    './yumaLyrics/useSongLyrics': { useSongLyrics },
   }, { React: react });
   const tree = KaraokeLyricsView({ song: { id: 'track', title: 'Track' }, currentPositionSeconds: 0 });
-  assert.equal(tree.props.style({ pressed: false })[1].backgroundColor, '#101010');
+  assert.equal(tree.props.style[1].backgroundColor, '#101010');
+  assert.equal(tree.type, 'View', 'card has no animated mount opacity');
   const body = tree.children[1];
-  assert.equal(body.props, null, 'loading content uses a plain view with no opacity layer');
-  assert.equal(body.children[0].children[0].type, 'Loading');
+  assert.equal(body.type, 'View', 'loading content uses a plain view with no opacity layer');
+  assert.equal(body.children[0].type, 'Loading');
 });
 
 test('slider starts at the current position and playback updates never override a live drag', () => {

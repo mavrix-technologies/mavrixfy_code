@@ -91,6 +91,8 @@ docs/
 .gitattributes
 
 # Temporary files
+__pycache__/
+*.py[cod]
 *.tmp
 *.temp
 .cache/

@@ -32,7 +32,6 @@ export interface PlayerControlsSectionProps {
   selectedControlIconColor: string;
   sideControlIconColor: string;
   activeControlIconColor: string;
-  songDetailActionBtnStyle: any;
   playerIconBtnStyle: any;
   prevNextBtnSizeStyle: any;
   isShortScreen: boolean;
@@ -259,7 +258,6 @@ export const PlayerControlsSection = React.memo(function PlayerControlsSection({
   selectedControlIconColor,
   sideControlIconColor,
   activeControlIconColor,
-  songDetailActionBtnStyle,
   playerIconBtnStyle,
   prevNextBtnSizeStyle,
   isShortScreen,

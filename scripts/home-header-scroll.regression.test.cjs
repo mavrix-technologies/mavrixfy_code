@@ -21,13 +21,6 @@ function loadTs(filename, dependencies = {}) {
   return module.exports;
 }
 
-function loadHomeCategoryPagerUtils() {
-  const horizontalPagerUtils = loadTs("src/utils/horizontalPagerUtils.ts");
-  return loadTs("src/features/home/utils/homeCategoryPagerUtils.ts", {
-    "@/utils/horizontalPagerUtils": horizontalPagerUtils,
-  });
-}
-
 function loadHeader() {
   const jsx = (type, props) => ({ type, props });
   const react = { memo: fn => fn, useCallback: fn => fn, useMemo: fn => fn(), useRef: initial => ({ current: initial }), useEffect: fn => fn() };
@@ -293,7 +286,6 @@ function homeFixture(topInset, platform = "ios") {
         { id: "Recently Played", label: "Recent" },
       ],
     },
-    "../utils/homeCategoryPagerUtils": loadHomeCategoryPagerUtils(),
     "@/features/navigation/MainTabSwipeSurface": { MainTabSwipeSurface: "MainTabSwipeSurface" },
     "@/features/navigation/navSwipeContext": { useOptionalNavSwipe: () => null },
     "@/components/AppShowcaseModal": {}, "@/services/youtube/YouTubeMusic": { clearYouTubeHomeCache: () => { mode.events.push("clear"); } },
@@ -444,31 +436,7 @@ test("offline Home uses disk-cached profiles instead of hiding them behind the o
   assert.equal(f.mode.events.length, 0);
 });
 
-test("Home category horizontal swipe settles categories safely and keeps adjacent feeds windowed", () => {
-  const pager = loadHomeCategoryPagerUtils();
-  const categories = [
-    { id: "All" },
-    { id: "Spotify" },
-    { id: "Songs" },
-    { id: "Playlists" },
-    { id: "Albums" },
-    { id: "New Releases" },
-    { id: "Trending" },
-    { id: "Recently Played" },
-  ];
-  assert.equal(pager.getHomeCategoryIndex(categories, "Albums"), 4);
-  assert.equal(pager.getHomeCategoryIndex(categories, "Unknown"), 0);
-  assert.equal(pager.getHomeCategoryId(categories, 7), "Recently Played");
-  assert.equal(pager.getHomeCategoryId(categories, 99), "Recently Played");
-  assert.equal(pager.getHomeCategoryId(categories, -5), "All");
-  assert.equal(pager.resolveHomeSettledPageIndex(780, 390, categories.length), 2);
-  assert.equal(pager.resolveHomeSettledPageIndex(-40, 390, categories.length), 0);
-  assert.equal(pager.isHomeCategoryPageMounted(0, 2), false);
-  assert.equal(pager.isHomeCategoryPageMounted(1, 2), true);
-  assert.equal(pager.isHomeCategoryPageMounted(2, 2), true);
-  assert.equal(pager.isHomeCategoryPageMounted(3, 2), true);
-  assert.equal(pager.isHomeCategoryPageMounted(4, 2), false);
-
+test("Home category selection updates the single vertical feed", () => {
   const f = homeFixture(47);
   let home = f.render();
   assert.equal(find(home, Header).props.selectedCategory, "All");

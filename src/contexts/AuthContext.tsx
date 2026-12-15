@@ -4,7 +4,6 @@ import { logLogin,logSignUp } from "@/lib/analytics";
 import type { AppleMobileCredential } from "@/lib/appleAuth";
 import { compactMap } from "@/lib/arrayUtils";
 import { GUEST_LOGIN_ENABLED } from "@/lib/authFeatures";
-import { clearUserCache } from "@/lib/cache";
 import { resumeDownloadQueue,suspendDownloadQueue } from "@/lib/downloads/downloadQueue";
 import { getDownloadsRootUri } from "@/lib/downloads/filesystem";
 import { auth } from "@/lib/firebase";
@@ -385,15 +384,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         clearRateLimit('auth:deleteAccount', userEmail.toLowerCase()),
       ])
     );
-    clearUserCache(currentUser.uid);
   }, []);
 
   const logout = useCallback(async () => {
-    const currentUserId = auth.currentUser?.uid || firebaseUser?.uid || user?.id;
     authGeneration.current += 1;
     await firebaseSignOut(auth);
-    if (currentUserId) clearUserCache(currentUserId);
-  }, [firebaseUser?.uid, user?.id]);
+  }, []);
 
   const refreshUser = useCallback(async () => {
     const currentUser = auth.currentUser;

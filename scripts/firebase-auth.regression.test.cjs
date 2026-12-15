@@ -152,7 +152,6 @@ function authFixture(options = {}) {
     '@/lib/accountScope': { getAccountScope: () => ({ accountId: scopedAccount, generation }), setAccountScope: uid => { scopedAccount = uid; generation++; } },
     '@/lib/analytics': { logLogin() {}, logSignUp() {} },
     '@/lib/arrayUtils': { compactMap: () => [] }, '@/lib/authFeatures': { GUEST_LOGIN_ENABLED: false },
-    '@/lib/cache': { clearUserCache() {} },
     '@/lib/downloads/downloadQueue': {
       suspendDownloadQueue: () => options.suspendGate ?? Promise.resolve(),
       resumeDownloadQueue() {},

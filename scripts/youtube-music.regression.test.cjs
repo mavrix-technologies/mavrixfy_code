@@ -57,6 +57,22 @@ test("an empty or album-only regional Home falls back to its country charts", as
   assert.deepEqual(events, ["home-JP", "charts-JP", "charts-IN"]);
 });
 
+test('Alfaaz with missing home-card duration keeps the original full source before optional catalog matching', async () => {
+  let alternateLookups = 0;
+  const f = fixture({ resolveStream: async videoId => ({ videoId, url: 'https://media.example/full-alfaaz',
+    expiresAt: 1300000, bitrate: 128000, mimeType: 'audio/mp4', codec: 'aac', clientProfile: 'WEB', durationSeconds: 184 }) },
+  'android', true, async videoId => {
+    alternateLookups++;
+    return { videoId, url: 'https://aac.saavncdn.com/short-alfaaz.mp4', expiresAt: 1300000,
+      headers: {}, bitrate: 320000, clientProfile: 'JIOSAAVN', durationSeconds: 83 };
+  });
+  const song = { id: 'youtube_Vug4YLiIsaU', source: 'youtube', title: 'Alfaaz', artist: 'Hamza Malik, Zain Zohaib', duration: 0 };
+  const stream = await f.resolveYouTubeStream(song, 'high', true);
+  assert.equal(stream.durationSeconds, 184);
+  assert.equal(alternateLookups, 0);
+  assert.equal(f.youTubeSongWithStream(song).duration, 184);
+});
+
 test("optional JioSaavn source uses the shared timeline/cache and OFF restores YouTube", async () => {
   let attempts = 0;
   const f = fixture({}, 'ios', true, async (song, videoId) => {

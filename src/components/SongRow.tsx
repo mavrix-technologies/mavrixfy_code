@@ -44,7 +44,6 @@ interface Props {
   onRemove?: () => void;
   onSongPress?: (song: Song) => void;
   horizontalPadding?: number;
-  showSearchSourceMeta?: boolean;
   subtitle?: string;
   accessibilityHint?: string;
 }
@@ -64,7 +63,6 @@ const SongRow = memo(function SongRow({
   onRemove,
   onSongPress,
   horizontalPadding,
-  showSearchSourceMeta = false,
   subtitle,
   accessibilityHint,
 }: Props) {
@@ -301,7 +299,6 @@ const SongRow = memo(function SongRow({
     prevProps.playlistSource === nextProps.playlistSource &&
     prevProps.playlistName === nextProps.playlistName &&
     prevProps.horizontalPadding === nextProps.horizontalPadding &&
-    prevProps.showSearchSourceMeta === nextProps.showSearchSourceMeta &&
     prevProps.accessibilityHint === nextProps.accessibilityHint &&
     prevProps.onSongPress === nextProps.onSongPress &&
     Boolean(prevProps.onRemove) === Boolean(nextProps.onRemove) &&

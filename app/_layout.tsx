@@ -339,6 +339,7 @@ function RootLayoutNav({ launchComplete, onReady }: { launchComplete: boolean; o
       <Stack
         screenOptions={{
           headerShown: false,
+          orientation: "portrait",
           contentStyle: { backgroundColor: Colors.background },
           animation: "slide_from_right",
           animationDuration: 240,

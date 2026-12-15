@@ -294,8 +294,10 @@ export async function resolveYouTubeStream(
 ): Promise<YouTubeStream> {
   if (signal?.aborted) throw new Error("YouTube request cancelled");
   const requestedQuality = quality || "medium";
+  const hasKnownDuration = Number.isFinite(song.duration) && song.duration > 0;
   const cached = peekYouTubeStream(song, requestedQuality);
-  if (cached && Boolean(cached.preferJioSaavn) === preferJioSaavn) { latest.delete(song.id); return cached; }
+  if (cached && Boolean(cached.preferJioSaavn) === preferJioSaavn &&
+    (hasKnownDuration || cached.clientProfile !== "JIOSAAVN")) { latest.delete(song.id); return cached; }
   const key = `${song.id}:${requestedQuality}:${preferJioSaavn}`;
   const inFlight = pending.get(key);
   if (inFlight) { latest.set(song.id, inFlight); return inFlight; }
@@ -324,7 +326,9 @@ export async function resolveYouTubeStream(
       const recovery = await tryJioSaavnFallback();
       if (recovery) return recovery;
     }
-    if (preferJioSaavn) {
+    // A home card may omit duration. Resolve its original video first; a title
+    // and lead-artist match alone can select an unrelated shortened release.
+    if (preferJioSaavn && hasKnownDuration) {
       try {
         if (Date.now() - (rejectedAlternates.get(`${song.id}:JIOSAAVN`) || 0) < 60_000)
           return invokeYouTubeStreamWithBudget(videoId, requestedQuality, signal);

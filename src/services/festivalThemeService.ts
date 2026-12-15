@@ -234,9 +234,7 @@ export function resolveFestivalThemeConfig(
   };
 }
 
-export async function getCachedFestivalTheme(
-  isDevOrAdmin?: boolean
-): Promise<FestivalThemeConfig> {
+export async function getCachedFestivalTheme(): Promise<FestivalThemeConfig> {
   try {
     const raw = await AsyncStorage.getItem(STORAGE_KEY);
     if (raw) {

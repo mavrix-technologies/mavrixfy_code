@@ -5,7 +5,7 @@ import type { Song } from "@/lib/musicData";
 import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
-import React, { memo, useCallback } from "react";
+import { memo, useCallback } from "react";
 import { ActionSheetIOS, Alert, FlatList, Modal, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import ThinkingShimmerText from "./ThinkingShimmerText";

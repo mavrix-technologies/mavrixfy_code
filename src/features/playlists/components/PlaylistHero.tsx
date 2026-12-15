@@ -23,8 +23,6 @@ interface PlaylistHeroProps {
   playlistCover: string;
   playlistName: string;
   collectionKind: string;
-  effectiveSongCount: number;
-  totalMinutes: number;
   stateFlags: PlaylistHeroStateFlags;
   songs: Song[];
   backgroundColor?: string;
@@ -38,8 +36,6 @@ export const PlaylistHero: React.FC<PlaylistHeroProps> = ({
   playlistCover,
   playlistName,
   collectionKind,
-  effectiveSongCount,
-  totalMinutes,
   stateFlags,
   songs,
   backgroundColor,

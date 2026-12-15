@@ -16,8 +16,8 @@ config.resolver = {
     /[/\\]ios[/\\](?:Pods|build)[/\\]/,
   ],
   unstable_enablePackageExports: true,
-  assetExts: [...config.resolver.assetExts, 'db', 'mp3', 'ttf', 'obj', 'png', 'jpg'],
-  sourceExts: [...config.resolver.sourceExts, 'jsx', 'js', 'ts', 'tsx', 'json'],
+  assetExts: [...new Set([...config.resolver.assetExts, 'db', 'mp3', 'ttf', 'obj', 'png', 'jpg'])],
+  sourceExts: [...new Set([...config.resolver.sourceExts, 'jsx', 'js', 'ts', 'tsx', 'json'])],
   platforms: ['ios', 'android'],
 };
 

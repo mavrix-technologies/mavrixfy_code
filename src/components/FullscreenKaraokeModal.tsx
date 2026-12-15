@@ -1,252 +1,36 @@
 import { PlayerSlider } from "@/components/PlayerSlider";
-import { IS_ANDROID,IS_WEB } from "@/constants/platform";
+import { IS_WEB } from "@/constants/platform";
 import { triggerImpact } from "@/lib/haptics";
 import { formatDuration,type Song } from "@/lib/musicData";
-import { getSongLyrics,type LyricLine,type LyricsResult } from "@/services/lyricsService";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import * as Haptics from "expo-haptics";
 import { Image } from "expo-image";
-import { memo,useCallback,useEffect,useMemo,useRef,useState } from "react";
+import { LinearGradient } from "expo-linear-gradient";
+import { memo,useCallback,useEffect,useMemo,useState } from "react";
 import {
 ActivityIndicator,
-FlatList,
 Modal,
 Pressable,
 Text,
 View,
 useWindowDimensions,
-type ListRenderItemInfo,
+StyleSheet,
 } from "react-native";
-import { Gesture,GestureDetector } from "react-native-gesture-handler";
+import { Gesture, GestureHandlerRootView } from "react-native-gesture-handler";
 import Reanimated,{
 useAnimatedStyle,
 useSharedValue,
 withSpring,
+runOnJS,
 } from "react-native-reanimated";
-import { SpotifyInstrumentalBreak,SpotifyLyricLine } from "./KaraokeLyricsSubComponents";
+import { YumaKaraokeView } from "./yumaLyrics/YumaKaraokeView";
+import { toYumaDocument } from "./yumaLyrics/lyricsDocument";
+import { useSongLyrics } from "./yumaLyrics/useSongLyrics";
 import { getSpotifyLyricsBg } from "./karaokeLyricsUtils";
 import { styles } from "./styles/karaokeLyricsStyles";
+import { LyricsTrackHeader } from "./yumaLyrics/LyricsTrackHeader";
 
 // ─── Fullscreen Modal Subcomponents ──────────────────────────────────────────
-
-const SpotifyModalHeader = memo(function SpotifyModalHeader({
-  song,
-  gesture,
-  onClose,
-}: {
-  song: Song;
-  gesture: ReturnType<typeof Gesture.Pan>;
-  onClose: () => void;
-}) {
-  return (
-    <GestureDetector gesture={gesture}>
-      <View style={styles.spotifyModalHeader}>
-        {/* Left: Artwork thumbnail */}
-        {song.coverUrl ? (
-          <Image
-            source={{ uri: song.coverUrl }}
-            style={styles.spotifyHeaderArtwork}
-            contentFit="cover"
-            transition={200}
-          />
-        ) : (
-          <View style={[styles.spotifyHeaderArtwork, styles.spotifyHeaderArtworkFallback]}>
-            <Ionicons name="musical-notes" size={20} color="rgba(255,255,255,0.7)" />
-          </View>
-        )}
-
-        {/* Middle: Title & Artist info */}
-        <View style={styles.spotifyHeaderSongInfo}>
-          <Text numberOfLines={1} style={styles.spotifyHeaderTitle}>
-            {song.title}
-          </Text>
-          <Text numberOfLines={1} style={styles.spotifyHeaderArtist}>
-            {song.artist}
-          </Text>
-        </View>
-
-        {/* Right: Circular close button pill */}
-        <Pressable
-          onPress={() => {
-            if (!IS_WEB) {
-              void triggerImpact(Haptics.ImpactFeedbackStyle.Light);
-            }
-            onClose();
-          }}
-          hitSlop={12}
-          style={styles.spotifyHeaderCloseBtn}
-        >
-          <Ionicons name="close" size={16} color="#FFFFFF" />
-        </Pressable>
-      </View>
-    </GestureDetector>
-  );
-});
-
-const SpotifyModalLyricsList = memo(function SpotifyModalLyricsList({
-  lyricsData,
-  loading,
-  activeIndex,
-  currentPositionSeconds,
-  screenHeight,
-  visible,
-  isPlaying,
-  onSeek,
-}: {
-  lyricsData: LyricsResult | null;
-  loading: boolean;
-  activeIndex: number;
-  currentPositionSeconds: number;
-  screenHeight: number;
-  visible: boolean;
-  isPlaying: boolean;
-  onSeek: (seconds: number) => void;
-}) {
-  const isUserScrollingRef = useRef(false);
-  const userScrollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const flatListRef = useRef<FlatList<LyricLine>>(null);
-  const lastScrolledIndexRef = useRef<number>(-1);
-
-  useEffect(() => {
-    if (visible && activeIndex >= 0 && lyricsData?.synced && !isUserScrollingRef.current && flatListRef.current) {
-      lastScrolledIndexRef.current = activeIndex;
-      const timer = setTimeout(() => {
-        try {
-          flatListRef.current?.scrollToIndex({
-            index: activeIndex,
-            animated: true,
-            viewPosition: 0.22,
-          });
-        } catch {
-          // Handled via onScrollToIndexFailed
-        }
-      }, 40);
-      return () => clearTimeout(timer);
-    }
-  }, [visible, activeIndex, lyricsData?.synced]);
-
-  useEffect(() => {
-    if (visible) {
-      isUserScrollingRef.current = false;
-      lastScrolledIndexRef.current = -1;
-    }
-  }, [visible]);
-
-  const handleScrollBeginDrag = useCallback(() => {
-    isUserScrollingRef.current = true;
-    if (userScrollTimeoutRef.current) {
-      clearTimeout(userScrollTimeoutRef.current);
-    }
-  }, []);
-
-  const handleScrollEndDrag = useCallback(() => {
-    if (userScrollTimeoutRef.current) {
-      clearTimeout(userScrollTimeoutRef.current);
-    }
-    userScrollTimeoutRef.current = setTimeout(() => {
-      isUserScrollingRef.current = false;
-    }, 3500);
-  }, []);
-
-  const handleSeekToLine = useCallback(
-    (time: number) => {
-      if (!IS_WEB) {
-        void triggerImpact(Haptics.ImpactFeedbackStyle.Light);
-      }
-      onSeek(time);
-    },
-    [onSeek]
-  );
-
-  const renderItem = useCallback(
-    ({ item, index }: ListRenderItemInfo<LyricLine>) => {
-      const isActive = index === activeIndex;
-      const isPassed = index < activeIndex;
-      if (item.isBreak) {
-        return (
-          <SpotifyInstrumentalBreak
-            item={item}
-            isActive={isActive}
-            isPassed={isPassed}
-            isPlaying={isPlaying}
-            onPress={handleSeekToLine}
-          />
-        );
-      }
-      return (
-        <SpotifyLyricLine
-          item={item}
-          isActive={isActive}
-          isPassed={isPassed}
-          isSynced={Boolean(lyricsData?.synced)}
-          isPlaying={isPlaying}
-          currentPositionSeconds={isActive ? currentPositionSeconds : undefined}
-          onPress={handleSeekToLine}
-        />
-      );
-    },
-    [activeIndex, lyricsData?.synced, currentPositionSeconds, handleSeekToLine, isPlaying]
-  );
-
-  const keyExtractor = useCallback(
-    (item: LyricLine) => item.id || `lyric_${item.time}_${item.text}`,
-    []
-  );
-
-  if (loading) {
-    return (
-      <View style={styles.spotifyModalCenterState}>
-        <ActivityIndicator size="large" color="#FFFFFF" />
-        <Text style={styles.spotifyModalLoadingText}>Loading lyrics...</Text>
-      </View>
-    );
-  }
-
-  if (!lyricsData || lyricsData.lines.length === 0) {
-    return (
-      <View style={styles.spotifyModalCenterState}>
-        <Ionicons name="musical-notes-outline" size={38} color="rgba(255,255,255,0.3)" />
-        <Text style={styles.spotifyModalEmptyTitle}>No lyrics available for this song</Text>
-        <Text style={styles.spotifyModalEmptySubtext}>Enjoy the music!</Text>
-      </View>
-    );
-  }
-
-  return (
-    <FlatList
-      ref={flatListRef}
-      data={lyricsData.lines}
-      keyExtractor={keyExtractor}
-      renderItem={renderItem}
-      extraData={`${activeIndex}_${Math.floor(currentPositionSeconds * 4)}`}
-      onScrollToIndexFailed={(info) => {
-        setTimeout(() => {
-          flatListRef.current?.scrollToIndex({
-            index: info.index,
-            animated: true,
-            viewPosition: 0.22,
-          });
-        }, 40);
-      }}
-      contentContainerStyle={[
-        styles.spotifyModalListContent,
-        {
-          paddingTop: screenHeight * 0.06,
-          paddingBottom: screenHeight * 0.30,
-        },
-      ]}
-      showsVerticalScrollIndicator={false}
-      onScrollBeginDrag={handleScrollBeginDrag}
-      onScrollEndDrag={handleScrollEndDrag}
-      onMomentumScrollEnd={handleScrollEndDrag}
-      initialNumToRender={12}
-      maxToRenderPerBatch={8}
-      windowSize={5}
-      updateCellsBatchingPeriod={50}
-      removeClippedSubviews={IS_ANDROID}
-    />
-  );
-});
 
 const SpotifyModalBottomBar = memo(function SpotifyModalBottomBar({
   currentPositionSeconds,
@@ -333,7 +117,7 @@ const SpotifyModalBottomBar = memo(function SpotifyModalBottomBar({
 });
 
 /**
- * 2. Fullscreen Immersive Spotify Lyrics Screen (Screenshot 2)
+ * Full-screen lyrics, queue gestures, and playback controls.
  */
 export const FullscreenKaraokeModal = memo(function FullscreenKaraokeModal({
   visible,
@@ -345,6 +129,7 @@ export const FullscreenKaraokeModal = memo(function FullscreenKaraokeModal({
   onSeek,
   accentColor,
   onClose,
+  onSkip,
 }: {
   visible: boolean;
   song: Song | null;
@@ -355,10 +140,11 @@ export const FullscreenKaraokeModal = memo(function FullscreenKaraokeModal({
   onSeek: (seconds: number) => void;
   accentColor?: string;
   onClose: () => void;
+  onSkip?: (direction: "next" | "prev") => void;
 }) {
-  const { height: screenHeight } = useWindowDimensions();
-  const [lyricsData, setLyricsData] = useState<LyricsResult | null>(null);
-  const [loading, setLoading] = useState(false);
+  const { height: screenHeight, width: screenWidth } = useWindowDimensions();
+  const { lyricsData, loading } = useSongLyrics(song, visible);
+  const document = useMemo(() => lyricsData ? toYumaDocument(lyricsData) : null, [lyricsData]);
   const translateY = useSharedValue(0);
   const songSeed = song?.title || song?.id;
   const screenBgColor = useMemo(
@@ -369,7 +155,7 @@ export const FullscreenKaraokeModal = memo(function FullscreenKaraokeModal({
   const handleDismiss = useCallback(() => {
     translateY.value = withSpring(screenHeight, { damping: 20, stiffness: 220, mass: 0.8 }, (finished) => {
       if (finished) {
-        onClose();
+        runOnJS(onClose)();
       }
     });
   }, [screenHeight, onClose, translateY]);
@@ -387,6 +173,9 @@ export const FullscreenKaraokeModal = memo(function FullscreenKaraokeModal({
   const dismissPanGesture = useMemo(
     () =>
       Gesture.Pan()
+        .activeOffsetY(12)
+        .failOffsetX([-14, 14])
+        .runOnJS(true)
         .onUpdate((e) => {
           if (e.translationY > 0) {
             translateY.value = e.translationY;
@@ -402,54 +191,6 @@ export const FullscreenKaraokeModal = memo(function FullscreenKaraokeModal({
     [handleDismiss, translateY]
   );
 
-  useEffect(() => {
-    if (!visible || !song?.title) return;
-
-    let isCurrent = true;
-    setLoading(true);
-    getSongLyrics({
-      id: song.id,
-      title: song.title,
-      artist: song.artist,
-      duration: song.duration,
-    })
-      .then((res) => {
-        if (isCurrent) {
-          setLyricsData(res);
-          setLoading(false);
-        }
-      })
-      .catch(() => {
-        if (isCurrent) {
-          setLyricsData({ synced: false, lines: [], provider: "none" });
-          setLoading(false);
-        }
-      });
-
-    return () => {
-      isCurrent = false;
-    };
-  }, [visible, song?.id, song?.title, song?.artist, song?.duration]);
-
-  const livePosition = currentPositionSeconds;
-
-  // Compute active line index
-  const activeIndex = useMemo(() => {
-    if (!lyricsData || !lyricsData.synced || lyricsData.lines.length === 0) {
-      return -1;
-    }
-    const lines = lyricsData.lines;
-    let foundIndex = -1;
-    for (let i = 0; i < lines.length; i++) {
-      if (lines[i].time <= livePosition + 0.05) {
-        foundIndex = i;
-      } else {
-        break;
-      }
-    }
-    return foundIndex;
-  }, [lyricsData, livePosition]);
-
   if (!visible || !song) return null;
 
   const totalDuration = durationSeconds > 0 ? durationSeconds : song.duration || 180;
@@ -462,30 +203,45 @@ export const FullscreenKaraokeModal = memo(function FullscreenKaraokeModal({
       supportedOrientations={["portrait", "landscape-left", "landscape-right"]}
       onRequestClose={onClose}
     >
+      <GestureHandlerRootView style={styles.spotifyModalRoot}>
       <Reanimated.View
-        style={[styles.spotifyModalRoot, { backgroundColor: screenBgColor }, sheetAnimatedStyle]}
+        style={[styles.spotifyModalRoot, { backgroundColor: '#10090c' }, sheetAnimatedStyle]}
         renderToHardwareTextureAndroid={true}
         needsOffscreenAlphaCompositing={true}
       >
-        <SpotifyModalHeader song={song} gesture={dismissPanGesture} onClose={onClose} />
-        <SpotifyModalLyricsList
-          lyricsData={lyricsData}
-          loading={loading}
-          activeIndex={activeIndex}
-          currentPositionSeconds={livePosition}
-          screenHeight={screenHeight}
-          visible={visible}
-          isPlaying={isPlaying}
-          onSeek={onSeek}
-        />
+        <LinearGradient pointerEvents="none" colors={['#10090c', screenBgColor]} style={StyleSheet.absoluteFill} />
+        <LyricsTrackHeader song={song} dismissGesture={dismissPanGesture} onClose={onClose} onSkip={onSkip} />
+        <View style={{ flex: 1, flexDirection: screenWidth >= 900 ? 'row' : 'column' }}>
+          {screenWidth >= 900 && <View style={{ width: '42%', padding: 36, justifyContent: 'center' }}>
+            <Image source={{ uri: song.coverUrl }} contentFit="cover"
+              style={{ width: '100%', maxWidth: 375, aspectRatio: 1, borderRadius: 28, alignSelf: 'center' }} />
+            <Text style={{ color: '#f4f4f5', fontFamily: 'Inter_700Bold', fontSize: 28, marginTop: 28 }}>{song.title}</Text>
+            <Text style={{ color: '#a1a1aa', fontFamily: 'Inter_500Medium', fontSize: 17, marginTop: 6 }}>{song.artist}</Text>
+            <SpotifyModalBottomBar currentPositionSeconds={currentPositionSeconds} durationSeconds={totalDuration}
+              isPlaying={isPlaying} onTogglePlay={onTogglePlay} onSeek={onSeek} />
+          </View>}
+          <View style={{ flex: 1, minHeight: 0, paddingTop: 12, paddingHorizontal: screenWidth >= 900 ? 28 : 8 }}>
+            {loading ? <View style={styles.spotifyModalCenterState}>
+              <ActivityIndicator color="#FFFFFF" /><Text style={styles.spotifyModalLoadingText}>Loading lyrics...</Text>
+            </View> : document && document.lines.length ?
+              <YumaKaraokeView document={document} sessionKey={song.id} currentPositionSeconds={currentPositionSeconds}
+                isPlaying={isPlaying} onSeek={onSeek} accentColor="#ff8aaf" /> :
+              <View style={styles.spotifyModalCenterState}>
+                <Ionicons name="musical-notes-outline" size={38} color="rgba(255,255,255,0.3)" />
+                <Text style={styles.spotifyModalEmptyTitle}>No Romanized lyrics available for this song</Text>
+              </View>}
+          </View>
+        </View>
+        {screenWidth < 900 &&
         <SpotifyModalBottomBar
-          currentPositionSeconds={livePosition}
+          currentPositionSeconds={currentPositionSeconds}
           durationSeconds={totalDuration}
           isPlaying={isPlaying}
           onTogglePlay={onTogglePlay}
           onSeek={onSeek}
-        />
+        />}
       </Reanimated.View>
+      </GestureHandlerRootView>
     </Modal>
   );
 });

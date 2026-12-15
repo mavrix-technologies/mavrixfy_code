@@ -1,5 +1,5 @@
 import { useAppColors } from "@/contexts/AppearanceContext";
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { StyleSheet, Text, View, type StyleProp, type TextStyle } from "react-native";
 import Animated, {
   Easing,

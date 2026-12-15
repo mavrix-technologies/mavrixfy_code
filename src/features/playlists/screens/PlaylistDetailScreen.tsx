@@ -312,8 +312,6 @@ function usePlaylistDetailView() {
         playlistCover={playlistCover}
         playlistName={playlistName}
         collectionKind={collectionKind}
-        effectiveSongCount={effectiveSongCount}
-        totalMinutes={totalMinutes}
         stateFlags={heroStateFlags}
         songs={songs}
         backgroundColor={backgroundColor}

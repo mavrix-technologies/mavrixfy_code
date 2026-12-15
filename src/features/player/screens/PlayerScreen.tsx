@@ -5,12 +5,11 @@ import { playerUIStateStore, readMiniPlayerOrigin } from "@/lib/playerUIState";
 import { router, useFocusEffect, useIsFocused, useNavigation, useLocalSearchParams, usePreventRemove } from "expo-router";
 import { usePlaybackNowPlaying, usePlaybackPlayState } from "@/services/audio/PlaybackEngine";
 import { usePlayerActions } from "@/contexts/PlayerContextDefs";
-import { useArtworkPalette } from "@/lib/colorExtractor";
 import type { Song } from "@/lib/musicData";
 import { getPlaybackProgressSnapshot, usePlaybackProgressStore } from "@/services/audio/playbackProgressStore";
 import { globalQueueSheetRef } from "@/lib/queueRef";
 import { globalAddSongsSheetRef } from "@/lib/addSongsSheetRef";
-import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   View,
   BackHandler,
@@ -124,8 +123,6 @@ const LegacyPlayerScreenView = memo(function LegacyPlayerScreenView({ interactio
     return (
       <PlayerEmptyState
         topInset={s.topInset}
-        isLoadingDevTrack={s.isLoadingDevTrack}
-        onLoadDevTrack={s.handleLoadDevTrack}
         onClose={onClose}
       />
     );
@@ -149,7 +146,6 @@ const LegacyPlayerScreenView = memo(function LegacyPlayerScreenView({ interactio
           shouldRender={secondaryContentReady && s.shouldRenderBackgroundVideo}
           freezeColors={!interactionReady || closing}
           screenHeight={s.screenHeight}
-          screenWidth={s.screenWidth}
           isLowEnd={s.isLowEnd}
           quality={s.videoBackgroundQuality}
           backgroundVideoId={s.backgroundVideoId}
@@ -217,7 +213,6 @@ const LegacyPlayerScreenView = memo(function LegacyPlayerScreenView({ interactio
               sideControlIconColor={backdropOnVideo ? "#FFFFFF" : s.sideControlIconColor}
               activeControlIconColor={backdropOnVideo ? "#FFFFFF" : s.activeControlIconColor}
               onVideoBackdrop={backdropOnVideo}
-              songDetailActionBtnStyle={s.songDetailActionBtnStyle}
               playerIconBtnStyle={s.playerIconBtnStyle}
               prevNextBtnSizeStyle={s.prevNextBtnSizeStyle}
               isShortScreen={s.isShortScreen}
@@ -293,6 +288,7 @@ const LegacyPlayerScreenView = memo(function LegacyPlayerScreenView({ interactio
         accentColor={s.artworkPalette.accent}
         onTogglePlay={s.togglePlay}
         onSeek={s.handleLyricSeek}
+        onSkip={s.handleSkip}
         onClose={() => s.setFullscreenLyricsVisible(false)}
       />}
     </View>
@@ -379,6 +375,15 @@ export const PlayerScreen = memo(function PlayerScreen() {
   const destinationArtworkReady = readyArtwork === JSON.stringify([activeSong?.id, activeSong?.coverUrl]);
   const standBy = useStandByMode({ isPlayerExpanded: focused && Boolean(activeSong), viewport });
   const { isStandByActive } = standBy;
+  // iOS asks the presented native-stack controller which orientations it supports.
+  // Update that controller before Expo requests scene geometry; changing only
+  // the root orientation lock can be ignored under the Expo development launcher.
+  useLayoutEffect(() => {
+    navigation.setOptions({
+      orientation: isStandByActive && !standBy.isExiting ? "landscape" : "portrait",
+      autoHideHomeIndicator: isStandByActive && !standBy.isExiting,
+    });
+  }, [navigation, isStandByActive, standBy.isExiting]);
   const [playerViewport, setPlayerViewport] = useState(viewport);
   if (!isStandByActive && playerViewport !== viewport) setPlayerViewport(viewport);
   const { contentRef, transitionArtworkRef, artwork, measureArtwork } = usePlayerArtworkMeasurement(playerViewport);
@@ -421,7 +426,6 @@ export const PlayerScreen = memo(function PlayerScreen() {
 
   const { isPlaying } = usePlaybackPlayState();
   const { togglePlay, nextSong, prevSong, seekTo, toggleShuffle, toggleRepeat, toggleLike, isLiked, playSong, sleepTimer, volume, setVolume } = usePlayerActions();
-  const artworkPalette = useArtworkPalette(activeSong?.coverUrl);
   const handleToggleLike = useCallback(() => {
     if (activeSong) void toggleLike(activeSong);
   }, [activeSong, toggleLike]);
@@ -476,9 +480,6 @@ export const PlayerScreen = memo(function PlayerScreen() {
             visible={standBy.isStandByActive}
             rootViewport={viewport}
             song={activeSong}
-            accentColor={artworkPalette?.accent}
-            ambientColor={artworkPalette?.rawDominant}
-            backgroundColor={artworkPalette?.background}
             liked={activeSong ? isLiked(activeSong.id) : false}
             queue={queue}
             queueIndex={queueIndex}
