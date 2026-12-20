@@ -177,7 +177,9 @@ export async function getRequestedQualityPreference(override?: StreamingQuality)
         unlocked: Storage.isHighQualityEntitled(settings),
         dataSaver: settings.dataSaverEnabled,
         cachedAt: now,
-        preferJioSaavn: true,
+        // YouTube catalog tracks should play their YouTube stream first.
+        // JioSaavn remains an explicit recovery source when YouTube fails.
+        preferJioSaavn: false,
       };
       cachedQualityPreference = preference;
     }
@@ -191,7 +193,7 @@ export async function getRequestedQualityPreference(override?: StreamingQuality)
   } catch (e) {
     logger.error("[Player] Failed to determine streaming quality preference", e);
     const effective = override === "low" ? "low" : "medium";
-    return { requested: override ?? "auto", effective, lossyQuality: effective, unlocked: false, preferJioSaavn: true };
+    return { requested: override ?? "auto", effective, lossyQuality: effective, unlocked: false, preferJioSaavn: false };
   }
 }
 
