@@ -2,6 +2,7 @@ import { mapFilter,sortedCopy } from "@/lib/arrayUtils";
 import { toDurationSeconds } from "@/utils/timeFormatters";
 import type { PlaybackStreamMetadata } from "@/services/audio/audioTimeline";
 import { saavnArtworkUrl } from "@/services/youtube/YouTubeArtwork";
+import { audioFileExtension, isManifestOrDocument } from "./audioFormats";
 export interface Song extends PlaybackStreamMetadata {
   id: string;
   title: string;
@@ -104,6 +105,8 @@ export function getBestImageUrl(images: JioSaavnImage[]): string {
 export type AudioCandidate = {
   quality: string;
   url: string;
+  mimeType?: string;
+  codec?: string;
 };
 
 export function normalizeAudioCandidates(downloadUrls: unknown): AudioCandidate[] {
@@ -122,20 +125,19 @@ export function normalizeAudioCandidates(downloadUrls: unknown): AudioCandidate[
         }
 
         if (!item || typeof item !== "object") return null;
-        const obj = item as { quality?: unknown; url?: unknown; link?: unknown };
+        const obj = item as { quality?: unknown; url?: unknown; link?: unknown; mimeType?: unknown; codec?: unknown };
         const urlValue = typeof obj.url === "string" ? obj.url : typeof obj.link === "string" ? obj.link : "";
         const qualityValue = typeof obj.quality === "string" ? obj.quality.trim() : "";
         const url = urlValue.trim();
         if (!url) return null;
-        return { quality: qualityValue, url };
+        return { quality: qualityValue, url,
+          mimeType: typeof obj.mimeType === "string" ? obj.mimeType : undefined,
+          codec: typeof obj.codec === "string" ? obj.codec.trim().toLowerCase() : undefined };
       }, (item): item is AudioCandidate => Boolean(item));
   }
 
   if (typeof downloadUrls === "object") {
-    const obj = downloadUrls as { url?: unknown; link?: unknown };
-    const urlValue = typeof obj.url === "string" ? obj.url : typeof obj.link === "string" ? obj.link : "";
-    const url = urlValue.trim();
-    if (url) return [{ quality: "", url }];
+    return normalizeAudioCandidates([downloadUrls]);
   }
 
   return [];
@@ -166,13 +168,17 @@ export function getPlayableRemoteAudioUrl(...sources: unknown[]): string {
   return "";
 }
 
-export type StreamingQuality = "auto" | "low" | "medium" | "high";
+export type LossyQuality = "low" | "medium" | "high";
+export type AudioQuality = LossyQuality | "lossless";
+export type StreamingQuality = "auto" | AudioQuality;
 
 export interface ResolvedAudioStream {
   url: string;
   bitrate: number;
   qualityLabel: string;
   isFallback: boolean;
+  codec?: string;
+  mimeType?: string;
 }
 
 export function parseBitrateFromQuality(quality: string | undefined): number {
@@ -182,56 +188,35 @@ export function parseBitrateFromQuality(quality: string | undefined): number {
   return 0;
 }
 
-export const QUALITY_LABELS: Record<StreamingQuality, string[]> = {
-  auto: ["320kbps", "160kbps", "96kbps", "48kbps", "12kbps"],
-  low: ["96kbps", "48kbps", "12kbps", "160kbps", "320kbps"],
-  medium: ["320kbps", "160kbps", "96kbps", "48kbps", "12kbps"],
-  high: ["320kbps", "160kbps", "96kbps", "48kbps", "12kbps"],
-};
+export const AUDIO_BITRATE_TARGETS = { low: 96, medium: 160 } as const;
 
 export function resolveAudioStreamWithQuality(
   downloadUrls: unknown,
-  quality: StreamingQuality = "medium"
+  quality: StreamingQuality = "medium",
+  losslessFallback: LossyQuality = "high"
 ): ResolvedAudioStream | null {
-  const candidates = normalizeAudioCandidates(downloadUrls);
-  if (candidates.length === 0) return null;
-
-  const targetPreferences = QUALITY_LABELS[quality] || QUALITY_LABELS.medium;
-  const candidatesByQuality = new Map(
-    candidates.map((candidate) => [candidate.quality.toLowerCase(), candidate])
-  );
-
-  for (let i = 0; i < targetPreferences.length; i++) {
-    const pref = targetPreferences[i].toLowerCase();
-    const found = candidatesByQuality.get(pref);
-    if (found && found.url) {
-      const bitrate = parseBitrateFromQuality(found.quality);
-      return {
-        url: found.url,
-        bitrate,
-        qualityLabel: found.quality || `${bitrate}kbps`,
-        isFallback: i > 0,
-      };
-    }
-  }
-
-  const best = sortedCopy(candidates, (a, b) => parseBitrateFromQuality(b.quality) - parseBitrateFromQuality(a.quality))[0];
-  const bitrate = parseBitrateFromQuality(best.quality);
-
+  const candidates = normalizeAudioCandidates(downloadUrls).map(candidate => ({
+    ...candidate,
+    bitrate: parseBitrateFromQuality(candidate.quality),
+    flac: audioFileExtension(candidate.url, candidate.mimeType) === "flac" ||
+      (!candidate.mimeType && candidate.codec === "flac"),
+  })).filter(candidate => !candidate.flac || !isManifestOrDocument(candidate.url, candidate.mimeType ?? ""));
+  const lossless = quality === "lossless" ? candidates.find(candidate => candidate.flac) : undefined;
+  const tier = quality === "lossless" ? losslessFallback : quality;
+  const capped = tier === "low" || tier === "medium";
+  const limit = capped ? AUDIO_BITRATE_TARGETS[tier] : Infinity;
+  const lossy = sortedCopy(candidates.filter(candidate => !candidate.flac), (a, b) => b.bitrate - a.bitrate);
+  const withinLimit = lossy.find(candidate => candidate.bitrate > 0 && candidate.bitrate <= limit);
+  const best = lossless ?? withinLimit ?? (capped ? lossy.find(candidate => !candidate.bitrate) ?? lossy.at(-1) : lossy[0]);
+  if (!best) return null;
   return {
     url: best.url,
-    bitrate,
-    qualityLabel: best.quality || "Original audio",
-    isFallback: true,
+    bitrate: best.bitrate,
+    codec: best.flac ? "flac" : best.codec === "flac" ? undefined : best.codec,
+    mimeType: best.flac ? "audio/flac" : best.mimeType,
+    qualityLabel: best.flac ? "FLAC" : best.quality || "Original audio",
+    isFallback: !lossless && (quality === "lossless" || !withinLimit || (capped ? best.bitrate !== limit : best.bitrate < 320)),
   };
-}
-
-export function getBestAudioUrlWithQuality(
-  downloadUrls: unknown,
-  quality: StreamingQuality = "medium"
-): string {
-  const resolved = resolveAudioStreamWithQuality(downloadUrls, quality);
-  return resolved?.url || "";
 }
 
 export function convertJioSaavnSong(song: JioSaavnSong): Song {

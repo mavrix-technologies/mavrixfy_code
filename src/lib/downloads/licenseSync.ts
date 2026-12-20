@@ -1,6 +1,7 @@
 import { getAccountScope, isCurrentAccount } from "@/lib/accountScope";
 import app, { auth, db } from "@/lib/firebase";
 import { logger } from "@/lib/logger";
+import type { AudioCandidate } from "@/lib/musicData";
 import type { DownloadQuality, OfflineLicense } from "@/types/downloads";
 import { collection, getDocs } from "firebase/firestore";
 import { getFunctions, httpsCallable } from "firebase/functions";
@@ -10,6 +11,7 @@ import { loadAllDownloads, patchDownload } from "./downloadStore";
 export interface IssuedLicense extends OfflineLicense {
   issuedByServer: boolean;
   quality: DownloadQuality;
+  offlineMediaUrls?: AudioCandidate[];
 }
 
 export async function issueOfflineLicense(
@@ -53,7 +55,7 @@ export async function issueOfflineLicense(
     deviceId,
     status: "active",
     issuedByServer: false,
-    quality,
+    quality: quality === "lossless" ? "high" : quality,
     rightsVersion: 1,
     expiresAt: new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString(),
     refreshedAt: now.toISOString(),

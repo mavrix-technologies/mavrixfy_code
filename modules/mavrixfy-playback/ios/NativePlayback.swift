@@ -1,4 +1,5 @@
 import AVFoundation
+import AudioToolbox
 import MediaPlayer
 import UIKit
 import OSLog
@@ -23,6 +24,7 @@ final class NativePlayback {
   private weak var publishedItem: AVPlayerItem?
   private var publishedIndex = -1
   private weak var observedItem: AVPlayerItem?
+  private var inputAudioFormat: AudioStreamBasicDescription?
   private var artworkURL: String?
   private var artworkTask: URLSessionDataTask?
   private var artwork: MPMediaItemArtwork?
@@ -237,7 +239,7 @@ final class NativePlayback {
   func snapshot() -> [String: Any] {
     reconcileItem()
     let session = AVAudioSession.sharedInstance()
-    let diagnostic: [String: Any] = [
+    var diagnostic: [String: Any] = [
       "trackId": tracks.indices.contains(index) ? tracks[index]["id"] as? String ?? "" : "",
       "bitrate": player.currentItem?.accessLog()?.events.last?.averageAudioBitrate ?? -1,
       "outputSampleRate": session.sampleRate,
@@ -245,6 +247,19 @@ final class NativePlayback {
       "equalizerActive": false, "compressionActive": false,
       "originalSoundEnabled": originalSoundEnabled, "volume": player.volume
     ]
+    if let item = player.currentItem, item === observedItem, item.status == .readyToPlay, let format = inputAudioFormat {
+      switch format.mFormatID {
+      case kAudioFormatFLAC: diagnostic["codec"] = "FLAC"
+      case kAudioFormatAppleLossless: diagnostic["codec"] = "ALAC"
+      case kAudioFormatMPEG4AAC, kAudioFormatMPEG4AAC_HE, kAudioFormatMPEG4AAC_HE_V2: diagnostic["codec"] = "AAC"
+      case kAudioFormatMPEGLayer3: diagnostic["codec"] = "MP3"
+      case kAudioFormatLinearPCM: diagnostic["codec"] = "PCM"
+      default: break
+      }
+      diagnostic["sampleRate"] = format.mSampleRate
+      diagnostic["channelCount"] = format.mChannelsPerFrame
+      if format.mBitsPerChannel > 0 { diagnostic["bitDepth"] = format.mBitsPerChannel }
+    }
     return ["queue": tracks, "index": index, "state": status(), "position": position(), "duration": duration(), "buffered": bufferedPosition(), "playWhenReady": intendedPlay, "equalizerAvailable": false, "audioDiagnostics": diagnostic]
   }
   private func activate() throws {
@@ -341,12 +356,14 @@ final class NativePlayback {
     fillQueueWindow(from: currentIndex)
     if observedItem !== current {
       observedItem = current
+      inputAudioFormat = nil
       itemObservation = current.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
         DispatchQueue.main.async {
           guard let self, item === self.player.currentItem,
             let itemIndex = self.itemIndices[ObjectIdentifier(item)] else { return }
           if item.status == .failed { self.failItem(item) }
           else if item.status == .readyToPlay, self.tracks.indices.contains(itemIndex) {
+            self.readInputAudioFormat(item)
             let track = self.tracks[itemIndex]
             let measured = item.duration.seconds
             let resolved = track["playbackDurationSeconds"] as? Double ?? 0
@@ -362,6 +379,15 @@ final class NativePlayback {
       publishedIndex = index
       event("playback-active-track", ["index": index, "track": tracks[index], "externalSelection": externalSelection])
       nowPlaying()
+    }
+  }
+  private func readInputAudioFormat(_ item: AVPlayerItem) {
+    guard let track = item.tracks.first(where: { $0.isEnabled && $0.assetTrack?.mediaType == .audio })?.assetTrack else { return }
+    Task { @MainActor [weak self, weak item] in
+      guard let description = try? await track.load(.formatDescriptions).first,
+        let format = CMAudioFormatDescriptionGetStreamBasicDescription(description),
+        let self, let item, item === self.player.currentItem else { return }
+      self.inputAudioFormat = format.pointee
     }
   }
   private func failItem(_ item: AVPlayerItem, error: Error? = nil) {

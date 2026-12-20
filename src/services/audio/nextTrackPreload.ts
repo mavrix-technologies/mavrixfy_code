@@ -1,4 +1,5 @@
 import * as FileSystem from "expo-file-system/legacy";
+import { audioFileExtension, isManifestOrDocument } from "@/lib/audioFormats";
 
 const MAX_BYTES = 20 * 1024 * 1024;
 const TIMEOUT_MS = 25_000;
@@ -16,7 +17,7 @@ const sourceKey = (url: string, headers?: Record<string, string>) => JSON.string
 
 /** A single complete next-track file, plus the currently consumed file. No decoder or audio focus. */
 export async function prepareNextAudio(url: string, headers?: Record<string, string>): Promise<void> {
-  if (!directory || !/^https?:\/\//i.test(url) || /\.m3u8(?:[?#]|$)/i.test(url)) return;
+  if (!directory || !/^https?:\/\//i.test(url) || isManifestOrDocument(url, "")) return;
   const key = sourceKey(url, headers);
   if (ready?.key === key || pending?.key === key || active?.key === key) return;
   const request = ++revision;
@@ -49,13 +50,10 @@ export async function prepareNextAudio(url: string, headers?: Record<string, str
     const contentType = Object.entries(result.headers || {}).find(([name]) => name.toLowerCase() === "content-type")?.[1] || "";
     const length = Number(Object.entries(result.headers || {}).find(([name]) => name.toLowerCase() === "content-length")?.[1]);
     if (request !== revision || !info.exists || info.isDirectory || info.size <= 0 || info.size > MAX_BYTES ||
-      /text\/html|application\/json/i.test(contentType) || (length > 0 && info.size !== length)) return;
+      isManifestOrDocument(url, contentType) || (length > 0 && info.size !== length)) return;
     // AVPlayer receives a local URL without the response's Content-Type.
     // Keep the actual container extension instead of an unrecognized .audio.
-    const mime = contentType.split(";")[0].trim().toLowerCase();
-    const extension = ({ "audio/mp4": "m4a", "video/mp4": "mp4", "audio/x-m4a": "m4a", "audio/mpeg": "mp3",
-      "audio/aac": "aac", "audio/wav": "wav", "audio/x-wav": "wav", "audio/flac": "flac", "audio/ogg": "ogg", "audio/webm": "webm" } as Record<string, string>)[mime]
-      || /\.(m4a|mp4|mp3|aac|wav|flac|ogg|opus|webm)(?:[?#]|$)/i.exec(url)?.[1]?.toLowerCase();
+    const extension = audioFileExtension(url, contentType);
     // Unknown responses are optional preloads, never trusted playback files.
     if (!extension) return;
     const playableUri = uri.replace(/\.download$/, `.${extension}`);

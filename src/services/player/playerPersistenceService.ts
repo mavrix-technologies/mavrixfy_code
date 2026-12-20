@@ -1,4 +1,4 @@
-import type { Song } from "@/lib/musicData";
+import type { Song, StreamingQuality } from "@/lib/musicData";
 import * as Storage from "@/lib/storage";
 import { getAccountScope, isCurrentAccount } from "@/lib/accountScope";
 import { toDurationSeconds } from "@/utils/timeFormatters";
@@ -63,7 +63,7 @@ export const playerPersistenceService = {
       type: "song",
       data: song,
     }),
-  saveStreamingQuality: (quality: "auto" | "low" | "medium" | "high") =>
+  saveStreamingQuality: (quality: StreamingQuality) =>
     Storage.saveSettings({ streamingQuality: quality }),
   getUserPlaylists: () => Storage.getUserPlaylists(),
   getRecentlyPlayed: () => Storage.getRecentlyPlayed(),

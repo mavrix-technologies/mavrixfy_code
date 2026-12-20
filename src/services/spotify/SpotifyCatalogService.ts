@@ -1,4 +1,4 @@
-import type { Song } from "@/lib/musicData";
+import type { LossyQuality, Song } from "@/lib/musicData";
 import type { AlbumResult, ArtistResult, PlaylistResult } from "@/lib/searchRepository";
 import { fetchAppApi } from "@/lib/api-config";
 
@@ -715,50 +715,43 @@ export async function searchLiveITunesArtists(query: string, limit = 10, signal?
   }
 }
 
-const IN_FLIGHT_FULL_SONG = new Map<string, Promise<{ url: string; bitrate: number } | null>>();
+type MatchedAudio = { url: string; bitrate: number; codec?: string };
+const IN_FLIGHT_FULL_SONG = new Map<string, Promise<MatchedAudio | null>>();
 
-/** Existing playback order: catalog URL, JioSaavn high-quality audio, then YouTube. */
+/** Resolve a matching recording at the caller's effective lossy quality. */
 export async function resolveFullSongAudio(
   song: Song,
+  quality: LossyQuality,
   signal?: AbortSignal
-): Promise<{ url: string; bitrate: number } | null> {
+): Promise<MatchedAudio | null> {
   if (signal?.aborted) return null;
-  const key = song.id || `${song.title}:${song.artist}`;
-  const existing = key ? IN_FLIGHT_FULL_SONG.get(key) : undefined;
+  // A caller's cancellation must not cancel a match another caller is using.
+  if (signal) return resolveFullSongAudioUncached(song, quality, signal);
+  const key = JSON.stringify([song.id || `${song.title}:${song.artist}`, quality]);
+  const existing = IN_FLIGHT_FULL_SONG.get(key);
   if (existing) return existing;
 
-  const task = resolveFullSongAudioUncached(song, signal).finally(() => {
-    if (key && IN_FLIGHT_FULL_SONG.get(key) === task) {
+  const task = resolveFullSongAudioUncached(song, quality).finally(() => {
+    if (IN_FLIGHT_FULL_SONG.get(key) === task) {
       IN_FLIGHT_FULL_SONG.delete(key);
     }
   });
-  if (key) IN_FLIGHT_FULL_SONG.set(key, task);
+  IN_FLIGHT_FULL_SONG.set(key, task);
   return task;
 }
 
 async function resolveFullSongAudioUncached(
   song: Song,
+  quality: LossyQuality,
   signal?: AbortSignal
-): Promise<{ url: string; bitrate: number } | null> {
+): Promise<MatchedAudio | null> {
   const cleanTitle = song.title.trim();
   const primaryArtist = (song.artist || "").split(/[,&]/)[0].trim();
   const searchQ = `${cleanTitle} ${primaryArtist}`.trim();
 
-  // 1. If the song already has a valid 320kbps downloadUrl, extract directly
-  if (song.downloadUrl) {
-    try {
-      const { resolveAudioStreamWithQuality } = await import("@/lib/musicData");
-      const stream = resolveAudioStreamWithQuality(song.downloadUrl, "high");
-      if (stream?.url && !isAudioPreviewUrl(stream.url)) {
-        return { url: stream.url, bitrate: Number.isFinite(stream.bitrate) && stream.bitrate > 0 ? stream.bitrate : 0 };
-      }
-    } catch { }
-  }
-
-  // 2. HIGHEST QUALITY PRIORITY: Verified 320kbps Master Stream from JioSaavn CDN
   const [
     saavnStreamMod,
-    { resolveAudioStreamWithQuality },
+    { AUDIO_BITRATE_TARGETS, resolveAudioStreamWithQuality },
     { toDurationSeconds },
   ] = await Promise.all([
     import("@/services/audio/preferredJioSaavnStream"),
@@ -766,6 +759,7 @@ async function resolveFullSongAudioUncached(
     import("@/utils/timeFormatters"),
   ]);
   const { matchesJioSaavnRecording } = saavnStreamMod;
+  const targetBitrate = quality === "high" ? 256 : AUDIO_BITRATE_TARGETS[quality];
 
   const queries = [searchQ, ...(cleanTitle && cleanTitle !== searchQ ? [cleanTitle] : [])].filter(Boolean);
   for (let qIdx = 0; qIdx < queries.length; qIdx += 1) {
@@ -799,10 +793,11 @@ async function resolveFullSongAudioUncached(
             duration: toDurationSeconds(raw.duration),
           } as Song;
           if (!matchesJioSaavnRecording(song, candidate)) continue;
-          const best = resolveAudioStreamWithQuality(raw.downloadUrl, "high");
+          const best = resolveAudioStreamWithQuality(raw.downloadUrl, quality);
           const streamUrl = best?.url;
-          if (streamUrl && best.bitrate >= 256 && streamUrl.startsWith("http") && !isAudioPreviewUrl(streamUrl)) {
-            return { url: streamUrl, bitrate: best.bitrate };
+          if (streamUrl && best.bitrate > 0 && (quality === "high" ? best.bitrate >= targetBitrate : best.bitrate <= targetBitrate) &&
+            streamUrl.startsWith("https://") && !isAudioPreviewUrl(streamUrl)) {
+            return { url: streamUrl, bitrate: best.bitrate, codec: best.codec };
           }
         }
         // Only try secondary fallback query when the first query returned zero rows
@@ -813,17 +808,9 @@ async function resolveFullSongAudioUncached(
 
   if (signal?.aborted) return null;
 
-  // Try resilient direct JioSaavn catalog fallback before heavier YouTube search/extraction.
-  if (typeof (saavnStreamMod as { fallbackToJioSaavnStream?: unknown }).fallbackToJioSaavnStream === "function") {
-    try {
-      const fallback = await (saavnStreamMod as {
-        fallbackToJioSaavnStream: (s: Song, v: string, q: string, sig?: AbortSignal) => Promise<{ url: string; bitrate: number } | null>;
-      }).fallbackToJioSaavnStream(song, song.id, "high", signal);
-      if (fallback?.url && !isAudioPreviewUrl(fallback.url)) {
-        const kbps = Number.isFinite(fallback.bitrate) ? Math.round(fallback.bitrate / 1000) : 0;
-        return { url: fallback.url, bitrate: Math.max(0, kbps) };
-      }
-    } catch { }
+  const fallback = await saavnStreamMod.fallbackToJioSaavnStream(song, song.id, quality, signal);
+  if (fallback?.url && !isAudioPreviewUrl(fallback.url)) {
+    return { url: fallback.url, bitrate: Math.round(fallback.bitrate / 1000), codec: fallback.codec };
   }
 
   if (signal?.aborted) return null;
@@ -838,10 +825,10 @@ async function resolveFullSongAudioUncached(
     for (const candidate of candidates) {
       if (signal?.aborted) return null;
       try {
-        const stream = await resolveYouTubeStream(candidate, "high", false, signal);
+        const stream = await resolveYouTubeStream(candidate, quality, false, signal);
         if (stream?.url && !isAudioPreviewUrl(stream.url)) {
           const kbps = Number.isFinite(stream.bitrate) ? Math.round(stream.bitrate / 1000) : 0;
-          return { url: stream.url, bitrate: Math.max(0, kbps) };
+          return { url: stream.url, bitrate: Math.max(0, kbps), codec: stream.codec };
         }
       } catch { /* Another verified match may still be available. */ }
     }

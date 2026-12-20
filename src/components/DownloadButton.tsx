@@ -9,9 +9,8 @@ import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import { useDownloads,useSongDownload } from '@/contexts/DownloadContext';
 import { formatBytes } from '@/lib/downloads/storagePolicy';
 import { triggerImpact } from '@/lib/haptics';
-import type { Song } from '@/lib/musicData';
+import { resolveAudioStreamWithQuality, type Song } from '@/lib/musicData';
 import { requestDownloadWithRewardedAd } from '@/services/ads/rewardedDownloadAdService';
-import { resolvePlaybackUrlWithDetails, withResolvedPlaybackUrl } from '@/services/audio/PlayerPlaybackResolver';
 import { isYouTubeSong } from '@/services/youtube/YouTubeMusic';
 import Ionicons from "@expo/vector-icons/Ionicons";
 import * as Haptics from 'expo-haptics';
@@ -39,7 +38,7 @@ export default function DownloadButton({
   const Colors = useAppColors();
   const styles = useStyles();
   const color = colorProp ?? Colors.text;
-  const { downloadSong, removeDownload } = useDownloads();
+  const { downloadSong, removeDownload, preferences } = useDownloads();
   const [isPreparing, setIsPreparing] = useState(false);
   const download = useSongDownload(song.id);
 
@@ -53,56 +52,53 @@ export default function DownloadButton({
 
   const progress = (download?.progress ?? 0) / 100;
 
-  async function handleDownload() {
+  function handleDownload() {
     if (isDownloading) return;
-
-    setIsPreparing(true);
-    try {
-      let targetSong = song;
-      if (!isYouTubeSong(targetSong) && !targetSong.downloadUrl && !targetSong.audioUrl) {
-        try {
-          const resolved = await resolvePlaybackUrlWithDetails(targetSong);
-          if (resolved?.url) {
-            targetSong = withResolvedPlaybackUrl(targetSong, resolved.url);
-          }
-        } catch {
-          // Fall through
-        }
-      }
-
-      const estimatedBytes = (targetSong.duration || 0) * 25_000;
-      const sizeLabel = estimatedBytes > 0 ? `~${formatBytes(estimatedBytes)}` : 'unknown size';
-
-      setIsPreparing(false);
-
-      Alert.alert(
+    const selection = isYouTubeSong(song) ? null : resolveAudioStreamWithQuality(song.downloadUrl, preferences.quality);
+    const estimatedBytes = (selection?.bitrate ?? 0) * 125 * song.duration;
+    const sizeLabel = estimatedBytes > 0 ? `Estimated size: ${formatBytes(estimatedBytes)}` : 'Size appears once the download starts.';
+    Alert.alert(
         'Download Song',
-        `Download "${targetSong.title}" for offline playback?\n\nSize: ${sizeLabel}`,
+        `Download "${song.title}" for offline playback?\n\n${sizeLabel}`,
         [
           { text: 'Cancel', style: 'cancel' },
           {
             text: 'Download',
             onPress: async () => {
+              setIsPreparing(true);
               try {
-                const allowed = await requestDownloadWithRewardedAd(targetSong.title);
+                const allowed = await requestDownloadWithRewardedAd(song.title);
                 if (!allowed) return;
 
-                const res = await downloadSong(targetSong);
+                const res = await downloadSong(song);
                 if (!res.ok) {
                   Alert.alert('Download Failed', res.reason || 'Could not queue download');
                 }
               } catch (err: any) {
                 Alert.alert('Download Failed', err.message || 'An error occurred');
+              } finally {
+                setIsPreparing(false);
               }
             }
           }
         ]
-      );
-    } catch (err: any) {
-      setIsPreparing(false);
-      Alert.alert('Download Failed', err.message || 'An error occurred');
-    }
+    );
   }
+
+  const transferred = download?.bytesDownloaded ?? 0;
+  const total = download?.totalBytes ?? 0;
+  const speed = download?.transferBytesPerSecond ?? 0;
+  const transferLabel = [
+    transferred > 0 ? `${formatBytes(transferred)}${total > 0 ? ` / ${formatBytes(total)}` : ''}` : null,
+    speed > 0 ? `${formatBytes(speed)}/s` : null,
+  ].filter(Boolean).join(' · ');
+  const label = download?.status === 'waiting_for_wifi' ? 'Waiting for Wi-Fi'
+    : download?.status === 'waiting_for_charging' ? 'Waiting for charging'
+    : download?.status === 'queued' ? 'Queued'
+    : download?.status === 'downloading' ? transferLabel || 'Downloading…'
+    : isPreparing ? 'Preparing download…'
+    : isDownloaded ? (download.fileSizeBytes ? `Downloaded · ${formatBytes(download.fileSizeBytes)}` : 'Downloaded')
+    : 'Download';
 
   async function handleDeleteDownload() {
     Alert.alert(
@@ -133,6 +129,8 @@ export default function DownloadButton({
         }
       }}
       disabled={isDownloading}
+      accessibilityRole="button"
+      accessibilityLabel={label}
       style={({ pressed }) => [
         showLabel ? styles.rowButton : styles.button,
         pressed && styles.buttonPressed,
@@ -159,11 +157,7 @@ export default function DownloadButton({
       </View>
       {showLabel && (
         <Text style={[styles.rowText, isDownloaded && styles.labelActive]}>
-          {isDownloading
-            ? "Downloading..."
-            : isDownloaded
-            ? "Downloaded"
-            : "Download"}
+          {label}
         </Text>
       )}
     </Pressable>

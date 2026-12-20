@@ -1,6 +1,6 @@
 import { logger } from "@/lib/logger";
 import { getAccountScope, isCurrentAccount } from "@/lib/accountScope";
-import type { Song } from "@/lib/musicData";
+import type { Song, StreamingQuality } from "@/lib/musicData";
 import * as ExpoAvPlayer from "@/services/audio/ExpoAvAdapter";
 import { updatePlaybackEngineSnapshot } from "@/services/audio/PlaybackEngine";
 import {
@@ -61,7 +61,7 @@ export function useAudioQualityControl({
 }: UseAudioQualityControlOptions) {
   const qualityRequest = useRef(0);
   const changeStreamingQuality = useCallback(
-    async (quality: "auto" | "low" | "medium" | "high") => {
+    async (quality: StreamingQuality) => {
       const version = ++qualityRequest.current;
       const scope = getAccountScope();
       const requestId = playRequestIdRef?.current;

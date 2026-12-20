@@ -4,12 +4,14 @@ const vm = require("node:vm");
 const test = require("node:test");
 const ts = require("typescript");
 
-function fixture({ local = null, download = null, entitled = true, network = "wifi", nativeHigh, requested = "high", dataSaver = false, youtubeError = null, youtubeUrl, catalogUrl } = {}) {
+function fixture({ local = null, download = null, entitled = true, network = "wifi", nativeHigh, requested = "high", dataSaver = false, youtubeError = null, youtubeUrl, catalogUrl, androidVersion = 35, validFlac = true } = {}) {
   const resolutions = [], catalog = [];
   let networkType = network, listener, networkReads = 0;
   const module = { exports: {} };
   const original = "https://rr.googlevideo.com/videoplayback?expire=2000000000&sig=unchanged%2Bsignature";
   const deps = {
+    "./flacStream": { probeFlacStream: async () => validFlac ? { bitDepth: 16, sampleRate: 44100, channelCount: 2 } : null },
+    "react-native": { Platform: { OS: "android", Version: androidVersion } },
     "@/services/youtube/YouTubeMusic": {
       isYouTubeSong: song => song.source === "youtube",
       resolveYouTubeStream: async (song, quality) => { resolutions.push(quality); if (youtubeError) throw youtubeError; return { url: youtubeUrl ?? original, bitrate: 130595, codec: "aac" }; },
@@ -20,7 +22,9 @@ function fixture({ local = null, download = null, entitled = true, network = "wi
     "@/lib/downloads/downloadManager": { getLocalPlaybackUrl: async () => local, getSongDownload: async () => download },
     "@/lib/logger": { logger: { error() {} } },
     "@/lib/musicData": { convertJioSaavnSong: song => song, resolveAudioStreamWithQuality: (_, quality) => {
-      catalog.push(quality); return { url: catalogUrl ?? "https://aac.saavncdn.com/original.mp4", bitrate: 320, qualityLabel: "320kbps", isFallback: false };
+      catalog.push(quality);
+      if (quality === "lossless") return { url: "https://media.example/track", codec: "flac", bitrate: 0, qualityLabel: "FLAC", isFallback: false };
+      return { url: catalogUrl ?? "https://aac.saavncdn.com/original.mp4", bitrate: 320, qualityLabel: "320kbps", isFallback: false };
     } },
     "@/lib/storage": { getSettings: async () => ({ streamingQuality: requested, dataSaverEnabled: dataSaver }), isHighQualityEntitled: () => entitled },
     "@/utils/timeFormatters": { toDurationSeconds: value => Number(value) || 0 },
@@ -68,6 +72,26 @@ test("saved High quality respects entitlement without an explicit quality overri
   const f = fixture({ entitled: false });
   await f.resolvePlaybackUrlWithDetails(song);
   assert.deepEqual(f.resolutions, ["medium"]);
+});
+
+test("Lossless chooses a catalog FLAC but respects Data Saver, device support and YouTube fallback quality", async () => {
+  const catalog = { id: "licensed-track", source: "jiosaavn", downloadUrl: [{ mimeType: "audio/flac", url: "https://media.example/track" }] };
+  const modern = fixture({ requested: "lossless", entitled: false });
+  assert.equal((await modern.resolvePlaybackUrlWithDetails(catalog)).qualityState.codec, "flac");
+  const youtube = await modern.resolvePlaybackUrlWithDetails(song);
+  assert.deepEqual(modern.resolutions, ["medium"]);
+  assert.equal(youtube.qualityState.isFallback, true);
+  const older = fixture({ requested: "lossless", androidVersion: 26 });
+  assert.equal((await older.resolvePlaybackUrlWithDetails(catalog)).qualityState.isFallback, true);
+  assert.deepEqual(older.catalog, ["high"]);
+  const saver = fixture({ requested: "lossless", dataSaver: true });
+  await saver.resolvePlaybackUrlWithDetails(catalog);
+  assert.deepEqual(saver.catalog, ["low"]);
+  const broken = fixture({ requested: "lossless", validFlac: false });
+  const fallback = await broken.resolvePlaybackUrlWithDetails(catalog);
+  assert.equal(fallback.qualityState.codec, undefined);
+  assert.equal(fallback.qualityState.isFallback, true);
+  assert.deepEqual(broken.catalog, ["lossless", "high"]);
 });
 
 

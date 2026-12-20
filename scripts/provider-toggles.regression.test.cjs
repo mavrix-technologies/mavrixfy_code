@@ -36,6 +36,7 @@ test('removed provider switches cannot survive settings migration or a subsequen
 test('existing playback receives permanent JioSaavn preference and retains the Low-quality bypass', async () => {
   const calls = [];
   const resolver = load('src/services/audio/PlayerPlaybackResolver.ts', {
+    'react-native': { Platform: { OS: 'ios' } },
     '@/services/youtube/YouTubeMusic': { isYouTubeSong: () => true, invalidateYouTubeStream() {},
       resolveYouTubeStream: async (...args) => { calls.push(args); return { url: 'https://media.example/audio', bitrate: 128000, codec: 'aac' }; } },
     '@/lib/accountScope': {}, '@/lib/logger': { logger: { error() {} } },

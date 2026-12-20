@@ -2,17 +2,17 @@
  * Audio Quality — Utilities for quality-based audio URL selection
  */
 
-import { type DownloadQuality } from "@/types/downloads";
+import type { LossyQuality } from "@/lib/musicData";
 
 /**
  * Map download quality preference to audio bitrate
  */
-function qualityToBitrate(quality: DownloadQuality): string {
+function qualityToBitrate(quality: LossyQuality): string {
   switch (quality) {
     case "low":
       return "48kbps";
     case "medium":
-      return "128kbps";
+      return "160kbps";
     case "high":
     default:
       return "320kbps";
@@ -28,7 +28,7 @@ const JIOSAAVN_HOST_SUFFIXES = ["saavncdn.com", "saavn.com", "jiosaavn.com"] as 
  * - https://preview.saavncdn.com/<hash>/<bitrate>_<hash>.mp4
  * Legacy responses may also embed /<bitrate>/ as a path segment.
  */
-export function getAudioUrlByQuality(baseUrl: string, quality: DownloadQuality): string {
+export function getAudioUrlByQuality(baseUrl: string, quality: LossyQuality): string {
   if (!baseUrl || typeof baseUrl !== "string") {
     return baseUrl;
   }

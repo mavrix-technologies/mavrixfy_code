@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
 const ts = require("typescript");
+const formats = require("../src/lib/audioFormats.ts");
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
 function fixture() {
@@ -26,7 +27,7 @@ function fixture() {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
   vm.runInNewContext(code, { module, exports: module.exports,
-    require: name => { assert.equal(name, "expo-file-system/legacy"); return storage; },
+    require: name => { if (name === "@/lib/audioFormats") return formats; assert.equal(name, "expo-file-system/legacy"); return storage; },
     setTimeout: callback => { const id = ++timerId; timers.set(id, callback); return id; },
     clearTimeout: id => timers.delete(id),
   });

@@ -1,5 +1,6 @@
 import { getAccountScope,isCurrentAccount } from "@/lib/accountScope";
 import { getInfoAsync } from "expo-file-system/legacy";
+import { Platform } from "react-native";
 /**
  * Download Manager — public API used by UI and playback.
  *
@@ -32,9 +33,11 @@ isTerritoryAllowed,
 import { deleteAllTrackFiles,deleteTrackFiles,getTrackFileSize,getValidatedTrackFileUri,hasSufficientStorage,trackFileExists } from "@/lib/downloads/filesystem";
 import { issueOfflineLicense,refreshLicenses } from "@/lib/downloads/licenseSync";
 import { logger } from "@/lib/logger";
-import { getBestAudioUrlWithQuality,type Song } from "@/lib/musicData";
+import { getPlayableRemoteAudioUrl, normalizeAudioCandidates, parseBitrateFromQuality, resolveAudioStreamWithQuality,type Song } from "@/lib/musicData";
+import { audioFileExtension, isManifestOrDocument } from "@/lib/audioFormats";
 import { LICENSE_GRACE_PERIOD_DAYS,type DownloadItem,type DownloadPreferences,type StorageSummary } from "@/types/downloads";
 import { isYouTubeSong } from "@/services/youtube/YouTubeMusic";
+import { isAudioPreviewUrl } from "@/services/spotify/SpotifyCatalogService";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -70,17 +73,13 @@ export async function downloadSong(
   try {
     const scope = getAccountScope();
     if (scope.accountId !== uid) return { ok: false, reason: "Account changed. Try again." };
-    // 1. Check entitlement.
-    const entitlement = await getDownloadEntitlement(uid);
+    const [entitlement, storageOk, rights, existing] = await Promise.all([
+      getDownloadEntitlement(uid), hasSufficientStorage(), getTrackRights(song.id), loadDownload(song.id),
+    ]);
     if (!entitlement.canDownload) {
       return { ok: false, reason: entitlement.blockedReason ?? "Downloads not available" };
     }
 
-    // 2. Register device.
-    // License issuance registers the device on the server.
-
-    // 3. Storage safety check.
-    const storageOk = await hasSufficientStorage();
     if (!storageOk) {
       return {
         ok: false,
@@ -88,8 +87,6 @@ export async function downloadSong(
       };
     }
 
-    // 4. Track rights check.
-    const rights = await getTrackRights(song.id);
     if (!rights.downloadable || !rights.offlineAllowed || rights.drmRequired) {
       return { ok: false, reason: "This track is not available for offline download." };
     }
@@ -97,8 +94,7 @@ export async function downloadSong(
       return { ok: false, reason: "This track is not available in your region." };
     }
 
-    // 5. Idempotency — if already downloaded or in progress, return ok.
-    const existing = await loadDownload(song.id);
+    // If already downloaded or in progress, return without issuing another license.
     if (existing) {
       if (existing.status === "completed") {
         if (await trackFileExists(song.id)) return { ok: true };
@@ -113,15 +109,41 @@ export async function downloadSong(
       }
     }
 
-    const license = await issueOfflineLicense(uid, song.id, prefs.quality);
+    const canDecodeFlac = Platform.OS !== "android" || Number(Platform.Version) >= 27;
+    const requestedQuality = prefs.quality === "lossless" && !canDecodeFlac ? "high" : prefs.quality;
+    const license = await issueOfflineLicense(uid, song.id, requestedQuality);
     const youtube = isYouTubeSong(song);
-    let audioUrl = youtube ? "" : getBestAudioUrlWithQuality(song.downloadUrl, license.quality) || song.audioUrl;
-    if (!youtube && !/^https?:\/\//i.test(audioUrl)) {
+    const eligibleMedia = (urls: unknown) => normalizeAudioCandidates(urls).filter(candidate =>
+      candidate.url.startsWith("https://") && Boolean(getPlayableRemoteAudioUrl(candidate.url)) &&
+      !isAudioPreviewUrl(candidate.url) && !isManifestOrDocument(candidate.url, candidate.mimeType ?? ""));
+    const approved = license.issuedByServer ? eligibleMedia(license.offlineMediaUrls) : [];
+    const candidates = approved.length ? approved : youtube ? [] : eligibleMedia(song.downloadUrl);
+    const catalogAudio = resolveAudioStreamWithQuality(candidates, license.quality);
+    const encoding = catalogAudio ? audioFileExtension(catalogAudio.url, catalogAudio.mimeType) : undefined;
+    const mirrors = catalogAudio ? candidates.filter(candidate => {
+      if (candidate.url === catalogAudio.url) return true;
+      const candidateEncoding = audioFileExtension(candidate.url, candidate.mimeType);
+      const candidateCodec = candidate.codec || (candidateEncoding === "flac" ? "flac" : undefined);
+      return encoding && catalogAudio.codec && candidateCodec === catalogAudio.codec &&
+        parseBitrateFromQuality(candidate.quality) === catalogAudio.bitrate && candidateEncoding === encoding;
+    }) : [];
+    const downloadMirrors = (approved.length || mirrors.length > 1) && mirrors.length ? mirrors.slice(0, 3) : undefined;
+    let audio = catalogAudio;
+    if (!youtube && (!audio || !getPlayableRemoteAudioUrl(audio.url) || isAudioPreviewUrl(audio.url))) {
+      audio = resolveAudioStreamWithQuality(getPlayableRemoteAudioUrl(song.audioUrl), license.quality);
+    }
+    let audioUrl = audio?.url ?? "";
+    let audioBitrate = audio?.bitrate ? audio.bitrate * 1000 : undefined;
+    let audioCodec = audio?.codec;
+    if (!youtube && (!audioUrl || isAudioPreviewUrl(audioUrl))) {
+      audioUrl = "";
       try {
-        const { resolvePlaybackUrl } = await import("@/services/audio/PlayerPlaybackResolver");
-        const resolved = await resolvePlaybackUrl(song);
-        if (resolved && /^https?:\/\//i.test(resolved)) {
-          audioUrl = resolved;
+        const { resolveFullSongAudio } = await import("@/services/spotify/SpotifyCatalogService");
+        const resolved = await resolveFullSongAudio(song, license.quality === "lossless" ? "high" : license.quality);
+        if (resolved && /^https?:\/\//i.test(resolved.url)) {
+          audioUrl = resolved.url;
+          audioBitrate = resolved.bitrate * 1000 || undefined;
+          audioCodec = resolved.codec;
         }
       } catch {
         // Fall through
@@ -142,6 +164,9 @@ export async function downloadSong(
       album: song.album ?? "",
       coverUrl: song.coverUrl ?? "",
       audioUrl,
+      audioBitrate,
+      audioCodec,
+      downloadMirrors,
       ...(youtube ? { youtubeVideoId: song.youtubeVideoId || song.videoId || song.id.replace(/^youtube_/, "") } : {}),
       duration: song.duration,
       quality: license.quality,
@@ -161,7 +186,6 @@ export async function downloadSong(
 
     // 7. Persist and enqueue.
     if (!isCurrentAccount(scope)) return { ok: false, reason: "Account changed. Try again." };
-    await saveDownload(item);
     await enqueueDownload(item, prefs);
 
     return { ok: true };
@@ -292,11 +316,8 @@ export async function retrySongDownload(
  */
 export async function removeSongDownload(songId: string): Promise<void> {
   try {
-    await Promise.all([
-      cancelDownload(songId),
-      deleteTrackFiles(songId),
-      removeDownload(songId),
-    ]);
+    await cancelDownload(songId);
+    await Promise.all([deleteTrackFiles(songId), removeDownload(songId)]);
   } catch (err) {
     logger.error("[DownloadManager] removeSongDownload failed", err);
   }
@@ -339,68 +360,45 @@ export async function syncLicenses(uid: string): Promise<void> {
 
 // ─── Storage summary ──────────────────────────────────────────────────────────
 
-export async function getStorageSummary(): Promise<StorageSummary> {
-  try {
-    const all = await loadAllDownloads();
-    let totalBytes = 0;
-    let completed = 0;
-    let pending = 0;
-    let failed = 0;
-
-    const completedSizes = await Promise.all(
-      all.map(async (item) => {
-        if (item.status === "completed") {
-          return { status: "completed" as const, size: await getTrackFileSize(item.songId) };
-        }
-        if (
-          item.status === "queued" ||
-          item.status === "downloading" ||
-          item.status === "paused" ||
-          item.status === "waiting_for_wifi" ||
-          item.status === "waiting_for_charging"
-        ) {
-          return { status: "pending" as const, size: 0 };
-        }
-        if (item.status === "failed") {
-          return { status: "failed" as const, size: 0 };
-        }
-        return { status: "other" as const, size: 0 };
-      })
-    );
-
-    for (const item of completedSizes) {
-      if (item.status === "completed") {
-        completed++;
-        totalBytes += item.size;
-      } else if (item.status === "pending") {
-        pending++;
-      } else if (item.status === "failed") {
-        failed++;
-      }
+export function summarizeDownloads(items: DownloadItem[]): StorageSummary {
+  let totalDownloadedBytes = 0;
+  let completedTracks = 0;
+  let pendingTracks = 0;
+  let failedTracks = 0;
+  for (const item of items) {
+    if (item.status === "completed") {
+      completedTracks++;
+      totalDownloadedBytes += item.fileSizeBytes || 0;
+    } else if (["queued", "downloading", "paused", "waiting_for_wifi", "waiting_for_charging"].includes(item.status)) {
+      pendingTracks++;
+    } else if (item.status === "failed") {
+      failedTracks++;
     }
-
-    return {
-      totalDownloadedBytes: totalBytes,
-      totalDownloadedTracks: completed + pending + failed,
-      completedTracks: completed,
-      pendingTracks: pending,
-      failedTracks: failed,
-    };
-  } catch {
-    return {
-      totalDownloadedBytes: 0,
-      totalDownloadedTracks: 0,
-      completedTracks: 0,
-      pendingTracks: 0,
-      failedTracks: 0,
-    };
   }
+  return { totalDownloadedBytes, completedTracks, pendingTracks, failedTracks,
+    totalDownloadedTracks: completedTracks + pendingTracks + failedTracks };
 }
 
 // ─── Query helpers ────────────────────────────────────────────────────────────
 
 export function getAllDownloads(): Promise<DownloadItem[]> {
   return loadAllDownloads();
+}
+
+/** Fill in measured file sizes for downloads created by older app versions. */
+export async function getDownloadsWithSizes(): Promise<DownloadItem[]> {
+  const scope = getAccountScope();
+  const items = await loadAllDownloads();
+  const legacy = items.filter(item => item.status === "completed" && !item.fileSizeBytes);
+  for (let start = 0; start < legacy.length && isCurrentAccount(scope); start += 8) {
+    await Promise.all(legacy.slice(start, start + 8).map(async item => {
+      const fileSizeBytes = await getTrackFileSize(item.songId, item.accountId, item.localPath);
+      if (fileSizeBytes > 0 && isCurrentAccount(scope) && getDownloadSync(item.songId) === item) {
+        await saveDownload({ ...item, fileSizeBytes, totalBytes: fileSizeBytes, bytesDownloaded: fileSizeBytes });
+      }
+    }));
+  }
+  return isCurrentAccount(scope) ? loadAllDownloads() : [];
 }
 
 export function getSongDownload(songId: string): Promise<DownloadItem | null> {

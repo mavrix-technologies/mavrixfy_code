@@ -5,7 +5,7 @@ import { logger } from "@/lib/logger";
 import type { Song } from "@/lib/musicData";
 import { searchRepository } from "@/lib/searchRepository";
 import { playerPersistenceService } from "@/services/player/playerPersistenceService";
-import { getSettings, subscribeSettings } from "@/lib/storage";
+import { getEffectiveStreamingQuality, getSettings, isHighQualityEntitled, subscribeSettings, type AppSettings } from "@/lib/storage";
 
 const mediaLibrary = getNativeCarClient();
 const emitter = mediaLibrary;
@@ -55,7 +55,7 @@ export function useAndroidAuto({
   const searchAbort = useRef<AbortController | null>(null);
   const scopeRef = useRef<ReturnType<typeof getAccountScope> | null>(null);
   const publishedCatalog = useRef({ json: "", id: "" });
-  const carSettings = useRef({ streamingQuality: "medium", dataSaverEnabled: false });
+  const carSettings = useRef({ streamingQuality: "medium", dataSaverEnabled: false, highQualityUnlocked: false });
   const activeId = currentSong?.id || "";
   const liked = likedSongs.some((song) => song.id === activeId);
 
@@ -106,9 +106,10 @@ export function useAndroidAuto({
       mediaLibrary.updateCatalog(json, activeId);
     };
     publish();
-    const publishSettings = (settings: { streamingQuality: string; dataSaverEnabled: boolean }) => {
+    const publishSettings = (settings: AppSettings) => {
       if (!active || !isCurrentAccount(scope)) return;
-      carSettings.current = { streamingQuality: settings.streamingQuality, dataSaverEnabled: settings.dataSaverEnabled };
+      carSettings.current = { streamingQuality: getEffectiveStreamingQuality(settings), dataSaverEnabled: settings.dataSaverEnabled,
+        highQualityUnlocked: isHighQualityEntitled(settings) };
       publish();
     };
     const unsubscribeSettings = subscribeSettings(publishSettings);

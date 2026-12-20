@@ -21,7 +21,7 @@ interface ProfilePlaybackSectionProps {
   section: "streaming-downloads" | "playback" | "controls";
   settings: AppSettings;
   updateSettings: (partial: Partial<AppSettings>) => Promise<void>;
-  onQualityChange: (value: AppSettings["streamingQuality"]) => Promise<void>;
+  onQualityChange: (value: AppSettings["streamingQuality"], reapply?: boolean) => Promise<void>;
   loadingQuality?: AppSettings["streamingQuality"] | null;
 }
 
@@ -36,21 +36,10 @@ export function ProfilePlaybackSection({
   const styles = useStyles();
   const handleDataSaverToggle = useCallback(
     async (enabled: boolean) => {
-      if (enabled) {
-        await updateSettings({
-          dataSaverEnabled: true,
-          videoBackgroundQuality: "low",
-        });
-        await onQualityChange("low");
-      } else {
-        await updateSettings({
-          dataSaverEnabled: false,
-          videoBackgroundQuality: "auto",
-        });
-        await onQualityChange("auto");
-      }
+      await updateSettings({ dataSaverEnabled: enabled, videoBackgroundQuality: enabled ? "low" : "auto" });
+      await onQualityChange(settings.streamingQuality, true);
     },
-    [onQualityChange, updateSettings]
+    [onQualityChange, updateSettings, settings.streamingQuality]
   );
 
   const { storageSummary, removeAllDownloads } = useDownloads();
@@ -96,6 +85,11 @@ export function ProfilePlaybackSection({
             loadingValue={loadingQuality}
             onChange={onQualityChange}
           />
+          {settings.streamingQuality === "lossless" && (
+            <Text style={styles.rowSubtitle}>
+              {settings.dataSaverEnabled ? "Data Saver is using Low for streaming." : "Streams FLAC when available and uses a compatible format for other tracks."}
+            </Text>
+          )}
         </View>
 
         {/* Download Quality */}
@@ -111,6 +105,9 @@ export function ProfilePlaybackSection({
             value={settings.downloadQuality}
             onChange={(val) => updateSettings({ downloadQuality: val })}
           />
+          {settings.downloadQuality === "lossless" && (
+            <Text style={styles.rowSubtitle}>Downloads FLAC when the track allows it.</Text>
+          )}
         </View>
 
         {/* Download on Wi-Fi Only */}

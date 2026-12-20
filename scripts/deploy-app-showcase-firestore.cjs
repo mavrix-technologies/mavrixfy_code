@@ -177,13 +177,13 @@ async function main() {
   } catch {}
 
   const fieldsToUpdate = {
-    enabled: options.enabled !== undefined ? options.enabled : (existing.title ? existing.enabled : true),
-    devEnabled: options.devEnabled !== undefined ? options.devEnabled : (existing.title ? existing.devEnabled : true),
-    title: options.title !== undefined ? options.title : "Unlock High Quality Audio",
-    subtitle: options.subtitle !== undefined ? options.subtitle : "Listen in the best audio quality available from each source.",
-    ctaText: options.ctaText !== undefined ? options.ctaText : "UNLOCK HIGH QUALITY",
-    ctaRoute: options.ctaRoute !== undefined ? options.ctaRoute : "/profile/streaming-downloads",
-    subtext: options.subtext !== undefined ? options.subtext : "Adjust audio streaming quality anytime in Settings.",
+    enabled: options.enabled ?? existing.enabled ?? false,
+    devEnabled: options.devEnabled ?? existing.devEnabled ?? false,
+    title: options.title ?? existing.title ?? "",
+    subtitle: options.subtitle ?? existing.subtitle ?? "",
+    ctaText: options.ctaText ?? existing.ctaText ?? "",
+    ctaRoute: options.ctaRoute ?? existing.ctaRoute ?? "",
+    subtext: options.subtext ?? existing.subtext ?? "",
     dismissText: options.dismissText !== undefined ? options.dismissText : "DISMISS",
     cardBgColor: options.cardBgColor !== undefined ? options.cardBgColor : "#26E19A",
     cardTextColor: options.cardTextColor !== undefined ? options.cardTextColor : "#081D14",
@@ -208,7 +208,7 @@ async function main() {
     console.log("[Deploy] Turning OFF App Showcase in Firestore...");
     fieldsToUpdate.enabled = false;
   } else {
-    console.log("[Deploy] Deploying High Quality song unlock showcase configuration (black content text) to Firestore...");
+    console.log("[Deploy] Updating App Showcase configuration in Firestore...");
   }
 
   const patchPayload = {

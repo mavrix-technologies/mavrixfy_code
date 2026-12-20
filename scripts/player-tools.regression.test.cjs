@@ -37,68 +37,62 @@ test('playback status distinguishes buffering, reconnecting and verification fai
   assert.match(label({ error: 'Network failure' }), /tap Play to retry/);
 });
 
-test('admin quality UI reports source bitrate without inventing an unknown bitrate', () => {
-  let status = null;
-  const quality = { requested: 'high', actualBitrate: 128, qualityLabel: '128kbps', codec: 'aac' };
-  const { PlaybackInfo } = load('src/features/player/components/PlaybackInfo.tsx', {
-    './AudioDiagnosticsPanel': { AudioDiagnosticsPanel: 'AudioDiagnosticsPanel' },
-    react, 'react-native': native, '@/contexts/PlayerContextDefs': { usePlayerActions: () => ({ playbackQuality: quality }) },
-    '@/contexts/AuthContext': { useAuth: () => ({ user: { isAdmin: true } }) },
-    '@/lib/providerFilter': { getSongProvider: () => 'youtube' },
-    '@/services/audio/PlaybackEngine': { usePlaybackEngineSelector: () => status },
-    '@/services/audio/playbackStatusLabel': load('src/services/audio/playbackStatusLabel.ts', {}),
-  });
-  const text = () => nodes(PlaybackInfo({})).filter(node => node.type === 'Text').map(node => node.props.children[0]);
-  assert.deepEqual(text(), ['YouTube Music · High requested · AAC · 128 kbps']);
-  status = 'Loading…'; assert.deepEqual(text(), ['YouTube Music · Loading…']);
-  assert.match(infoControl(PlaybackInfo({})).props.accessibilityLabel, /High requested · bitrate unavailable/);
-  status = null; quality.actualBitrate = 0; quality.codec = undefined;
-  assert.deepEqual(text(), ['YouTube Music · High requested · bitrate unavailable']);
-  quality.qualityLabel = 'Offline'; quality.actualBitrate = 192;
-  assert.deepEqual(text(), ['YouTube Music · Offline · 192 kbps']);
-  quality.codec = 'opus'; status = 'Buffering…';
-  assert.match(infoControl(PlaybackInfo({})).props.accessibilityLabel, /Offline · OPUS · 192 kbps/);
-});
-
-test('public playback keeps source details out of the default label and opens diagnostics on request', () => {
-  let user = null;
+function playbackInfoFixture({ quality, engine, sample }) {
   let detailsOpen = false;
-  const engine = { currentSong: { source: 'youtube' }, isLoading: false, isBuffering: false, isReconnecting: false, error: null };
   const { PlaybackInfo } = load('src/features/player/components/PlaybackInfo.tsx', {
     './AudioDiagnosticsPanel': { AudioDiagnosticsPanel: 'AudioDiagnosticsPanel' },
+    '../hooks/useActiveAudioRendition': { useActiveAudioRendition: () => sample.current },
     react: { ...react, useState: () => [detailsOpen, value => { detailsOpen = value; }] }, 'react-native': native,
-    '@/contexts/AuthContext': { useAuth: () => ({ user }) },
-    '@/contexts/PlayerContextDefs': { usePlayerActions: () => ({ playbackQuality: {
-      requested: 'high', actualBitrate: 320, codec: 'aac', qualityLabel: '320kbps',
-    } }) },
-    '@/lib/providerFilter': { getSongProvider: song => song.source },
+    '@/contexts/PlayerContextDefs': { usePlayerActions: () => ({ playbackQuality: quality }) },
     '@/services/audio/PlaybackEngine': { usePlaybackEngineSelector: selector => selector(engine) },
     '@/services/audio/playbackStatusLabel': load('src/services/audio/playbackStatusLabel.ts', {}),
+    '@/services/audio/audioDiagnostics': require('../src/services/audio/audioDiagnostics.ts'),
   });
-  for (const account of [null, { isAdmin: false }, { isAdmin: 'true' }]) {
-    user = account;
-    for (const source of ['youtube', 'spotify', 'jiosaavn']) {
-      engine.currentSong.source = source;
-      const idle = PlaybackInfo({});
-      assert.equal(infoControl(idle).props.accessibilityLabel, 'Mavrixfy Music. Open audio details');
-      assert.doesNotMatch(JSON.stringify(idle), /YouTube|Spotify|JioSaavn|requested|kbps|AAC/i);
-      engine.isLoading = true;
-      const loading = PlaybackInfo({});
-      assert.equal(infoControl(loading).props.accessibilityLabel, 'Loading…. Open audio details');
-      assert.doesNotMatch(JSON.stringify(loading), /YouTube|Spotify|JioSaavn|requested|kbps|AAC/i);
-      engine.isLoading = false;
-    }
-  }
-  user = { isAdmin: true };
-  assert.match(infoControl(PlaybackInfo({})).props.accessibilityLabel, /High requested · AAC · 320 kbps/);
-  user = null;
-  assert.equal(infoControl(PlaybackInfo({})).props.accessibilityLabel, 'Mavrixfy Music. Open audio details');
-  assert.equal(nodes(PlaybackInfo({})).some(node => node.type === 'AudioDiagnosticsPanel'), false);
+  return { PlaybackInfo, label: () => nodes(PlaybackInfo({})).find(node => node.type === 'Text').props.children[0] };
+}
+
+test('Player shows the actual JioSaavn rendition even when the catalog listing came from YouTube', () => {
+  const url = 'https://aac.saavncdn.com/audio.m4a?signature=private';
+  const engine = { currentSong: { id: 'track', source: 'youtube', audioUrl: url } };
+  const quality = { trackId: 'track', renditionUrl: url, requested: 'high', actualBitrate: 320, codec: 'aac' };
+  const sample = { current: { trackId: 'track', url, diagnostics: { codec: 'audio/mp4a-latm', bitrate: 301500 } } };
+  const { PlaybackInfo, label } = playbackInfoFixture({ quality, engine, sample });
+  assert.equal(label(), 'JioSaavn · AAC · 302 kbps');
+  assert.doesNotMatch(infoControl(PlaybackInfo({})).props.accessibilityLabel, /requested|YouTube|private/);
+  engine.isBuffering = true;
+  assert.equal(label(), 'Buffering…');
+  engine.isBuffering = false;
   infoControl(PlaybackInfo({})).props.onPress();
   const panel = nodes(PlaybackInfo({})).find(node => node.type === 'AudioDiagnosticsPanel');
-  assert.ok(panel, 'guests can intentionally inspect their active audio');
+  assert.equal(panel.props.details.source, 'JioSaavn');
+  assert.equal(panel.props.details.bitrateOrigin, 'player');
+  assert.equal(panel.props.quality.requested, 'high');
   panel.props.onClose();
   assert.equal(nodes(PlaybackInfo({})).some(node => node.type === 'AudioDiagnosticsPanel'), false);
+});
+
+test('Player never carries 320 kbps to a different rendition of the same song', () => {
+  const oldUrl = 'https://aac.saavncdn.com/old.m4a';
+  const newUrl = 'https://rr1.googlevideo.com/new.webm';
+  const engine = { currentSong: { id: 'track', source: 'youtube', audioUrl: oldUrl } };
+  const quality = { trackId: 'track', renditionUrl: oldUrl, requested: 'high', actualBitrate: 320, codec: 'aac' };
+  const sample = { current: { trackId: 'track', url: newUrl, diagnostics: { codec: 'audio/opus', bitrate: -1 } } };
+  const { label } = playbackInfoFixture({ quality, engine, sample });
+  assert.equal(label(), 'YouTube · OPUS · Bitrate unavailable');
+  sample.current.diagnostics.bitrate = 130595;
+  assert.equal(label(), 'YouTube · OPUS · 131 kbps');
+  engine.currentSong = { id: 'new-track', source: 'youtube', audioUrl: newUrl };
+  assert.equal(label(), 'Audio details');
+});
+
+test('Player can use source-reported bitrate before decoder stats exist, including offline audio', () => {
+  const url = 'file:///private/download.m4a';
+  const quality = { trackId: 'track', renditionUrl: url, requested: 'high', actualBitrate: 192, codec: 'aac', qualityLabel: 'Offline' };
+  const engine = { currentSong: { id: 'track', source: 'youtube', audioUrl: url } };
+  const { label } = playbackInfoFixture({ quality, engine, sample: { current: null } });
+  assert.equal(label(), 'Offline download · AAC · ≈192 kbps');
+  quality.actualBitrate = 0;
+  assert.equal(label(), 'Offline download · AAC · Bitrate unavailable');
 });
 
 test('iOS Expo output picker remains available without the custom playback module', () => {

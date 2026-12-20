@@ -1,11 +1,12 @@
 import { type AppSettings } from "@/lib/storage";
 import type Ionicons from "@expo/vector-icons/Ionicons";
 
-export const QUALITY_OPTIONS: { label: string; value: "auto" | "low" | "medium" | "high" }[] = [
+export const QUALITY_OPTIONS: { label: string; value: AppSettings["streamingQuality"] }[] = [
   { label: "Auto", value: "auto" },
   { label: "Low", value: "low" },
   { label: "Medium", value: "medium" },
   { label: "High", value: "high" },
+  { label: "Lossless", value: "lossless" },
 ];
 
 export const SMART_AUTOPLAY_OPTIONS: { label: string; value: AppSettings["smartAutoplayMode"] }[] = [
@@ -43,6 +44,7 @@ export const DOWNLOAD_QUALITY_OPTIONS: {
   { label: "Low", value: "low" },
   { label: "Medium", value: "medium" },
   { label: "High", value: "high" },
+  { label: "Lossless", value: "lossless" },
 ];
 
 export const CROSSFADE_OPTIONS: {

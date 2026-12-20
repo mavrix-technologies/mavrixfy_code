@@ -1,5 +1,5 @@
 import { buildAppApiUrl } from "@/lib/api-config";
-import { resolveAudioStreamWithQuality, type Song } from "@/lib/musicData";
+import { resolveAudioStreamWithQuality, type LossyQuality, type Song } from "@/lib/musicData";
 import { fetch as mediaFetch } from "expo/fetch";
 import { toDurationSeconds } from "@/utils/timeFormatters";
 import type { YouTubeStream } from "../youtube/YouTubeMusic";
@@ -236,6 +236,7 @@ const JIOSAAVN_DIRECT_API_BASE = "https://www.jiosaavn.com/api.php";
 const negativeMissCache = new Map<string, number>();
 const fallbackMissCache = new Map<string, number>();
 const fallbackHitCache = new Map<string, { stream: YouTubeStream; cachedAt: number }>();
+const qualityCacheKey = (song: Song, quality: LossyQuality) => `${quality}:${negativeMissKey(song)}`;
 const deadPrivateHostUntil = new Map<string, number>();
 const recentSearchResultsCache = new Map<string, { results: any[]; cachedAt: number }>();
 const recentDirectSearchCache = new Map<string, { results: any[]; cachedAt: number }>();
@@ -395,7 +396,7 @@ export async function preferredJioSaavnStream(
 ): Promise<YouTubeStream | null> {
   if (signal?.aborted || !matchesJioSaavnRecording(song, song)) return null;
   const missKey = negativeMissKey(song);
-  const cachedFallback = fallbackHitCache.get(missKey);
+  const cachedFallback = fallbackHitCache.get(qualityCacheKey(song, "high"));
   if (
     cachedFallback &&
     cachedFallback.stream.bitrate >= 256000 &&
@@ -547,7 +548,8 @@ async function pickVerifiedStreamFromResults(
     const candidate = buildFallbackCandidateSong(raw);
     if (!matchesOfficialJioSaavnFallback(song, candidate)) continue;
     const source = resolveAudioStreamWithQuality(raw?.downloadUrl, resolvedQuality);
-    if (!source || source.bitrate < 96 || !isSafeSaavnMediaUrl(source.url)) continue;
+    if (!source || source.bitrate <= 0 || (resolvedQuality === "low" && source.bitrate > 96) ||
+      (resolvedQuality === "medium" && source.bitrate > 160) || !isSafeSaavnMediaUrl(source.url)) continue;
     ranked.push({
       rawId: String(raw?.id || ""),
       url: source.url,
@@ -774,14 +776,15 @@ async function fetchJioSaavnSearchResults(
 export async function fallbackToJioSaavnStream(
   song: Song,
   videoId: string,
-  quality: "auto" | "low" | "medium" | "high" | string = "high",
+  quality = "high",
   signal?: AbortSignal
 ): Promise<YouTubeStream | null> {
   if (signal?.aborted) return null;
   const cleanCoreTitle = extractFallbackCoreTitle(song.title, song.artist);
   if (!cleanCoreTitle) return null;
 
-  const missKey = negativeMissKey(song);
+  const resolvedQuality = quality === "low" || quality === "medium" ? quality : "high";
+  const missKey = qualityCacheKey(song, resolvedQuality);
   const cachedHit = fallbackHitCache.get(missKey);
   if (cachedHit && Date.now() - cachedHit.cachedAt < FALLBACK_HIT_TTL_MS && cachedHit.stream.expiresAt - Date.now() > 120_000) {
     return cachedHit.stream;
@@ -803,7 +806,6 @@ export async function fallbackToJioSaavnStream(
       ...(focusedArtists ? [cleanCoreTitle] : []),
     ];
 
-    const resolvedQuality = (quality === "low" || quality === "medium" || quality === "high" ? quality : "high");
     let anyCleanSearchSucceeded = false;
 
     const recordHit = (stream: YouTubeStream): YouTubeStream => {

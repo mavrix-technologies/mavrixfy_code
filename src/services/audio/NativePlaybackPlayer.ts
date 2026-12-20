@@ -7,7 +7,7 @@ import { Event, type NativeTrack } from "./playbackContract";
 import type { Song } from "@/lib/musicData";
 export { Event, RepeatMode, State } from "./playbackContract";
 
-export type AudioDiagnostics = { codec?: string; bitrate?: number; sampleRate?: number; channelCount?: number; outputSampleRate?: number; outputChannels?: number; equalizerActive?: boolean; compressionActive?: boolean; originalSoundEnabled?: boolean; volume?: number; trackId?: string };
+export type AudioDiagnostics = { codec?: string; bitrate?: number; sampleRate?: number; channelCount?: number; bitDepth?: number; outputSampleRate?: number; outputChannels?: number; equalizerActive?: boolean; compressionActive?: boolean; originalSoundEnabled?: boolean; volume?: number; trackId?: string };
 type Snapshot = { queue: NativeTrack[]; index: number; state: string; position: number; duration: number; buffered?: number; playWhenReady: boolean; equalizerAvailable: boolean; audioDiagnostics?: AudioDiagnostics;
   sourceRequest?: { requestId: number; index: number; trackId: string; position: number } | null; supportsSourceRequests?: boolean };
 type Bridge = {
@@ -70,6 +70,17 @@ async function command(name: string, args: Record<string, unknown> = {}) {
   return snapshot;
 }
 async function snapshot() { return (await ready()).snapshot(); }
+export const hasNativeAudioDiagnostics = bridge !== null;
+
+/** Read the current rendition without initializing playback from the details UI. */
+export async function getActiveAudioRendition() {
+  if (!bridge || !setup) return null;
+  const state = await snapshot();
+  const track = state.queue[state.index];
+  if (state.sourceRequest || state.state === "error" || state.state === "none" || !track?.id || !track.url) return null;
+  const currentFormat = (state.state === "playing" || state.state === "paused") && state.audioDiagnostics?.trackId === track.id;
+  return { trackId: track.id, url: track.url, diagnostics: currentFormat ? state.audioDiagnostics : undefined };
+}
 function syncRepeatMode() {
   // The sleep boundary wins over queue rebuilds and Repeat button changes.
   // Serialize writes so an older in-flight mode cannot restore repeat after
@@ -96,11 +107,11 @@ async function warmQueue(force = false) {
         const { resolveYouTubeStream } = await import("@/services/youtube/YouTubeMusic");
         const { getRequestedQualityPreference } = await import("./PlayerPlaybackResolver");
         const { playbackStreamMetadata } = await import("./audioTimeline");
-        const { effective, preferJioSaavn } = await getRequestedQualityPreference();
+        const { lossyQuality, preferJioSaavn } = await getRequestedQualityPreference();
         const stream = await resolveYouTubeStream({ ...track, duration: Number(track.duration) || 0, id: track.id || "", source: "youtube" } as Song,
-          effective, effective !== "low" && preferJioSaavn);
+          lossyQuality, lossyQuality !== "low" && preferJioSaavn);
         const preference = await getRequestedQualityPreference();
-        if (preference.effective !== effective || Boolean(preference.preferJioSaavn) !== Boolean(preferJioSaavn)) return;
+        if (preference.lossyQuality !== lossyQuality || Boolean(preference.preferJioSaavn) !== Boolean(preferJioSaavn)) return;
         const current = await snapshot();
         if (version !== selection || current.queue[index]?.id !== track.id || index <= current.index || isLocalSource(current.queue[index])) return;
         await command("update", { index, expectedTrackId: track.id, onlyUpcoming: true, metadata: { ...playbackStreamMetadata(stream), url: stream.url, headers: stream.headers, youtubeAudioExpiresAt: stream.expiresAt } });

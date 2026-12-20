@@ -46,7 +46,7 @@ void (async () => {
   try {
     const raw = await AsyncStorage.getItem(STORAGE_KEY_CONFIG);
     if (raw) {
-      currentConfig = { ...DEFAULT_SHOWCASE_CONFIG, ...JSON.parse(raw) };
+      currentConfig = normalizeConfig(JSON.parse(raw));
       notifyListeners();
     }
   } catch {
@@ -151,7 +151,9 @@ export function getAppShowcaseConfig(): AppShowcaseConfig {
 }
 
 export function isAppShowcaseEnabled(): boolean {
-  return Boolean(currentConfig.enabled && currentConfig.title.trim());
+  const { enabled, title, ctaText } = currentConfig;
+  const retiredPromo = /\bunlock[\s-]+(?:the[\s-]+)?high[\s-]+quality\b/i;
+  return Boolean(enabled && title.trim() && ![title, ctaText].some(text => retiredPromo.test(text)));
 }
 
 export function isAppShowcaseDevEnabled(): boolean {

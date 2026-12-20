@@ -2,7 +2,7 @@ import { isYouTubeSong, peekYouTubeStream, resolveYouTubeStream, youTubeSongWith
 import { getAccountScope } from "@/lib/accountScope";
 import { getLocalPlaybackUrl, getSongDownload } from "@/lib/downloads/downloadManager";
 import { logger } from "@/lib/logger";
-import type { Song } from "@/lib/musicData";
+import type { AudioQuality, LossyQuality, Song, StreamingQuality } from "@/lib/musicData";
 import { convertJioSaavnSong, resolveAudioStreamWithQuality } from "@/lib/musicData";
 import { isAudioPreviewUrl } from "@/services/spotify/SpotifyCatalogService";
 import * as Storage from "@/lib/storage";
@@ -11,6 +11,7 @@ import { toDurationSeconds } from "@/utils/timeFormatters";
 
 import { getInfoAsync } from "expo-file-system/legacy";
 import { addNetworkStateListener, getNetworkStateAsync, NetworkStateType } from "expo-network";
+import { Platform } from "react-native";
 import { canUseHighAutoQuality } from "./NativePlaybackPlayer";
 
 export type SongPlaybackSource = Partial<Song> & {
@@ -59,35 +60,6 @@ export function readAudioCandidate(value: unknown): string {
   }
 }
 
-export function readDownloadAudioUrl(value: unknown): string {
-  if (typeof value === "string") return readAudioCandidate(value);
-
-  if (Array.isArray(value)) {
-    const preferredQualities = ["320kbps", "160kbps", "96kbps", "48kbps", "12kbps"];
-    for (const quality of preferredQualities) {
-      const match = value.find((item) => String(item?.quality || "").toLowerCase() === quality);
-      const url = readAudioCandidate(match?.url) || readAudioCandidate(match?.link);
-      if (url) return url;
-    }
-
-    for (let index = value.length - 1; index >= 0; index -= 1) {
-      const item = value[index];
-      const url =
-        typeof item === "string"
-          ? readAudioCandidate(item)
-          : readAudioCandidate(item?.url) || readAudioCandidate(item?.link);
-      if (url) return url;
-    }
-  }
-
-  if (value && typeof value === "object") {
-    const item = value as { url?: unknown; link?: unknown };
-    return readAudioCandidate(item.url) || readAudioCandidate(item.link);
-  }
-
-  return "";
-}
-
 export function resolveAudioUrl(source: SongPlaybackSource | null | undefined): string {
   if (!source) return "";
 
@@ -100,7 +72,7 @@ export function resolveAudioUrl(source: SongPlaybackSource | null | undefined): 
     if (value) return value;
   }
 
-  const downloadUrl = readDownloadAudioUrl(source.downloadUrl);
+  const downloadUrl = source.downloadUrl ? readAudioCandidate(resolveAudioStreamWithQuality(source.downloadUrl, "high")?.url) : "";
   if (downloadUrl) return downloadUrl;
 
   return readAudioCandidate(source.url);
@@ -153,7 +125,7 @@ export function songToTrack(song: Song, localUrl?: string | null, cachedUrlMap?:
 }
 
 let cachedQualityPreference: {
-  requested: "auto" | "low" | "medium" | "high";
+  requested: StreamingQuality;
   unlocked: boolean;
   dataSaver: boolean;
   cachedAt: number;
@@ -188,9 +160,10 @@ export async function detectAutoStreamingQuality(unlocked: boolean, dataSaver = 
   }
 }
 
-export async function getRequestedQualityPreference(override?: "auto" | "low" | "medium" | "high"): Promise<{
-  requested: "auto" | "low" | "medium" | "high";
-  effective: "low" | "medium" | "high";
+export async function getRequestedQualityPreference(override?: StreamingQuality): Promise<{
+  requested: StreamingQuality;
+  effective: AudioQuality;
+  lossyQuality: LossyQuality;
   unlocked: boolean;
   preferJioSaavn: boolean;
 }> {
@@ -210,12 +183,15 @@ export async function getRequestedQualityPreference(override?: "auto" | "low" | 
     }
     const { unlocked, preferJioSaavn, dataSaver } = preference;
     const requested = override ?? preference.requested;
-    const effective = requested === "auto" ? await detectAutoStreamingQuality(unlocked, dataSaver)
+    const effective = dataSaver ? "low"
+      : requested === "auto" ? await detectAutoStreamingQuality(unlocked)
       : requested === "high" && !unlocked ? "medium" : requested;
-    return { requested, effective, unlocked, preferJioSaavn };
+    const lossyQuality = effective === "lossless" ? (unlocked ? "high" : "medium") : effective;
+    return { requested, effective, lossyQuality, unlocked, preferJioSaavn };
   } catch (e) {
     logger.error("[Player] Failed to determine streaming quality preference", e);
-    return { requested: override ?? "auto", effective: override === "low" ? "low" : "medium", unlocked: false, preferJioSaavn: true };
+    const effective = override === "low" ? "low" : "medium";
+    return { requested: override ?? "auto", effective, lossyQuality: effective, unlocked: false, preferJioSaavn: true };
   }
 }
 
@@ -225,9 +201,9 @@ export function subscribeToAutoQualityChanges(onChange: () => void): () => void 
   const check = (state?: { isConnected?: boolean }) => {
     const current = ++revision;
     if (state?.isConnected === false) return;
-    void getRequestedQualityPreference().then(({ requested, effective }) => {
+    void getRequestedQualityPreference().then(({ requested, lossyQuality }) => {
       if (current !== revision) return;
-      const next = requested === "auto" ? effective : undefined;
+      const next = requested === "auto" ? lossyQuality : undefined;
       if (previous && next && previous !== next) onChange();
       previous = next;
     });
@@ -240,14 +216,24 @@ export function subscribeToAutoQualityChanges(onChange: () => void): () => void 
 /** Resolve the best playback URL and metadata for a song based on explicit quality entitlement. */
 export async function resolvePlaybackUrlWithDetails(
   song: Song,
-  forcedQuality?: "auto" | "low" | "medium" | "high",
+  forcedQuality?: StreamingQuality,
   signal?: AbortSignal
 ): Promise<ResolvedPlaybackResult> {
-  const { requested: effectiveRequested, effective: targetQuality, unlocked, preferJioSaavn } =
+  const result = await resolvePlaybackRendition(song, forcedQuality, signal);
+  return result.url ? { ...result, qualityState: { ...result.qualityState, renditionUrl: result.url } } : result;
+}
+
+async function resolvePlaybackRendition(
+  song: Song,
+  forcedQuality?: StreamingQuality,
+  signal?: AbortSignal
+): Promise<ResolvedPlaybackResult> {
+  const { requested, effective, lossyQuality, unlocked, preferJioSaavn } =
     await getRequestedQualityPreference(forcedQuality);
   const defaultQualityState: PlaybackQualityState = {
-    requested: effectiveRequested,
-    effective: targetQuality,
+    trackId: song.id,
+    requested,
+    effective,
     actualBitrate: 0,
     qualityLabel: "Original audio",
     unlocked,
@@ -259,6 +245,7 @@ export async function resolvePlaybackUrlWithDetails(
     const bitrate = download?.status === "completed" && typeof download.audioBitrate === "number" &&
       Number.isFinite(download.audioBitrate) && download.audioBitrate > 0 ? Math.round(download.audioBitrate / 1000) : 0;
     return { ...defaultQualityState, actualBitrate: bitrate, codec: download?.status === "completed" ? download.audioCodec : undefined,
+      flacStreamInfo: download?.status === "completed" ? download.flacStreamInfo : undefined,
       qualityLabel: bitrate > 0 ? `Offline (${bitrate}kbps${download?.audioCodec ? ` · ${download.audioCodec}` : ""})` : "Offline" };
   };
 
@@ -297,40 +284,39 @@ export async function resolvePlaybackUrlWithDetails(
   // An opt-in recording match may supply the audio; song identity stays unchanged.
   if (isYouTubeSong(song)) {
     if (forcedQuality) invalidateYouTubeStream(song);
-    const stream = await resolveYouTubeStream(song, targetQuality, targetQuality !== "low" && preferJioSaavn, signal);
+    const stream = await resolveYouTubeStream(song, lossyQuality, lossyQuality !== "low" && preferJioSaavn, signal);
     const playableUrl = readAudioCandidate(stream.url);
     if (!playableUrl || isAudioPreviewUrl(playableUrl)) throw new Error("The music provider returned an invalid audio source.");
     const bitrate = Number.isFinite(stream.bitrate) && stream.bitrate > 0 ? Math.round(stream.bitrate / 1000) : 0;
     return { url: playableUrl, qualityState: { ...defaultQualityState,
       actualBitrate: bitrate, codec: stream.codec, qualityLabel: `${bitrate > 0 ? `${bitrate}kbps` : "Original audio"}${stream.codec ? ` · ${stream.codec}` : ""}`,
-      isFallback: Boolean(stream.isFallback) } };
+      isFallback: Boolean(stream.isFallback) || requested === "lossless" } };
   }
 
-  let attemptedFullSongResolve = false;
-
-  // iTunes / Spotify track audio resolution (E:\ria resolveFullSong pattern)
-  if (song.id.startsWith("itunes_") || song.source === "spotify" || song.id.startsWith("sp_")) {
-    attemptedFullSongResolve = true;
+  // Catalog-only entries can resolve to a verified recording on another source.
+  const resolveMatchedTrack = async (): Promise<ResolvedPlaybackResult | null> => {
+    if (signal?.aborted || song.source === "local") return null;
     try {
       const { resolveFullSongAudio } = await import("@/services/spotify/SpotifyCatalogService");
-      const resolved = await resolveFullSongAudio(song, signal);
+      const resolved = await resolveFullSongAudio(song, lossyQuality, signal);
       const playableUrl = readAudioCandidate(resolved?.url);
       if (resolved && playableUrl && !isAudioPreviewUrl(playableUrl)) {
         return {
           url: playableUrl,
           qualityState: {
-            requested: effectiveRequested,
+            ...defaultQualityState,
             actualBitrate: resolved.bitrate,
+            codec: resolved.codec,
             qualityLabel: Number.isFinite(resolved.bitrate) && resolved.bitrate > 0 ? `${resolved.bitrate}kbps` : "Original audio",
-            unlocked,
-            isFallback: false,
+            isFallback: true,
           },
         };
       }
     } catch (error) {
       if (signal?.aborted) throw error;
     }
-  }
+    return null;
+  };
 
   // Older like caches did not retain audio URLs. Refresh by the original catalog ID,
   // only inside the original provider lane; this cannot run after a YouTube failure.
@@ -345,33 +331,44 @@ export async function resolvePlaybackUrlWithDetails(
   }
 
   // 2. JioSaavn / Catalogue Songs -> Quality ladder selection
-  if (song.downloadUrl) {
-    try {
-      const stream = resolveAudioStreamWithQuality(song.downloadUrl, targetQuality);
-      if (stream?.url) {
-        const playableUrl = readAudioCandidate(stream.url);
-        if (playableUrl && !isAudioPreviewUrl(playableUrl)) {
-          return {
-            url: playableUrl,
-            qualityState: {
-              requested: effectiveRequested,
-              actualBitrate: stream.bitrate,
-              qualityLabel: effectiveRequested === "auto" ? `Auto (${stream.qualityLabel})` : stream.qualityLabel,
-              unlocked,
-              isFallback: stream.isFallback,
-            },
-          };
-        }
-      }
-    } catch (e) {
-      logger.error("[Player] Failed to resolve quality-specific audio URL:", e);
+  const metadataOnly = song.id.startsWith("itunes_") || song.source === "spotify" || song.id.startsWith("sp_");
+  const canDecodeFlac = Platform.OS !== "android" || Number(Platform.Version) >= 27;
+  const catalogQuality = effective === "lossless" && !canDecodeFlac ? lossyQuality : effective;
+  const catalogAudio = song.downloadUrl ?? (catalogQuality === "lossless" && /\.flac(?:[?#]|$)/i.test(song.audioUrl) ? song.audioUrl : undefined);
+  if (catalogAudio) {
+    let stream = resolveAudioStreamWithQuality(catalogAudio, catalogQuality, lossyQuality);
+    let flacStreamInfo: PlaybackQualityState["flacStreamInfo"];
+    if (stream?.codec === "flac") {
+      const { probeFlacStream } = await import("./flacStream");
+      flacStreamInfo = await probeFlacStream(readAudioCandidate(stream.url), signal) ?? undefined;
+      if (signal?.aborted) throw new Error("Audio resolution cancelled.");
+      if (!flacStreamInfo) stream = resolveAudioStreamWithQuality(catalogAudio, lossyQuality);
+    }
+    const playableUrl = readAudioCandidate(stream?.url);
+    if (stream && playableUrl && !isAudioPreviewUrl(playableUrl)) {
+      return {
+        url: playableUrl,
+        qualityState: {
+          ...defaultQualityState,
+          actualBitrate: stream.bitrate,
+          codec: stream.codec,
+          flacStreamInfo,
+          qualityLabel: requested === "auto" ? `Auto (${stream.qualityLabel})` : stream.qualityLabel,
+          isFallback: stream.isFallback || (requested === "lossless" && stream.codec !== "flac"),
+        },
+      };
     }
   }
 
+  if (metadataOnly) {
+    const match = await resolveMatchedTrack();
+    if (match) return match;
+  }
+
   // 4. Direct audio URL fallback (Non-YouTube tracks only - strictly reject previews)
-  const rawFallback = resolveAudioUrl(song as SongPlaybackSource) || null;
+  const rawFallback = resolveAudioUrl({ ...song, downloadUrl: undefined }) || null;
   const directCandidate = rawFallback && !isAudioPreviewUrl(rawFallback) ? rawFallback : null;
-  if (directCandidate) {
+  if (directCandidate && !/\.flac(?:[?#]|$)/i.test(directCandidate)) {
     return {
       url: directCandidate,
       qualityState: {
@@ -381,25 +378,9 @@ export async function resolvePlaybackUrlWithDetails(
     };
   }
 
-  // If candidate was a 30s preview or missing, resolve full-length 320kbps song once.
-  if (!attemptedFullSongResolve && !signal?.aborted) {
-    try {
-      const { resolveFullSongAudio } = await import("@/services/spotify/SpotifyCatalogService");
-      const resolved = await resolveFullSongAudio(song, signal);
-      const playableUrl = readAudioCandidate(resolved?.url);
-      if (resolved && playableUrl && !isAudioPreviewUrl(playableUrl)) {
-        return {
-          url: playableUrl,
-          qualityState: {
-            requested: effectiveRequested,
-            actualBitrate: resolved.bitrate,
-            qualityLabel: Number.isFinite(resolved.bitrate) && resolved.bitrate > 0 ? `${resolved.bitrate}kbps` : "Original audio",
-            unlocked,
-            isFallback: false,
-          },
-        };
-      }
-    } catch {}
+  if (!metadataOnly) {
+    const match = await resolveMatchedTrack();
+    if (match) return match;
   }
 
   return {

@@ -6,6 +6,7 @@ import {
 import {
   getAppShowcaseConfig,
   initAppShowcaseFirestore,
+  isAppShowcaseEnabled,
   subscribeAppShowcaseConfig,
   type AppShowcaseConfig,
 } from "@/lib/appShowcaseConfig";
@@ -35,6 +36,7 @@ export const AppShowcaseModal = memo(function AppShowcaseModal() {
     const unsubConfigListener = subscribeAppShowcaseConfig((updated) => {
       if (updated) {
         setConfig(updated);
+        if (!isAppShowcaseEnabled()) dismissAppShowcaseModal();
       }
     });
 
@@ -47,13 +49,13 @@ export const AppShowcaseModal = memo(function AppShowcaseModal() {
   // Listen to open/close trigger events
   useEffect(() => {
     return subscribeAppShowcaseModal((isOpen) => {
-      if (isOpen && config.enabled !== false) {
+      if (isOpen && isAppShowcaseEnabled()) {
         setVisible(true);
       } else {
         setVisible(false);
       }
     });
-  }, [config.enabled]);
+  }, []);
 
   const handleClose = useCallback(() => {
     void triggerImpact(Haptics.ImpactFeedbackStyle.Light);
@@ -93,7 +95,7 @@ export const AppShowcaseModal = memo(function AppShowcaseModal() {
     }
   }, [config.ctaRoute, router]);
 
-  if (!visible || !config.enabled || !config.title) return null;
+  if (!visible || !isAppShowcaseEnabled()) return null;
 
   const cardBg = config.cardBgColor || "#1DB954";
   const textColor = config.cardTextColor || "#FFFFFF";

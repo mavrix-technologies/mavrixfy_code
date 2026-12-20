@@ -5,56 +5,32 @@ import { Pressable, StyleSheet, Text } from "react-native";
 import { AudioDiagnosticsPanel } from "./AudioDiagnosticsPanel";
 import { usePlayerActions } from "@/contexts/PlayerContextDefs";
 import { usePlaybackEngineSelector } from "@/services/audio/PlaybackEngine";
-import { getSongProvider } from "@/lib/providerFilter";
-import { useAuth } from "@/contexts/AuthContext";
-
-const qualityNames = { auto: "Auto", low: "Low", medium: "Medium", high: "High" };
+import { describeActiveAudio } from "@/services/audio/audioDiagnostics";
+import { useActiveAudioRendition } from "../hooks/useActiveAudioRendition";
 
 export const PlaybackInfo = memo(function PlaybackInfo({ color: colorProp, compact }: { color?: string; compact?: boolean }) {
   const Colors = useAppColors();
   const color = colorProp ?? Colors.subtext;
   const [showDetails, setShowDetails] = useState(false);
-  const { user } = useAuth();
-  const isAdmin = user?.isAdmin === true;
   const { playbackQuality } = usePlayerActions();
   const currentSong = usePlaybackEngineSelector((state) => state.currentSong);
   const status = usePlaybackEngineSelector(playbackStatusLabel);
-  const bitrate = status && status !== "Buffering…" ? 0 : playbackQuality.actualBitrate;
-
-  const provider = getSongProvider(currentSong);
-  const sourceName =
-    provider === "spotify"
-      ? "Spotify"
-      : provider === "youtube"
-      ? "YouTube Music"
-      : provider === "local"
-      ? "Local Audio"
-      : "JioSaavn";
-
-  const preference = playbackQuality.qualityLabel.startsWith("Offline")
-    ? "Offline"
-    : `${qualityNames[playbackQuality.requested] || "High"} requested`;
-  const codec = !status || status === "Buffering…" ? playbackQuality.codec?.toUpperCase() : undefined;
-  const bitrateStr = Number.isFinite(bitrate) && bitrate > 0 ? `${Math.round(bitrate)} kbps` : "bitrate unavailable";
-
-  const quality = [sourceName, preference, codec, bitrateStr].filter(Boolean).join(" · ");
-  const compactLabel = playbackQuality.codec
-    ? `${playbackQuality.codec.toUpperCase()} Audio`
-    : "Mavrixfy Audio";
-  const label = compact
-    ? (status || compactLabel)
-    : isAdmin
-    ? (status ? `${sourceName} · ${status}` : quality)
-    : (status || "Mavrixfy Music");
+  const rendition = useActiveAudioRendition(!compact || showDetails, currentSong?.id, currentSong?.audioUrl, status);
+  const details = describeActiveAudio(currentSong?.id, currentSong?.audioUrl, playbackQuality, rendition);
+  const rate = details.bitrate === "Unknown" ? (compact ? undefined : "Bitrate unavailable")
+    : details.bitrateOrigin === "source" ? `≈${details.bitrate}` : details.bitrate;
+  const audioFormat = [details.codec, rate].filter(Boolean).join(" · ");
+  const label = status ?? (compact ? audioFormat || "Audio details"
+    : details.source === "Unknown" ? "Audio details" : [details.source, audioFormat].join(" · "));
 
   return (
     <>
-    <Pressable style={styles.info} onPress={() => setShowDetails(true)} hitSlop={10} accessibilityRole="button" accessibilityLabel={`${isAdmin ? [status, quality].filter(Boolean).join(". ") : label}. Open audio details`}>
-      <Text numberOfLines={1} style={[styles.label, { color }]} accessibilityLiveRegion="polite">
+    <Pressable style={styles.info} onPress={() => setShowDetails(true)} hitSlop={10} accessibilityRole="button" accessibilityLabel={label === "Audio details" ? "Open audio details" : `${label}. Open audio details`}>
+      <Text numberOfLines={compact ? 1 : 2} style={[styles.label, { color }]}>
         {label}
       </Text>
     </Pressable>
-    {showDetails && <AudioDiagnosticsPanel key={currentSong?.id || "none"} visible onClose={() => setShowDetails(false)} song={currentSong} quality={{ ...playbackQuality, actualBitrate: bitrate, codec }} />}
+    {showDetails && <AudioDiagnosticsPanel key={currentSong?.id || "none"} visible onClose={() => setShowDetails(false)} song={currentSong} quality={playbackQuality} details={details} />}
     </>
   );
 });

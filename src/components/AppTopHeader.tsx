@@ -14,7 +14,6 @@ import { useAuth } from "@/contexts/AuthContext";
 import { colorWithAlpha } from "@/lib/colorExtractor";
 import { triggerImpact } from "@/lib/haptics";
 import * as Animated from "@/lib/nativeAnimated";
-import { getSettings } from "@/lib/storage";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import * as Haptics from "expo-haptics";
 import { Image } from "expo-image";
@@ -218,11 +217,6 @@ export function AppTopHeaderProfileButton() {
   const styles = useStyles();
   const { push: routerPush } = useRouter();
   const { user, isAuthenticated } = useAuth();
-  const [showNewDot, setShowNewDot] = useState(false);
-
-  useEffect(() => {
-    void getSettings().then((s) => setShowNewDot(!s.highQualityUnlocked));
-  }, []);
 
   const handlePress = useCallback(() => {
     void triggerImpact(Haptics.ImpactFeedbackStyle.Light);
@@ -244,7 +238,6 @@ export function AppTopHeaderProfileButton() {
           <Ionicons name="person-circle-outline" size={28} color={Colors.darkMode ? "#F8FBF9" : Colors.text} />
         </View>
       )}
-      {showNewDot && <View style={styles.newDot} />}
     </Pressable>
   );
 }
@@ -359,16 +352,5 @@ const useStyles = createThemedStyles(Colors => StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-  },
-  newDot: {
-    position: "absolute",
-    top: 0,
-    right: 0,
-    width: 9,
-    height: 9,
-    borderRadius: 5,
-    backgroundColor: "#E8115B",
-    borderWidth: 1.5,
-    borderColor: Colors.darkMode ? "#000" : Colors.cardBorder,
   },
 }));

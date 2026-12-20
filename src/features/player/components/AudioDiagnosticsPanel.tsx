@@ -4,48 +4,48 @@ import { FlatList, type ListRenderItemInfo, Modal, Platform, Pressable, StyleShe
 import { getSettings, subscribeSettings, type AppSettings } from "@/lib/storage";
 import type { Song } from "@/lib/musicData";
 import type { PlaybackQualityState } from "@/types/playbackTypes";
-import { NativePlaybackPlayer, type AudioDiagnostics } from "@/services/audio/NativePlaybackPlayer";
-import { audioBitrateLabel, audioSourceLabel } from "@/services/audio/audioDiagnostics";
+import { audioCodecLabel, audioQualityNames, type describeActiveAudio } from "@/services/audio/audioDiagnostics";
 
 type DiagnosticRow = [string, string];
 const diagnosticKeyExtractor = ([name]: DiagnosticRow) => name;
 
-export function AudioDiagnosticsPanel({ visible, onClose, song, quality }: {
+export function AudioDiagnosticsPanel({ visible, onClose, song, quality, details }: {
   visible: boolean; onClose: () => void; song: Song | null; quality: PlaybackQualityState;
+  details: ReturnType<typeof describeActiveAudio>;
 }) {
   const styles = useStyles();
-  const [native, setNative] = useState<AudioDiagnostics | null>(null);
+  const native = details.native;
   const [settings, setSettings] = useState<AppSettings | null>(null);
   useEffect(() => {
     if (!visible) return;
     let active = true;
     let settingsChanged = false;
-    const refresh = async () => {
-      try {
-        const snapshot = await NativePlaybackPlayer.getPlaybackSnapshot();
-        if (!active) return;
-        setNative(snapshot.audioDiagnostics?.trackId === song?.id ? snapshot.audioDiagnostics ?? null : null);
-      } catch { if (active) setNative(null); }
-    };
-    void refresh();
-    const timer = setInterval(() => { void refresh(); }, 2000);
     const unsub = subscribeSettings(value => { settingsChanged = true; if (active) setSettings(value); });
     void getSettings().then(value => { if (active && !settingsChanged) setSettings(value); }).catch(() => {});
-    return () => { active = false; clearInterval(timer); unsub(); };
-  }, [visible, song?.id]);
+    return () => { active = false; unsub(); };
+  }, [visible]);
   const toggleLabel = (value?: boolean) => value === undefined ? "Unknown" : value ? "On" : "Off";
   const positive = (value?: number, unit = "") => value && value > 0 ? `${value}${unit}` : "Unknown";
+  const streamInfo = details.resolved?.flacStreamInfo;
+  const verifiedFlac = native?.codec ? audioCodecLabel(native.codec) === "FLAC" : Boolean(streamInfo);
+  const sampleRate = native && (native.sampleRate ?? 0) > 0 ? native.sampleRate : streamInfo?.sampleRate;
+  const bitDepth = native?.bitDepth || streamInfo?.bitDepth;
+  const requested = settings?.streamingQuality ?? quality.requested;
+  const applied = details.resolved?.effective;
+  const catalog = song?.source === "youtube" ? "YouTube Music" : song?.source === "spotify" ? "Spotify"
+    : song?.source === "jiosaavn" ? "JioSaavn" : song?.source === "gaana" ? "Gaana" : song?.source === "local" ? "Local library" : "Unknown";
   const rows: DiagnosticRow[] = [
-    ["Catalog", song?.source || "Unknown"],
-    ["Audio source", audioSourceLabel(song?.audioUrl)],
-    ["Requested quality", quality.requested],
-    ...(quality.effective ? [["Selected quality", quality.effective] as DiagnosticRow] : []),
-    ["Source-reported bitrate", audioBitrateLabel(quality.actualBitrate * 1000)],
-    ["Source-reported codec", quality.codec?.toUpperCase() || "Unknown"],
-    ["Player-reported bitrate", audioBitrateLabel(native?.bitrate)],
-    ["Player format", native?.codec || "Unknown"],
-    ["Source sample rate", positive(native?.sampleRate, " Hz")],
-    ["Source channels", positive(native?.channelCount)],
+    ["Playing from", details.host ? `${details.source} (${details.host})` : details.source],
+    ["Audio format", verifiedFlac ? "Lossless FLAC" : details.codec || "Unknown"],
+    [details.bitrateOrigin === "source" ? "Bitrate (source-reported)" : details.bitrateOrigin === "player" ? "Bitrate (player-reported)" : "Bitrate", details.bitrate === "Unknown" ? "Unavailable" : details.bitrate],
+    ...(details.bitrateOrigin === "player" && details.sourceBitrate !== "Unknown" && details.sourceBitrate !== details.playerBitrate
+      ? [["Source-reported bitrate", details.sourceBitrate] as DiagnosticRow] : []),
+    ["Requested quality", audioQualityNames[requested]],
+    ...(applied && applied !== requested ? [["Quality setting applied", audioQualityNames[applied]] as DiagnosticRow] : []),
+    ["Catalog listing", catalog],
+    ["Source sample rate", positive(sampleRate, " Hz")],
+    ...(verifiedFlac ? [["Source bit depth", positive(bitDepth, "-bit")] as DiagnosticRow] : []),
+    ["Source channels", positive(native?.channelCount || streamInfo?.channelCount)],
     ...(Platform.OS === "ios"
       ? ([["Output sample rate", positive(native?.outputSampleRate, " Hz")], ["Output channels", positive(native?.outputChannels)]] as DiagnosticRow[])
       : []),
@@ -85,7 +85,7 @@ function DiagnosticsFooterNote() {
   const styles = useStyles();
   return (
     <Text style={styles.note}>
-      Unknown means this source or installed player does not report the value. Source bitrate and device output format are different measurements. Original sound bypasses Mavrixfy effects; it cannot restore missing source detail.
+      Bitrate describes the selected audio stream. The requested quality is your playback preference. Variable-bitrate audio can have a changing or average bitrate.
     </Text>
   );
 }

@@ -1,6 +1,8 @@
 /**
  * Offline Downloads — Type Definitions
  */
+import type { FlacStreamInfo } from "@/lib/audioFormats";
+import type { AudioCandidate, AudioQuality } from "@/lib/musicData";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -28,7 +30,7 @@ export type DownloadStatus =
 
 // ─── Download Quality ─────────────────────────────────────────────────────────
 
-export type DownloadQuality = "low" | "medium" | "high";
+export type DownloadQuality = AudioQuality;
 
 // ─── Download Item ────────────────────────────────────────────────────────────
 
@@ -55,11 +57,18 @@ export interface DownloadItem {
   bytesDownloaded: number;
   /** Total file size in bytes (0 if unknown). */
   totalBytes: number;
+  /** Verified size of the completed file. Older records may need a disk lookup. */
+  fileSizeBytes?: number;
+  /** Current transfer throughput in bytes/second. */
+  transferBytesPerSecond?: number;
 
   quality: DownloadQuality;
   /** Bitrate in bits/second reported by the selected source; absent for older downloads. */
   audioBitrate?: number;
   audioCodec?: string;
+  /** Approved download candidates for the same selected rendition. */
+  downloadMirrors?: AudioCandidate[];
+  flacStreamInfo?: FlacStreamInfo;
   /** Absolute path to the local file once completed. */
   localPath: string | null;
 

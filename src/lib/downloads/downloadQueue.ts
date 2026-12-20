@@ -11,8 +11,10 @@ import { getAccountScope,isCurrentAccount } from "@/lib/accountScope";
  */
 
 import { getMusicApiUrl } from "@/lib/api-config";
+import { audioFileExtension, isManifestOrDocument, readFlacStreamInfo } from "@/lib/audioFormats";
 import { getAudioUrlByQuality } from "@/lib/downloads/audioQuality";
 import {
+getDownloadSync,
 loadAllDownloads,
 loadDownload,
 saveDownload,
@@ -26,13 +28,14 @@ hasSufficientStorage,
 promoteTempToTrack,
 } from "@/lib/downloads/filesystem";
 import { logger } from "@/lib/logger";
-import { getBestAudioUrlWithQuality } from "@/lib/musicData";
-import { invalidateYouTubeStream, isYouTubeVerificationError, resolveYouTubeStream, youTubePlaybackErrorDetails, youTubePlaybackErrorMessage } from "@/services/youtube/YouTubeMusic";
+import { parseBitrateFromQuality, resolveAudioStreamWithQuality } from "@/lib/musicData";
+import { invalidateYouTubeStream, isYouTubeVerificationError, peekYouTubeStream, resolveYouTubeStream, youTubePlaybackErrorDetails, youTubePlaybackErrorMessage } from "@/services/youtube/YouTubeMusic";
 import type { Song } from "@/lib/musicData";
 import { type DownloadItem,type DownloadPreferences,type DownloadStatus } from "@/types/downloads";
 import {
 createDownloadResumable,
 DownloadResumable,
+readAsStringAsync,
 } from "expo-file-system/legacy";
 import * as Network from "expo-network";
 
@@ -65,22 +68,24 @@ function emitQueueEvent(event: QueueEventType, songId: string, item: DownloadIte
 
 /** Songs actively downloading right now. */
 const activeHandles = new Map<string, DownloadResumable>();
+const handleSources = new WeakMap<DownloadResumable, DownloadSource>();
+const pausedTransfers = new Map<string, { accountId?: string; source: DownloadSource; data: string }>();
 
 /** Songs waiting for a free slot. */
 const pendingQueue: string[] = [];
 
 /** Guards against two concurrent startDownload calls for the same songId. */
 const startingSet = new Set<string>();
-const lastProgressPersistAt = new Map<string, number>();
+const enqueueing = new Set<string>();
 const retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const wifiOnlySongs = new Set<string>();
 let networkListener: { remove: () => void } | null = null;
-const PROGRESS_PERSIST_INTERVAL_MS = 1500;
+const PROGRESS_UPDATE_INTERVAL_MS = 250;
 
 // ─── Slot management ──────────────────────────────────────────────────────────
 
 function activeCount(): number {
-  return new Set([...activeHandles.keys(), ...startingSet]).size;
+  return startingSet.size;
 }
 
 function launchDownload(songId: string): void {
@@ -98,7 +103,6 @@ function launchDownload(songId: string): void {
 function releaseSlot(songId: string) {
   activeHandles.delete(songId);
   startingSet.delete(songId);
-  lastProgressPersistAt.delete(songId);
   drainQueue();
 }
 
@@ -127,7 +131,7 @@ function watchWifi(): void {
           if (item.status === "waiting_for_wifi") void startDownload(songId);
         } else if (item.status === "downloading" || item.status === "queued") {
           await pauseDownload(songId);
-          await updateStatus(songId, "waiting_for_wifi");
+          await updateStatus(songId, "waiting_for_wifi", undefined, "paused");
         }
       });
     }
@@ -154,7 +158,7 @@ async function updateStatus(
 ): Promise<DownloadItem | null> {
   const item = await loadDownload(songId);
   if (!item || (expectedStatus && (suspended || item.status !== expectedStatus))) return null;
-  const updated: DownloadItem = { ...item, status, ...extra };
+  const updated: DownloadItem = { ...item, status, transferBytesPerSecond: undefined, ...extra };
   await saveDownload(updated);
   emitQueueEvent("status", songId, updated);
   return updated;
@@ -166,8 +170,26 @@ async function updateStatus(
  * Resolve short-lived source URLs only when a queue slot is ready. YouTube
  * uses its durable video ID; JioSaavn refreshes through its catalog API.
  */
-async function resolveDownloadSource(item: DownloadItem): Promise<{ url: string; headers?: Record<string, string>; audioBitrate?: number; audioCodec?: string }> {
+type DownloadSource = { url: string; headers?: Record<string, string>; audioBitrate?: number; audioCodec?: string };
+
+async function resolveDownloadSource(item: DownloadItem, rejectedUrl?: string): Promise<DownloadSource> {
   const { songId, audioUrl: originalUrl, quality } = item;
+  if (item.downloadMirrors?.length) {
+    const { selectFastDownloadMirror } = await import("./downloadMirrors");
+    const mirrors = item.downloadMirrors.filter(candidate => candidate.url !== rejectedUrl);
+    const chosen = await selectFastDownloadMirror(mirrors);
+    if (chosen) {
+      return { url: chosen.url, audioBitrate: parseBitrateFromQuality(chosen.quality) * 1000 || item.audioBitrate,
+        audioCodec: chosen.codec || item.audioCodec };
+    }
+  }
+  const lossyQuality = quality === "lossless" ? "high" : quality;
+  const originalSource = () => {
+    if (item.audioBitrate || item.audioCodec) {
+      return { url: originalUrl, audioBitrate: item.audioBitrate, audioCodec: item.audioCodec };
+    }
+    return { url: getAudioUrlByQuality(originalUrl, lossyQuality) };
+  };
   if (songId.startsWith("youtube_") || item.youtubeVideoId) {
     const videoId = item.youtubeVideoId || songId.replace(/^youtube_/, "");
     if (!/^[\w-]{11}$/.test(videoId)) throw new Error("This Mavrixfy Music download has an invalid track ID.");
@@ -176,7 +198,9 @@ async function resolveDownloadSource(item: DownloadItem): Promise<{ url: string;
       title: item.title, artist: item.artist, album: item.album, duration: item.duration,
       coverUrl: item.coverUrl, genre: "", audioUrl: "",
     };
-    const stream = await resolveYouTubeStream(song, quality);
+    const cached = peekYouTubeStream(song, lossyQuality);
+    const stream = cached && cached.videoId === videoId && cached.clientProfile !== "JIOSAAVN"
+      ? cached : await resolveYouTubeStream(song, lossyQuality);
     if (!stream.url.startsWith("https://") || stream.expiresAt <= Date.now() + 30_000) {
       throw new Error("The Mavrixfy Music download link expired. Please retry the download.");
     }
@@ -184,8 +208,8 @@ async function resolveDownloadSource(item: DownloadItem): Promise<{ url: string;
   }
 
   // JioSaavn and other direct audio sources retain their own URL handling.
-  if (!songId || originalUrl.includes("cloudinary")) {
-    return { url: getAudioUrlByQuality(originalUrl, quality) };
+  if (!rejectedUrl || !songId || originalUrl.includes("cloudinary")) {
+    return originalSource();
   }
 
   try {
@@ -209,14 +233,13 @@ async function resolveDownloadSource(item: DownloadItem): Promise<{ url: string;
         Array.isArray(json?.data?.results) ? json.data.results :
         [];
 
-      const song = songs[0];
+      const song = songs.find(candidate => String(candidate?.id) === songId);
       const freshDownloadUrl = song?.downloadUrl ?? song?.download_url ?? song?.audioUrl;
 
       if (freshDownloadUrl) {
-        const qualityMap = { low: "low" as const, medium: "medium" as const, high: "high" as const };
-        const resolved = getBestAudioUrlWithQuality(freshDownloadUrl, qualityMap[quality] ?? "high");
-        if (resolved && resolved.startsWith("http")) {
-          return { url: resolved };
+        const resolved = resolveAudioStreamWithQuality(freshDownloadUrl, quality);
+        if (resolved?.url.startsWith("http")) {
+          return { url: resolved.url, audioBitrate: resolved.bitrate * 1000 || undefined, audioCodec: resolved.codec };
         }
       }
     } finally {
@@ -226,7 +249,11 @@ async function resolveDownloadSource(item: DownloadItem): Promise<{ url: string;
     logger.warn("[DownloadQueue] URL refresh failed, using original", { songId, error: err?.message });
   }
 
-  return { url: getAudioUrlByQuality(originalUrl, quality) };
+  return originalSource();
+}
+
+function responseHeader(headers: Record<string, string> | undefined, name: string): string {
+  return Object.entries(headers ?? {}).find(([key]) => key.toLowerCase() === name)?.[1] ?? "";
 }
 
 // ─── Core download execution ──────────────────────────────────────────────────
@@ -247,57 +274,63 @@ async function executeDownload(songId: string): Promise<void> {
   if (item.status === "deleted" || item.status === "completed") return;
 
   const tempUri = getTempDownloadUri(songId, item.accountId);
+  const saved = pausedTransfers.get(songId);
+  const resume = saved?.accountId === item.accountId ? saved : undefined;
+  pausedTransfers.delete(songId);
 
   try {
     // Preparation must be inside the failure handler. An API or filesystem
     // error here previously left the item stuck in "downloading" forever.
-    const [, , source] = await Promise.all([
+    const [, , selectedSource] = await Promise.all([
       ensureDownloadsDirs(item.accountId),
-      updateStatus(songId, "downloading"),
-      resolveDownloadSource(item),
+      updateStatus(songId, "downloading", resume ? undefined : { progress: 0, bytesDownloaded: 0, totalBytes: 0 }),
+      resume?.source ?? resolveDownloadSource(item),
     ]);
-    const { url: audioUrl, headers } = source;
     if (suspended || (await loadDownload(songId))?.status !== "downloading") return;
-    if (!/^https?:\/\//i.test(audioUrl)) throw new Error("No playable audio URL is available for this song.");
-
-    // The native downloader follows GET redirects. A separate HEAD request can
-    // be rejected by CDNs and can consume a short-lived signed URL.
-    const handle = createDownloadResumable(
-      audioUrl,
-      tempUri,
-      { headers },
-      (progress) => {
-      // Progress callback: update cache only — no AsyncStorage read per tick
-      const { totalBytesWritten, totalBytesExpectedToWrite } = progress;
-      const pct =
-        totalBytesExpectedToWrite > 0
-          ? Math.round((totalBytesWritten / totalBytesExpectedToWrite) * 100)
-          : 0;
-
-      // Read from cache synchronously (no await needed — cache is always current)
-      loadDownload(songId).then((current) => {
-        if (!current || current.status !== "downloading") return;
+    const transfer = (source: DownloadSource, resumeData?: string) => {
+      if (!/^https?:\/\//i.test(source.url)) throw new Error("No playable audio URL is available for this song.");
+      let lastAt = Date.now();
+      let lastBytes = resumeData ? undefined : 0;
+      const handle = createDownloadResumable(source.url, tempUri, { headers: source.headers }, (progress) => {
+        const now = Date.now();
+        const elapsed = now - lastAt;
+        if (suspended || elapsed < PROGRESS_UPDATE_INTERVAL_MS || activeHandles.get(songId) !== handle) return;
+        const current = getDownloadSync(songId);
+        if (!current || current.status !== "downloading" || current.accountId !== item.accountId) return;
+        const { totalBytesWritten, totalBytesExpectedToWrite } = progress;
         const patched: DownloadItem = {
           ...current,
-          progress: pct,
+          progress: totalBytesExpectedToWrite > 0 ? Math.min(99, Math.floor(totalBytesWritten * 100 / totalBytesExpectedToWrite)) : 0,
           bytesDownloaded: totalBytesWritten,
-          totalBytes: totalBytesExpectedToWrite,
+          totalBytes: Math.max(0, totalBytesExpectedToWrite),
+          transferBytesPerSecond: lastBytes === undefined ? undefined : Math.max(0, Math.round((totalBytesWritten - lastBytes) * 1000 / elapsed)),
         };
+        lastAt = now;
+        lastBytes = totalBytesWritten;
         updateDownloadMemory(patched);
         emitQueueEvent("progress", songId, patched);
+      }, resumeData);
+      activeHandles.set(songId, handle);
+      handleSources.set(handle, source);
+      return handle.downloadAsync();
+    };
 
-        const now = Date.now();
-        const lastPersistedAt = lastProgressPersistAt.get(songId) ?? 0;
-        if (now - lastPersistedAt >= PROGRESS_PERSIST_INTERVAL_MS || pct >= 100) {
-          lastProgressPersistAt.set(songId, now);
-          void saveDownload(patched);
-        }
-      });
+    let source = selectedSource;
+    let resumed = Boolean(resume);
+    let result = await transfer(source, resume?.data);
+    const approvedFailover = Boolean(item.downloadMirrors?.some(candidate => candidate.url !== source.url)) &&
+      Boolean(result && ([404, 410].includes(result.status) || result.status >= 500));
+    const catalogRefresh = !item.downloadMirrors?.length && !songId.startsWith("youtube_") && !item.youtubeVideoId &&
+      Boolean(result && [401, 403, 404, 410].includes(result.status));
+    if ((approvedFailover || catalogRefresh) &&
+      !suspended && (await loadDownload(songId))?.status === "downloading") {
+      const fresh = await resolveDownloadSource(item, source.url);
+      if (fresh.url !== source.url && !suspended && (await loadDownload(songId))?.status === "downloading") {
+        source = fresh;
+        resumed = false;
+        result = await transfer(source);
       }
-    );
-
-    activeHandles.set(songId, handle);
-    const result = await handle.downloadAsync();
+    }
 
     if (!result) {
       // Paused / cancelled by user
@@ -308,46 +341,49 @@ async function executeDownload(songId: string): Promise<void> {
     }
 
     if ((await loadDownload(songId))?.status !== "downloading") {
+      pausedTransfers.delete(songId);
       const { deleteAsync } = await import("expo-file-system/legacy");
       await deleteAsync(tempUri, { idempotent: true }).catch(() => {});
       return;
     }
 
-    const contentType = result.headers?.["Content-Type"] || result.headers?.["content-type"] || "";
-    if (result.status < 200 || result.status >= 300 || /^(text\/|application\/(json|xml))/i.test(contentType)) {
+    const audioUrl = source.url;
+    const contentType = responseHeader(result.headers, "content-type");
+    if (result.status < 200 || result.status >= 300 || isManifestOrDocument(audioUrl, contentType)) {
       throw new Error(`Audio download returned HTTP ${result.status}${contentType ? ` (${contentType})` : ""}`);
     }
 
-    // Determine canonical extension: JioSaavn CDN & MP4 containers must be .m4a so
-    // native players receive an extension matching the audio container.
-    let ext = "m4a";
-    const cleanUrl = audioUrl.split("?")[0].toLowerCase();
-    if (cleanUrl.endsWith(".mp3") || contentType.includes("audio/mpeg") || contentType.includes("audio/mp3")) {
-      ext = "mp3";
-    } else if (cleanUrl.endsWith(".aac") || contentType.includes("audio/aac")) {
-      ext = "aac";
-    } else if (cleanUrl.endsWith(".flac")) {
+    let ext = audioFileExtension(audioUrl, contentType) ?? "m4a";
+    let flacStreamInfo: DownloadItem["flacStreamInfo"];
+    if (ext === "flac" || source.audioCodec === "flac") {
+      if (item.quality !== "lossless") throw new Error("This download is limited to lossy audio.");
+      const header = await readAsStringAsync(tempUri, { encoding: "base64", length: 42, position: 0 });
+      flacStreamInfo = readFlacStreamInfo(Uint8Array.from(atob(header), byte => byte.charCodeAt(0))) ?? undefined;
+      if (!flacStreamInfo) throw new Error("The download did not contain a valid FLAC stream header.");
       ext = "flac";
-    } else if (cleanUrl.endsWith(".wav")) {
-      ext = "wav";
-    } else if (cleanUrl.endsWith(".webm") || contentType.includes("audio/webm") || contentType.includes("opus")) {
-      ext = "webm";
-    } else {
-      ext = "m4a";
     }
 
-    // Atomically promote verified temp file to final permanent track location
-    const finalUri = await promoteTempToTrack(songId, ext, item.accountId);
+    const contentLength = Number(responseHeader(result.headers, "content-length"));
+    const range = /^bytes (\d+)-(\d+)\/(\d+)$/i.exec(responseHeader(result.headers, "content-range"));
+    const contentEncoding = responseHeader(result.headers, "content-encoding");
+    if (result.status === 206 && (!range || (!resumed && Number(range[1]) !== 0) || Number(range[2]) + 1 !== Number(range[3]))) {
+      throw new Error("The server returned an incomplete audio file.");
+    }
+    const identityEncoding = !contentEncoding || /^identity$/i.test(contentEncoding);
+    const expectedBytes = range ? Number(range[3]) : identityEncoding && contentLength > 0 ? contentLength : undefined;
+    if (resumed && expectedBytes === undefined) throw new Error("Could not verify the resumed audio length.");
+    const file = await promoteTempToTrack(songId, ext, item.accountId, expectedBytes);
     // Promotion performs filesystem I/O. Pause/delete may have won while it was
     // pending, and the promoted file must not revive that abandoned transfer.
     if (suspended || (await loadDownload(songId))?.status !== "downloading") {
-      if (finalUri) {
+      if (file) {
         const { deleteAsync } = await import("expo-file-system/legacy");
-        await deleteAsync(finalUri, { idempotent: true }).catch(() => {});
+        await deleteAsync(file.uri, { idempotent: true }).catch(() => {});
       }
       return;
     }
-    if (!finalUri) {
+    if (!file) {
+      if (resumed) throw new Error("The resumed audio file has the wrong length.");
       logger.warn("[DownloadQueue] Downloaded temp file verification failed", { songId });
       const { deleteAsync } = await import("expo-file-system/legacy");
       await deleteAsync(tempUri, { idempotent: true }).catch(() => {});
@@ -360,13 +396,13 @@ async function executeDownload(songId: string): Promise<void> {
 
     const completedItem = await updateStatus(songId, "completed", {
       audioBitrate: source.audioBitrate,
-      audioCodec: source.audioCodec,
+      audioCodec: flacStreamInfo ? "flac" : source.audioCodec,
+      flacStreamInfo,
       progress: 100,
-      localPath: finalUri,
-      totalBytes: result.headers?.["Content-Length"]
-        ? parseInt(result.headers["Content-Length"], 10)
-        : (result as any).totalBytesExpectedToWrite ?? 0,
-      bytesDownloaded: (result as any).totalBytesWritten ?? 0,
+      localPath: file.uri,
+      fileSizeBytes: file.size,
+      totalBytes: file.size,
+      bytesDownloaded: file.size,
       completedAt: new Date().toISOString(),
       failureReason: null,
       failedAt: null,
@@ -375,7 +411,7 @@ async function executeDownload(songId: string): Promise<void> {
     if (completedItem) emitQueueEvent("completed", songId, completedItem);
     else {
       const { deleteAsync } = await import("expo-file-system/legacy");
-      await deleteAsync(finalUri, { idempotent: true }).catch(() => {});
+      await deleteAsync(file.uri, { idempotent: true }).catch(() => {});
     }
 
     // Optional artwork starts after the guarded commit and cannot delay it.
@@ -479,57 +515,45 @@ export async function enqueueDownload(
   clearRetryTimer(songId);
 
   // Idempotency: skip if already active or pending
-  if (activeHandles.has(songId) || pendingQueue.includes(songId) || startingSet.has(songId)) {
+  if (enqueueing.has(songId) || pendingQueue.includes(songId) || startingSet.has(songId)) {
     return;
   }
 
-  startingSet.add(songId);
-  if (prefs.wifiOnly) {
-    wifiOnlySongs.add(songId);
-    watchWifi();
-  } else {
-    wifiOnlySongs.delete(songId);
-  }
-  const [, hasSpace] = await Promise.all([
-    saveDownload({ ...item, status: "queued" }),
-    hasSufficientStorage(),
-  ]);
-  emitQueueEvent("status", songId, { ...item, status: "queued" });
-  if (!hasSpace) {
-    await updateStatus(songId, "paused", { failureReason: "Insufficient storage" });
-    startingSet.delete(songId);
-    return;
-  }
-
-  if (prefs.wifiOnly && !hasWifi((await Network.getNetworkStateAsync()).type)) {
-    await updateStatus(songId, "waiting_for_wifi");
-    startingSet.delete(songId);
-    return;
-  }
-
-  if (suspended || !isCurrentAccount(scope)) { startingSet.delete(songId); return; }
-  if (activeCount() <= MAX_CONCURRENT) {
-    launchDownload(songId);
-  } else {
-    // Queue it — will start when a slot opens
-    startingSet.delete(songId);
+  enqueueing.add(songId);
+  try {
+    const [hasSpace, network] = await Promise.all([
+      hasSufficientStorage(),
+      prefs.wifiOnly ? Network.getNetworkStateAsync() : undefined,
+    ]);
+    if (suspended || !isCurrentAccount(scope)) return;
+    if (prefs.wifiOnly) {
+      wifiOnlySongs.add(songId);
+      watchWifi();
+    } else {
+      wifiOnlySongs.delete(songId);
+    }
+    const status = !hasSpace ? "paused" : prefs.wifiOnly && !hasWifi(network?.type) ? "waiting_for_wifi" : "queued";
+    const queuedItem: DownloadItem = { ...item, status, failureReason: hasSpace ? null : "Insufficient storage" };
+    await saveDownload(queuedItem);
+    if (suspended || !isCurrentAccount(scope) || getDownloadSync(songId) !== queuedItem) return;
+    emitQueueEvent("status", songId, queuedItem);
+    if (status !== "queued") return;
     pendingQueue.push(songId);
-    await updateStatus(songId, "queued");
+    drainQueue();
+  } finally {
+    enqueueing.delete(songId);
   }
 }
 
 async function startDownload(songId: string): Promise<void> {
   clearRetryTimer(songId);
-  if (suspended || activeHandles.has(songId) || startingSet.has(songId)) return;
+  if (suspended || enqueueing.has(songId) || startingSet.has(songId)) return;
 
-  if (activeCount() < MAX_CONCURRENT) {
-    launchDownload(songId);
-  } else {
-    if (!pendingQueue.includes(songId)) {
-      pendingQueue.push(songId);
-    }
-    await updateStatus(songId, "queued");
+  if (!pendingQueue.includes(songId)) {
+    pendingQueue.push(songId);
   }
+  if (activeCount() >= MAX_CONCURRENT && getDownloadSync(songId)?.status !== "queued") await updateStatus(songId, "queued");
+  drainQueue();
 }
 
 export async function pauseDownload(songId: string): Promise<void> {
@@ -539,9 +563,17 @@ export async function pauseDownload(songId: string): Promise<void> {
   if (pendingIdx !== -1) pendingQueue.splice(pendingIdx, 1);
 
   const handle = activeHandles.get(songId);
-  await updateStatus(songId, "paused");
+  const scope = getAccountScope();
+  const item = await updateStatus(songId, "paused");
   if (handle) {
-    try { await handle.pauseAsync(); } catch { /* ignore */ }
+    try {
+      const state = await handle.pauseAsync();
+      const source = handleSources.get(handle);
+      const current = getDownloadSync(songId);
+      if (item && state?.resumeData && source && isCurrentAccount(scope) && !suspended && current?.status === "paused") {
+        pausedTransfers.set(songId, { accountId: item.accountId, source, data: state.resumeData });
+      }
+    } catch { /* Transfers without native resume data restart on resume. */ }
   }
 }
 
@@ -594,6 +626,7 @@ export async function restoreInterruptedDownloads(prefs: DownloadPreferences): P
 }
 
 export async function cancelDownload(songId: string): Promise<void> {
+  pausedTransfers.delete(songId);
   wifiOnlySongs.delete(songId);
   clearRetryTimer(songId);
   // Remove from pending queue
@@ -622,6 +655,7 @@ export async function retryDownload(
 
 export async function suspendDownloadQueue(): Promise<void> {
   suspended = true;
+  pausedTransfers.clear();
   pendingQueue.length = 0;
   wifiOnlySongs.clear();
   networkListener?.remove();

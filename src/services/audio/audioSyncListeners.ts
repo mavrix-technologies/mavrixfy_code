@@ -16,6 +16,7 @@ import type { NativePlaybackPlayer, State as AudioState, Event as AudioEvent } f
 type SourceRequest = { requestId?: number; index?: number; trackId?: string; position?: number; refresh?: boolean };
 
 interface UseAudioSyncListenersOptions {
+  getCachedPlaybackQuality?: (songId: string, url: string) => PlaybackQualityState | undefined;
   setPlaybackQuality?: (update: (previous: PlaybackQualityState) => PlaybackQualityState) => void;
   isPlayerReady: boolean;
   TrackPlayer: NativePlaybackPlayer | null;
@@ -56,6 +57,7 @@ interface UseAudioSyncListenersOptions {
 
 export function useAudioSyncListeners({
   setPlaybackQuality,
+  getCachedPlaybackQuality,
   isPlayerReady,
   TrackPlayer,
   Event,
@@ -237,14 +239,18 @@ export function useAudioSyncListeners({
         if (pending) pendingPlayRequestRef.current = null;
 
         const activeSong = currentQ.find((song) => song.id === activeTrackId);
-        const localTrack = /^(?:file|content):\/\//i.test(event?.track?.url || "");
-        const youtubeStream = !localTrack && activeSong && isYouTubeSong(activeSong) ? peekYouTubeStream(activeSong) : undefined;
-        if (youtubeStream) {
+        const renditionUrl = typeof event?.track?.url === "string" ? event.track.url : undefined;
+        const youtubeStream = renditionUrl && activeSong && isYouTubeSong(activeSong) ? peekYouTubeStream(activeSong) : undefined;
+        const cachedQuality = activeTrackId && renditionUrl ? getCachedPlaybackQuality?.(activeTrackId, renditionUrl) : undefined;
+        if (cachedQuality) {
+          setPlaybackQuality?.(() => cachedQuality);
+        } else if (youtubeStream && youtubeStream.url === renditionUrl) {
           const bitrate = Number.isFinite(youtubeStream.bitrate) && youtubeStream.bitrate > 0 ? Math.round(youtubeStream.bitrate / 1000) : 0;
           const tier = youtubeStream.requestedQuality;
           const effective = tier === "low" || tier === "medium" || tier === "high" ? tier : undefined;
-          setPlaybackQuality?.((previous) => ({ ...previous, effective, actualBitrate: bitrate, codec: youtubeStream.codec,
-            qualityLabel: `${bitrate > 0 ? `${bitrate}kbps` : "Original audio"}${youtubeStream.codec ? ` · ${youtubeStream.codec}` : ""}`, isFallback: false }));
+          setPlaybackQuality?.((previous) => ({ ...previous, trackId: activeTrackId ?? undefined, renditionUrl, effective, actualBitrate: bitrate, codec: youtubeStream.codec,
+            flacStreamInfo: undefined, qualityLabel: `${bitrate > 0 ? `${bitrate}kbps` : "Original audio"}${youtubeStream.codec ? ` · ${youtubeStream.codec}` : ""}`,
+            isFallback: previous.requested === "lossless" || Boolean(youtubeStream.isFallback) }));
         }
 
         const nextIndex =
@@ -664,7 +670,7 @@ export function useAudioSyncListeners({
     // playSong, nextSong, prevSong are accessed via refs (playSongRef/nextSongRef/prevSongRef)
     // to prevent handler reinstall races when function identities change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isPlayerReady, triggerAutoplayAppend, repeatMode]);
+  }, [getCachedPlaybackQuality, isPlayerReady, triggerAutoplayAppend, repeatMode]);
 
   // Save current playback state (event-driven)
   useEffect(() => {

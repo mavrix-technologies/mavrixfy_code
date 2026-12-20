@@ -237,6 +237,7 @@ function PlayerSessionProvider({ children }: { children: ReactNode }) {
 
   useAudioSyncListeners({
     streamUrlCache: core.streamUrlCache,
+    getCachedPlaybackQuality: core.getCachedPlaybackQuality,
     playRequestIdRef: core.playRequestIdRef,
     setPlaybackQuality: core.setPlaybackQuality,
     isPlayerReady: core.isPlayerReady,

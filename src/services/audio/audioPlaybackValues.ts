@@ -1,4 +1,4 @@
-import type { Song } from "@/lib/musicData";
+import type { Song, StreamingQuality } from "@/lib/musicData";
 import type { QueueOrderSnapshot } from "@/services/audio/queueDrag";
 import type {
 PlaybackQualityState,
@@ -43,7 +43,7 @@ interface UseAudioPlaybackValuesProps {
   clearSleepTimer: () => void;
   setAlbumColor: (color: string) => void;
   setTextColor: (color: string) => void;
-  changeStreamingQuality: (quality: "auto" | "low" | "medium" | "high") => Promise<void>;
+  changeStreamingQuality: (quality: StreamingQuality) => Promise<void>;
   volume?: number;
   setVolume?: (volume: number) => void;
 }

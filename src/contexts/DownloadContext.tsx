@@ -1,18 +1,13 @@
 /**
  * Download Context — global React state for the download system.
  *
- * Performance design:
- * - `downloadsRef` holds the live map (no re-render on progress ticks).
- * - `statusMap` is a separate state that only holds songId→status strings.
- *   It updates only when a status changes, not on every progress byte.
- * - `DownloadButton` reads from `downloadsRef` directly for progress values
- *   and subscribes to `statusMap` for re-render triggers.
- * - The full `downloads` state is only used by the Downloads screen.
+ * Progress updates notify only the corresponding song subscribers. The offline
+ * library subscribes to completed items, and its summary updates on status changes.
  */
 
 import { useAuth } from "@/contexts/AuthContext";
 import { getAccountScope,isCurrentAccount } from "@/lib/accountScope";
-import { downloadCollection,downloadSong,getAllDownloads,getLocalPlaybackUrl,getStorageSummary,onQueueEvent,pauseSongDownload,removeAllDownloads,removeSongDownload,resumeSongDownload,retrySongDownload,syncLicenses,type DownloadResult } from "@/lib/downloads/downloadManager";
+import { downloadCollection,downloadSong,getDownloadsWithSizes,getLocalPlaybackUrl,onQueueEvent,pauseSongDownload,removeAllDownloads,removeSongDownload,resumeSongDownload,retrySongDownload,summarizeDownloads,syncLicenses,type DownloadResult } from "@/lib/downloads/downloadManager";
 import { restoreInterruptedDownloads } from "@/lib/downloads/downloadQueue";
 import {
 loadDownloadPreferences,
@@ -51,23 +46,35 @@ const subscribeToAppStateChanges = (listener: (state: AppStateStatus) => void) =
 // This means a progress update for song A never re-renders a row showing song B.
 
 type Listener = () => void;
+const emptyCompleted: DownloadItem[] = [];
 
 const downloadItemStore = {
   _items: new Map<string, DownloadItem>(),
   _listeners: new Map<string, Set<Listener>>(),
+  _completed: emptyCompleted,
+  _completedListeners: new Set<Listener>(),
+
+  publishCompleted() {
+    this._completed = this.getAll().filter(item => item.status === "completed");
+    this._completedListeners.forEach(fn => fn());
+  },
 
   get(songId: string): DownloadItem | null {
     return this._items.get(songId) ?? null;
   },
 
   set(songId: string, item: DownloadItem) {
+    const wasCompleted = this._items.get(songId)?.status === "completed";
     this._items.set(songId, item);
     this._listeners.get(songId)?.forEach((fn) => fn());
+    if (wasCompleted || item.status === "completed") this.publishCompleted();
   },
 
   delete(songId: string) {
+    const wasCompleted = this._items.get(songId)?.status === "completed";
     this._items.delete(songId);
     this._listeners.get(songId)?.forEach((fn) => fn());
+    if (wasCompleted) this.publishCompleted();
   },
 
   subscribe(songId: string, fn: Listener): () => void {
@@ -92,6 +99,7 @@ const downloadItemStore = {
     for (const subscribers of this._listeners.values()) {
       subscribers.forEach((listener) => listener());
     }
+    this.publishCompleted();
   },
 
   getAll(): DownloadItem[] {
@@ -128,8 +136,6 @@ interface DownloadContextValue {
   isDownloading: (songId: string) => boolean;
   getLocalUrl: (songId: string) => Promise<string | null>;
 
-  // For the Downloads screen — snapshot of all items
-  getAllDownloadItems: () => DownloadItem[];
 }
 
 const DownloadContext = createContext<DownloadContextValue | null>(null);
@@ -159,13 +165,10 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
   const refreshDownloads = useCallback(async () => {
     try {
       const scope = getAccountScope();
-      const [items, summary] = await Promise.all([
-        getAllDownloads(),
-        getStorageSummary(),
-      ]);
+      const items = await getDownloadsWithSizes();
       if (!isCurrentAccount(scope)) return;
       downloadItemStore.seed(items);
-      setStorageSummary(summary);
+      setStorageSummary(summarizeDownloads(items));
     } catch (err) {
       logger.error("[DownloadContext] refreshDownloads failed", err);
     }
@@ -230,23 +233,12 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
       // Status change: update store (subscribers re-render their own row).
       onQueueEvent("status", (songId, item) => {
         downloadItemStore.set(songId, item);
-      }),
-
-      onQueueEvent("completed", (songId, item) => {
-        downloadItemStore.set(songId, item);
-
-        refreshDownloads();
-      }),
-
-      onQueueEvent("failed", (songId, item) => {
-        downloadItemStore.set(songId, item);
-
+        setStorageSummary(summarizeDownloads(downloadItemStore.getAll()));
       }),
     ];
 
     return () => unsubs.forEach((fn) => fn());
-  // react-doctor-disable-next-line react-doctor/exhaustive-deps -- uid and refreshDownloads are the only reactive deps; onQueueEvent is a stable import
-  }, [uid, refreshDownloads]);
+  }, [uid]);
 
   // ─── License sync on app foreground ────────────────────────────────────────
 
@@ -262,16 +254,12 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
       lastSyncRef.current = now;
 
       syncLicenses(uid)
-        .then(() => getAllDownloads())
-        .then((items) => {
-          for (const item of items) downloadItemStore.set(item.songId, item);
-        })
+        .then(refreshDownloads)
         .catch(() => {});
     };
 
     return subscribeToAppStateChanges(handleAppState);
-  // react-doctor-disable-next-line react-doctor/exhaustive-deps -- lastSyncRef is stable; uid is the only reactive dep
-  }, [uid]);
+  }, [uid, refreshDownloads]);
 
   // ─── Storage summary ────────────────────────────────────────────────────────
 
@@ -329,10 +317,8 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
   }, [refreshSummary]);
 
   const handleRemoveAll = useCallback(async () => {
-    // Clear the store in memory
-    for (const item of downloadItemStore.getAll()) {
-      downloadItemStore.delete(item.songId);
-    }
+    downloadItemStore.seed([]);
+    setStorageSummary(summarizeDownloads([]));
     await removeAllDownloads().then(refreshDownloads);
   }, [refreshDownloads]);
 
@@ -373,11 +359,6 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
     []
   );
 
-  const getAllDownloadItems = useCallback(
-    (): DownloadItem[] => downloadItemStore.getAll(),
-    []
-  );
-
   // ─── Context value — stable, only changes when non-download state changes ───
 
   const value = useMemo<DownloadContextValue>(
@@ -400,7 +381,6 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
       isDownloaded,
       isDownloading,
       getLocalUrl,
-      getAllDownloadItems,
     }),
     // Intentionally excludes downloads map — components subscribe per-song via store
     [
@@ -422,7 +402,6 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
       isDownloaded,
       isDownloading,
       getLocalUrl,
-      getAllDownloadItems,
     ]
   );
 
@@ -454,4 +433,13 @@ export function useSongDownload(songId: string): DownloadItem | null {
     () => downloadItemStore.getSnapshot(songId),
     () => null
   );
+}
+
+function subscribeCompletedDownloads(listener: Listener) {
+  downloadItemStore._completedListeners.add(listener);
+  return () => { downloadItemStore._completedListeners.delete(listener); };
+}
+
+export function useCompletedDownloads(): DownloadItem[] {
+  return useSyncExternalStore(subscribeCompletedDownloads, () => downloadItemStore._completed, () => emptyCompleted);
 }

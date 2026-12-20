@@ -203,33 +203,13 @@ function useProfileSettingsController() {
   }, [updatePreferences, user?.id]);
 
   const handleQualityChange = useCallback(
-    async (value: AppSettings["streamingQuality"]) => {
-      if (changingQuality || value === settings.streamingQuality) return;
+    async (value: AppSettings["streamingQuality"], reapply = false) => {
+      if (changingQuality || (!reapply && value === settings.streamingQuality)) return;
       setChangingQuality(value);
       try {
-        if (value === "high") {
-          const isEntitled = isHighQualityEntitled(settings);
-          if (isEntitled) {
-            await saveSettings({ streamingQuality: "high" });
-            setSettings((prev) => ({ ...prev, streamingQuality: "high" }));
-            await changeStreamingQuality("high");
-            return;
-          }
-
-          const unlocked = await requestHighQualityUnlockWithRewardedAd();
-          if (unlocked) {
-            const updated = await getSettings();
-            setSettings(updated);
-            await changeStreamingQuality("high");
-          }
-          return;
-        }
-
-        setSettings((prev) => ({ ...prev, streamingQuality: value }));
-        await Promise.all([
-          saveSettings({ streamingQuality: value }),
-          changeStreamingQuality(value),
-        ]);
+        if (!reapply && value === "high" && !isHighQualityEntitled(settings) && !(await requestHighQualityUnlockWithRewardedAd())) return;
+        await changeStreamingQuality(value);
+        setSettings(await getSettings());
       } finally {
         setChangingQuality(null);
       }

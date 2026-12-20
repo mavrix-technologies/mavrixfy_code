@@ -28,6 +28,8 @@ const itemKey = (songId: string, uid = getAccountScope().accountId) => accountSt
 
 const memCache = new Map<string, DownloadItem>();
 const seededAccounts = new Set<string | null>();
+const accountLoads = new Map<string | null, Promise<DownloadItem[]>>();
+const indexedItems = new Set<string>();
 
 // ─── Index mutex ──────────────────────────────────────────────────────────────
 // Prevents concurrent index reads/writes from corrupting the list.
@@ -53,17 +55,22 @@ async function readIndex(uid = getAccountScope().accountId): Promise<string[]> {
 }
 
 async function addToIndex(songId: string, uid = getAccountScope().accountId): Promise<void> {
+  const key = itemKey(songId, uid);
+  if (indexedItems.has(key)) return;
   return withIndexMutex(async () => {
+    if (indexedItems.has(key)) return;
     const ids = await readIndex(uid);
     if (!ids.includes(songId)) {
       ids.unshift(songId);
-      return AsyncStorage.setItem(accountStorageKey(KEY_INDEX, uid), JSON.stringify(ids));
+      await AsyncStorage.setItem(accountStorageKey(KEY_INDEX, uid), JSON.stringify(ids));
     }
+    indexedItems.add(key);
   });
 }
 
 async function removeFromIndex(songId: string, uid = getAccountScope().accountId): Promise<void> {
   return withIndexMutex(async () => {
+    indexedItems.delete(itemKey(songId, uid));
     const ids = await readIndex(uid);
     const next = ids.filter((id) => id !== songId);
     return AsyncStorage.setItem(accountStorageKey(KEY_INDEX, uid), JSON.stringify(next));
@@ -72,37 +79,46 @@ async function removeFromIndex(songId: string, uid = getAccountScope().accountId
 
 // ─── Public API ───────────────────────────────────────────────────────────────
 
-/** Seed the in-memory cache from AsyncStorage. Called once on init. */
-export async function loadAllDownloads(): Promise<DownloadItem[]> {
+function getCachedDownloads(uid: string | null): DownloadItem[] {
+  const prefix = accountStorageKey("@mavrixfy_download_", uid);
+  return Array.from(memCache, ([key, item]) => key.startsWith(prefix) ? item : null)
+    .filter(item => item !== null);
+}
+
+/** Hydrate once per account and use the live snapshot for subsequent reads. */
+export function loadAllDownloads(): Promise<DownloadItem[]> {
   const uid = getAccountScope().accountId;
+  if (seededAccounts.has(uid)) return Promise.resolve(getCachedDownloads(uid));
+  const pending = accountLoads.get(uid);
+  if (pending) return pending;
+  const load = hydrateDownloads(uid).finally(() => accountLoads.delete(uid));
+  accountLoads.set(uid, load);
+  return load;
+}
+
+async function hydrateDownloads(uid: string | null): Promise<DownloadItem[]> {
   try {
     const ids = await readIndex(uid);
-    if (ids.length === 0) {
-      seededAccounts.add(uid);
-      return [];
-    }
-
     const keys = ids.map(id => itemKey(id, uid));
-    const pairs = await AsyncStorage.multiGet(keys);
-    const items: DownloadItem[] = [];
-
-    for (const [, value] of pairs) {
-      if (!value) continue;
+    keys.forEach(key => indexedItems.add(key));
+    const pairs = keys.length ? await AsyncStorage.multiGet(keys) : [];
+    for (const [key, value] of pairs) {
+      if (!value || memCache.has(key)) continue;
       try {
         const item = JSON.parse(value) as DownloadItem;
-        memCache.set(itemKey(item.songId, item.accountId ?? uid), item);
-        items.push(item);
+        if (key === itemKey(item.songId, uid) && (item.accountId == null || item.accountId === uid)) {
+          memCache.set(key, item);
+        }
       } catch {
         // skip corrupt entries
       }
     }
 
     seededAccounts.add(uid);
-    return items;
+    return getCachedDownloads(uid);
   } catch (err) {
     logger.error("[DownloadStore] loadAllDownloads failed", err);
-    seededAccounts.add(uid);
-    return [];
+    return getCachedDownloads(uid);
   }
 }
 
@@ -113,19 +129,23 @@ export function getDownloadSync(songId: string): DownloadItem | null {
 /** Read from cache (instant, no I/O). Falls back to AsyncStorage if cache not seeded. */
 export async function loadDownload(songId: string): Promise<DownloadItem | null> {
   const uid = getAccountScope().accountId;
+  const cached = memCache.get(itemKey(songId, uid));
+  if (cached) return cached;
   if (seededAccounts.has(uid)) {
-    return memCache.get(itemKey(songId, uid)) ?? null;
+    return null;
   }
   // Cache not ready yet — read from storage directly
   try {
     const raw = await AsyncStorage.getItem(itemKey(songId, uid));
+    const newer = memCache.get(itemKey(songId, uid));
+    if (newer) return newer;
     if (!raw) return null;
     const item = JSON.parse(raw) as DownloadItem;
     memCache.set(itemKey(songId, uid), item);
     // Register in the durable index so a subsequent loadAllDownloads()
     // (which iterates the index) does not miss this entry. Without this,
     // an item read here before seeding completes would be invisible to
-    // getAllDownloads()/getStorageSummary(), creating a cache/index desync.
+    // later library reads, leaving the cache and disk index out of sync.
     addToIndex(songId, uid).catch(() => {});
     return item;
   } catch {
@@ -151,6 +171,7 @@ export function updateDownloadMemory(item: DownloadItem): void {
 /** Remove from cache and storage. */
 export async function removeDownload(songId: string): Promise<void> {
   const uid = getAccountScope().accountId;
+  if (!seededAccounts.has(uid)) await loadAllDownloads();
   memCache.delete(itemKey(songId, uid));
   try {
     await Promise.all([

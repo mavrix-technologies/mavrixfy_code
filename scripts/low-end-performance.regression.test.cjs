@@ -460,7 +460,10 @@ test("iOS release quality selection bypasses ads; unavailable/failed Android ads
     assert.equal(await service.requestHighQualityUnlockWithRewardedAd(), expected);
     assert.equal(ads, adsExpected);
     assert.equal(saved.length, expected ? 1 : 0);
-    if (expected) assert.equal(saved[0].streamingQuality, "high");
+    if (expected) {
+      assert.equal(saved[0].highQualityUnlocked, true);
+      assert.equal(saved[0].streamingQuality, undefined);
+    }
   }
 });
 

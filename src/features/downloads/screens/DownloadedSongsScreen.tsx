@@ -16,9 +16,8 @@ import { LiquidGlassView } from "@/components/LiquidGlassView";
 import { SearchHeaderField } from "@/components/SearchHeaderField";
 import SongRow from "@/components/SongRow";
 import { downloadAudioLabel } from "@/services/audio/audioDiagnostics";
-import { useDownloads } from "@/contexts/DownloadContext";
+import { useCompletedDownloads, useDownloads } from "@/contexts/DownloadContext";
 import { usePlayerBrowse } from "@/contexts/PlayerContext";
-import { onQueueEvent } from "@/lib/downloads/downloadManager";
 import { formatBytes,getTrackFileUri } from "@/lib/downloads/storagePolicy";
 import { triggerImpact } from "@/lib/haptics";
 import { Song } from "@/lib/musicData";
@@ -29,7 +28,7 @@ import * as Haptics from "expo-haptics";
 import { useAppColors } from "@/contexts/AppearanceContext";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
-import { useCallback,useEffect,useMemo,useState } from "react";
+import { useCallback,useMemo,useState } from "react";
 import {
 Alert,
 FlatList,
@@ -75,7 +74,6 @@ export function DownloadedSongsScreen() {
   const bottomPad = Platform.OS === "web" ? 132 : Math.max(150, insets.bottom + 126);
 
   const {
-    getAllDownloadItems,
     storageSummary,
     removeAllDownloads,
   } = useDownloads();
@@ -93,20 +91,10 @@ export function DownloadedSongsScreen() {
     handleHeaderScroll,
   } = useAppTopHeaderScrollElevation();
 
-  // Reactive download items state updated on queue events
-  const [downloadItems, setDownloadItems] = useState<DownloadItem[]>(() => getAllDownloadItems());
-
-  useEffect(() => {
-    const unsubs = [
-      onQueueEvent("completed", () => setDownloadItems(getAllDownloadItems())),
-      onQueueEvent("status", () => setDownloadItems(getAllDownloadItems())),
-    ];
-    return () => unsubs.forEach((fn) => fn());
-  }, [getAllDownloadItems]);
+  const downloadItems = useCompletedDownloads();
 
   const completedSongs = useMemo<Song[]>(() => {
-    return downloadItems
-      .filter((item) => item.status === "completed")
+    return [...downloadItems]
       .sort((a, b) => {
         const aTime = a.completedAt ? new Date(a.completedAt).getTime() : 0;
         const bTime = b.completedAt ? new Date(b.completedAt).getTime() : 0;
@@ -164,7 +152,10 @@ export function DownloadedSongsScreen() {
   }, [filteredSongs, completedSongs, shufflePlay]);
 
   const keyExtractor = songKeyExtractor;
-  const qualityById = useMemo(() => new Map(downloadItems.map(item => [item.songId, downloadAudioLabel(item)])), [downloadItems]);
+  const detailsById = useMemo(() => new Map(downloadItems.map(item => [item.songId, [
+    item.fileSizeBytes ? formatBytes(item.fileSizeBytes) : undefined,
+    downloadAudioLabel(item), item.artist,
+  ].filter(Boolean).join(" · ")])), [downloadItems]);
 
   const renderSong = useCallback(
     ({ item }: { item: Song }) => {
@@ -175,11 +166,11 @@ export function DownloadedSongsScreen() {
           queueKey="downloaded-songs"
           horizontalPadding={8}
           showDownload={false}
-          subtitle={`${qualityById.get(item.id) || "Quality unknown"} · ${item.artist}`}
+          subtitle={detailsById.get(item.id)}
         />
       );
     },
-    [filteredSongs, qualityById]
+    [filteredSongs, detailsById]
   );
 
   const getItemLayout = useCallback(
@@ -220,7 +211,6 @@ export function DownloadedSongsScreen() {
           onPress: async () => {
             void triggerImpact(Haptics.ImpactFeedbackStyle.Heavy);
             await removeAllDownloads();
-            setDownloadItems([]);
           },
         },
       ]

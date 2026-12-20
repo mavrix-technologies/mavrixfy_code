@@ -1,7 +1,7 @@
 import { isYouTubeSong } from "@/services/youtube/YouTubeMusic";
 import { logger } from "@/lib/logger";
 import { getAccountScope, isCurrentAccount } from "@/lib/accountScope";
-import type { Song } from "@/lib/musicData";
+import type { Song, StreamingQuality } from "@/lib/musicData";
 import { getSettings } from "@/lib/storage";
 import type { PlaybackQualityState } from "@/types/playbackTypes";
 import { showGlobalToast, type ToastAction } from "@/utils/globalToast";
@@ -89,7 +89,7 @@ export function usePlayerCoreState({
   const playSongRef = useRef<(song: Song, queue?: Song[]) => Promise<void> | void>(() => {});
 
   const streamUrlCache = useRef<Map<string, string>>(new Map());
-  const streamCacheDeadlines = useRef<Map<string, number>>(new Map());
+  const streamCacheDetails = useRef(new Map<string, { deadline: number; quality: PlaybackQualityState }>());
   const streamResolveCache = useRef<Map<string, Promise<string | null>>>(new Map());
   const streamNetworkRevision = useRef(0);
   const MAX_STREAM_CACHE = 100;
@@ -141,24 +141,24 @@ export function usePlayerCoreState({
   useEffect(() => subscribeToAutoQualityChanges(() => {
     streamNetworkRevision.current++;
     streamUrlCache.current.clear();
-    streamCacheDeadlines.current.clear();
+    streamCacheDetails.current.clear();
     streamResolveCache.current.clear();
     if (TrackPlayer && currentSongRef.current) {
       void TrackPlayer.refreshUpcomingSources().catch(error => logger.warn("[Audio] Could not prepare upcoming tracks after network change", error));
     }
   }), [TrackPlayer]);
 
-  const setStreamCache = useCallback((songId: string, url: string) => {
+  const setStreamCache = useCallback((songId: string, url: string, quality: PlaybackQualityState) => {
     if (!songId || !url) return;
     const cache = streamUrlCache.current;
-    if (cache.size === 0) streamCacheDeadlines.current.clear();
+    if (cache.size === 0) streamCacheDetails.current.clear();
     if (cache.has(songId)) {
       cache.delete(songId);
     } else if (cache.size >= MAX_STREAM_CACHE) {
       const oldestKey = cache.keys().next().value;
       if (oldestKey) {
         cache.delete(oldestKey);
-        streamCacheDeadlines.current.delete(oldestKey);
+        streamCacheDetails.current.delete(oldestKey);
       }
     }
     // Non-YouTube songs can resolve to signed media URLs too (e.g. Spotify
@@ -168,11 +168,17 @@ export function usePlayerCoreState({
     const deadline = Math.min(now + 5 * 60_000,
       explicitExpiry ? Number(explicitExpiry[1]) * 1000 - 120_000 : Infinity);
     if (deadline <= now) {
-      streamCacheDeadlines.current.delete(songId);
+      streamCacheDetails.current.delete(songId);
       return;
     }
     cache.set(songId, url);
-    streamCacheDeadlines.current.set(songId, deadline);
+    streamCacheDetails.current.set(songId, { deadline, quality });
+  }, []);
+
+  const getCachedPlaybackQuality = useCallback((songId: string, url: string) => {
+    if (streamUrlCache.current.get(songId) !== url) return undefined;
+    const quality = streamCacheDetails.current.get(songId)?.quality;
+    return quality?.renditionUrl === url ? quality : undefined;
   }, []);
 
   const lastPrefetchedPairRef = useRef<string | null>(null);
@@ -180,7 +186,7 @@ export function usePlayerCoreState({
   const resolvePlaybackUrlCached = useCallback(
     async (
       song: Song,
-      forcedQuality?: "auto" | "low" | "medium" | "high",
+      forcedQuality?: StreamingQuality,
       signal?: AbortSignal
     ): Promise<string | null> => {
       if (!song?.id) return null;
@@ -194,10 +200,14 @@ export function usePlayerCoreState({
       // Files and download licenses can change while the app remains open.
       // Re-enter the resolver's download/file validation on every selection.
       if (cached && (/^(?:file|content):\/\/|^\//i.test(cached) ||
-        (streamCacheDeadlines.current.get(song.id) ?? 0) <= Date.now())) {
+        (streamCacheDetails.current.get(song.id)?.deadline ?? 0) <= Date.now())) {
         streamUrlCache.current.delete(song.id);
-        streamCacheDeadlines.current.delete(song.id);
-      } else if (cached && !forcedQuality) return cached;
+        streamCacheDetails.current.delete(song.id);
+      } else if (cached && !forcedQuality) {
+        const quality = getCachedPlaybackQuality(song.id, cached);
+        if (quality && song.id === currentSongRef.current?.id) setPlaybackQuality(quality);
+        return cached;
+      }
 
       const pending = streamResolveCache.current.get(song.id);
       if (pending && !forcedQuality && !signal) return pending;
@@ -209,7 +219,7 @@ export function usePlayerCoreState({
           // result must not refill the cache or overwrite the new quality.
           if (streamResolveCache.current.get(song.id) !== request && !signal) return url;
           if (url && networkRevision === streamNetworkRevision.current) {
-            setStreamCache(song.id, url);
+            setStreamCache(song.id, url, qualityState);
           }
           if (song.id === currentSongRef.current?.id) {
             setPlaybackQuality(qualityState);
@@ -225,7 +235,7 @@ export function usePlayerCoreState({
       if (!signal) streamResolveCache.current.set(song.id, request);
       return request;
     },
-    [setStreamCache]
+    [getCachedPlaybackQuality, setStreamCache]
   );
 
   const prefetchAdjacentTrackStreams = useCallback(
@@ -450,6 +460,7 @@ export function usePlayerCoreState({
     setTextColor,
     playbackQuality,
     setPlaybackQuality,
+    getCachedPlaybackQuality,
     currentSongRef,
     queueRef,
     originalQueueRef,

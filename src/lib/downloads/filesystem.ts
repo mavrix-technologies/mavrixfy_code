@@ -13,6 +13,7 @@ import { getAccountScope } from "@/lib/accountScope";
  */
 
 import { logger } from "@/lib/logger";
+import { AUDIO_FILE_EXTENSIONS } from "@/lib/audioFormats";
 import { MIN_FREE_STORAGE_BYTES } from "@/types/downloads";
 import {
   deleteAsync,
@@ -131,11 +132,9 @@ export async function hasSufficientStorage(): Promise<boolean> {
 
 // ─── File Validation & Operations ────────────────────────────────────────────
 
-const CANDIDATE_AUDIO_EXTENSIONS = ["m4a", "mp4", "mp3", "aac", "wav", "flac"] as const;
-
 /**
  * Returns the local audio file URI if the file physically exists and is non-empty.
- * Also checks across candidate extensions (m4a, mp4, mp3) and migrates misnamed
+ * Checks supported extensions and migrates misnamed
  * track.mp3 files containing MP4/AAC container streams so native players
  * receive the correct container extension.
  */
@@ -150,7 +149,7 @@ export async function getValidatedTrackFileUri(
     const uniqueAccounts = Array.from(new Set(accountCandidates.map((id) => id ?? "guest")));
 
     for (const uid of uniqueAccounts) {
-      for (const ext of CANDIDATE_AUDIO_EXTENSIONS) {
+      for (const ext of AUDIO_FILE_EXTENSIONS) {
         const uri = getTrackFileUri(songId, ext, uid);
         const info = await getInfoAsync(uri);
         if (info.exists && !info.isDirectory && ((info as any).size ?? 0) > 1024) {
@@ -185,13 +184,17 @@ export async function trackFileExists(songId: string, accountId?: string | null)
 }
 
 /** Get the byte size of a track file, or 0 if missing. */
-export async function getTrackFileSize(songId: string, accountId?: string | null): Promise<number> {
+export async function getTrackFileSize(songId: string, accountId?: string | null, localPath?: string | null): Promise<number> {
   try {
+    if (localPath) {
+      const uri = localPath.startsWith("file://") ? localPath : `file://${localPath}`;
+      const info = await getInfoAsync(uri).catch(() => null);
+      if (info?.exists && !info.isDirectory && info.size > 0) return info.size;
+    }
     const validUri = await getValidatedTrackFileUri(songId, accountId);
     if (!validUri) return 0;
     const info = await getInfoAsync(validUri);
-    if (!info.exists) return 0;
-    return (info as any).size ?? 0;
+    return info.exists && !info.isDirectory ? info.size : 0;
   } catch {
     return 0;
   }
@@ -201,20 +204,22 @@ export async function getTrackFileSize(songId: string, accountId?: string | null
 export async function promoteTempToTrack(
   songId: string,
   ext = "m4a",
-  uid?: string | null
-): Promise<string | null> {
+  uid?: string | null,
+  expectedBytes?: number
+): Promise<{ uri: string; size: number } | null> {
   try {
     const tempUri = getTempDownloadUri(songId, uid);
     const destUri = getTrackFileUri(songId, ext, uid);
 
     const tempInfo = await getInfoAsync(tempUri);
-    if (!tempInfo.exists || ((tempInfo as any).size ?? 0) < 1024) {
+    if (!tempInfo.exists || tempInfo.isDirectory || tempInfo.size < 1024 ||
+      (expectedBytes !== undefined && tempInfo.size !== expectedBytes)) {
       return null;
     }
 
     await ensureTrackDir(songId, uid);
     await moveAsync({ from: tempUri, to: destUri });
-    return destUri.startsWith("file://") ? destUri : `file://${destUri}`;
+    return { uri: destUri.startsWith("file://") ? destUri : `file://${destUri}`, size: tempInfo.size };
   } catch (err) {
     logger.error("[Filesystem] promoteTempToTrack failed", err);
     return null;

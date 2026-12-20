@@ -6,7 +6,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useEffect,useState } from "react";
 import { AppState } from "react-native";
 import { accountStorageKey,getAccountScope,isCurrentAccount } from "./accountScope";
-import { type Song } from "./musicData";
+import type { Song, StreamingQuality } from "./musicData";
+import type { DownloadQuality } from "@/types/downloads";
 
 const KEYS = {
   LIKED_SONGS: "@mavrixfy_liked_songs",
@@ -64,13 +65,13 @@ function normalizeYouTubeVideoQuality(value: unknown): YouTubeVideoQualityPrefer
 export type MiniPlayerSecondaryControl = "queue" | "next" | "prev" | "more";
 
 export interface AppSettings {
-  streamingQuality: "auto" | "low" | "medium" | "high";
+  streamingQuality: StreamingQuality;
   highQualityUnlocked: boolean;
   highQualityExpiresAt?: number | null;
   videoBackgroundQuality: YouTubeVideoQualityPreference;
   smartAutoplayEnabled: boolean;
   smartAutoplayMode: SmartAutoplayMode;
-  downloadQuality: "low" | "medium" | "high";
+  downloadQuality: DownloadQuality;
   downloadWifiOnly: boolean;
   dataSaverEnabled: boolean;
   equalizer: Record<string, number>;
@@ -500,13 +501,15 @@ export async function getSettings(): Promise<AppSettings> {
     ...saved,
     equalizer: normalizeEqualizer(saved.equalizer),
     hapticsEnabled: Boolean(saved.hapticsEnabled),
+    streamingQuality: saved.streamingQuality === "auto" || saved.streamingQuality === "low" || saved.streamingQuality === "medium" ||
+      saved.streamingQuality === "high" || saved.streamingQuality === "lossless" ? saved.streamingQuality : DEFAULT_SETTINGS.streamingQuality,
 
     highQualityUnlocked: saved.highQualityUnlocked !== undefined ? Boolean(saved.highQualityUnlocked) : DEFAULT_SETTINGS.highQualityUnlocked,
     videoBackgroundQuality: normalizeYouTubeVideoQuality(saved.videoBackgroundQuality),
     smartAutoplayEnabled: saved.smartAutoplayEnabled !== undefined ? Boolean(saved.smartAutoplayEnabled) : DEFAULT_SETTINGS.smartAutoplayEnabled,
     smartAutoplayMode: normalizeSmartAutoplayMode(saved.smartAutoplayMode),
     miniPlayerSecondaryControl: normalizeMiniPlayerSecondaryControl(saved.miniPlayerSecondaryControl),
-    downloadQuality: (saved.downloadQuality === "low" || saved.downloadQuality === "medium" || saved.downloadQuality === "high") ? saved.downloadQuality : DEFAULT_SETTINGS.downloadQuality,
+    downloadQuality: (saved.downloadQuality === "low" || saved.downloadQuality === "medium" || saved.downloadQuality === "high" || saved.downloadQuality === "lossless") ? saved.downloadQuality : DEFAULT_SETTINGS.downloadQuality,
     downloadWifiOnly: saved.downloadWifiOnly !== undefined ? Boolean(saved.downloadWifiOnly) : DEFAULT_SETTINGS.downloadWifiOnly,
     dataSaverEnabled: Boolean(saved.dataSaverEnabled),
     crossfade: typeof saved.crossfade === "number" ? Math.max(0, Math.min(12, saved.crossfade)) : DEFAULT_SETTINGS.crossfade,
@@ -546,7 +549,8 @@ export function isHighQualityEntitled(settings: AppSettings): boolean {
   return true;
 }
 
-export function getEffectiveStreamingQuality(settings: AppSettings): "auto" | "low" | "medium" | "high" {
+export function getEffectiveStreamingQuality(settings: AppSettings): AppSettings["streamingQuality"] {
+  if (settings.dataSaverEnabled) return "low";
   if (settings.streamingQuality === "high") {
     return isHighQualityEntitled(settings) ? "high" : "medium";
   }

@@ -1,4 +1,5 @@
-import type { Song } from "@/lib/musicData";
+import type { AudioQuality, Song, StreamingQuality } from "@/lib/musicData";
+import type { FlacStreamInfo } from "@/lib/audioFormats";
 import type { QueueOrderSnapshot } from "@/services/audio/queueDrag";
 
 /** Duration in whole minutes, or stop at the end of the queue. */
@@ -11,12 +12,16 @@ export interface SleepTimerState {
 }
 
 export interface PlaybackQualityState {
-  requested: "auto" | "low" | "medium" | "high";
-  effective?: "low" | "medium" | "high";
+  trackId?: string;
+  /** Internal rendition identity. Never rendered or logged. */
+  renditionUrl?: string;
+  requested: StreamingQuality;
+  effective?: AudioQuality;
   /** Reported source bitrate in kbps; 0 means not known, never an assumed quality tier. */
   actualBitrate: number;
   /** Source-reported codec; absent when the provider has not identified it. */
   codec?: string;
+  flacStreamInfo?: FlacStreamInfo;
   qualityLabel: string;
   unlocked: boolean;
   isFallback: boolean;
@@ -69,7 +74,7 @@ export interface PlayerActionsContextValue {
   clearSleepTimer: () => void;
   setAlbumColor: (color: string) => void;
   setTextColor: (color: string) => void;
-  changeStreamingQuality: (quality: "auto" | "low" | "medium" | "high") => Promise<void>;
+  changeStreamingQuality: (quality: StreamingQuality) => Promise<void>;
   volume: number;
   setVolume: (volume: number) => void;
 }

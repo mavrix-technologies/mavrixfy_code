@@ -10,7 +10,7 @@ function validateLicenseRequest(user, rights, claims, requestedQuality) {
   if (territories.length && !territories.includes(String(claims.country || "").toUpperCase())) {
     throw new Error("This track is not available in your verified region");
   }
-  const qualities = ["low", "medium", "high"];
+  const qualities = ["low", "medium", "high", "lossless"];
   const requested = qualities.indexOf(requestedQuality);
   if (requested < 0) throw new Error("Invalid download quality");
   const maximum = qualities.indexOf(rights.offlineMaxQuality ?? "high");
@@ -44,6 +44,8 @@ exports.issueOfflineLicense = onCall({ region: "us-central1", maxInstances: 10 }
       throw new HttpsError("resource-exhausted", "Device limit reached");
     }
     if (!previous.exists && licenses.size >= 10000) throw new HttpsError("resource-exhausted", "Offline song limit reached");
+    const configured = song.data()?.offlineMediaEnabled === true
+      ? (await transaction.get(db.doc(`offlineMedia/${songId}`))).data()?.[allowedQuality] : undefined;
     const now = new Date();
     const license = {
       songId, deviceId, status: "active", issuedByServer: true, quality: allowedQuality,
@@ -55,7 +57,21 @@ exports.issueOfflineLicense = onCall({ region: "us-central1", maxInstances: 10 }
     transaction.set(userRef.collection("downloadDevices").doc(deviceId), {
       deviceId, active: true, lastLicenseSyncAt: now.toISOString(),
     }, { merge: true });
-    return license;
+    const cap = allowedQuality === "low" ? 96 : allowedQuality === "medium" ? 160 : null;
+    const offlineMediaUrls = Array.isArray(configured) ? configured.flatMap(entry => {
+      if (typeof entry?.url !== "string" || typeof entry?.mimeType !== "string") return [];
+      const qualityLabel = typeof entry.quality === "string" ? entry.quality : "";
+      const codec = typeof entry.codec === "string" ? entry.codec.trim().toLowerCase() : "";
+      const bitrate = Number(/(\d+)\s*k/i.exec(qualityLabel)?.[1]);
+      const flac = codec === "flac" || /^audio\/(?:x-)?flac(?:;|$)/i.test(entry.mimeType);
+      if ((flac && allowedQuality !== "lossless") || (cap !== null && !(bitrate > 0 && bitrate <= cap))) return [];
+      try {
+        const url = new URL(entry.url);
+        if (url.protocol !== "https:" || url.username || url.password || !/^audio\//i.test(entry.mimeType)) return [];
+        return [{ url: entry.url, mimeType: entry.mimeType, codec, quality: qualityLabel }];
+      } catch { return []; }
+    }).slice(0, 3) : [];
+    return { ...license, offlineMediaUrls };
   });
 });
 

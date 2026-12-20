@@ -40,6 +40,7 @@ internal class CarMediaRepository(
   }
 
   private val preferences = context.getSharedPreferences("mavrixfy_car_library", Context.MODE_PRIVATE)
+  private val applicationContext = context.applicationContext
   private val lock = Any()
   private val apiBase = context.getString(R.string.mavrixfy_car_api_base_url).trimEnd('/').removeSuffix("/api") + "/api"
   private var catalog = runCatching { JSONObject(preferences.getString("catalog", "{}")!!) }.getOrDefault(JSONObject())
@@ -52,10 +53,6 @@ internal class CarMediaRepository(
   fun updateCatalog(json: String): Boolean = synchronized(lock) {
     val next = JSONObject(json)
     val ownerChanged = catalog.optString("accountId") != next.optString("accountId")
-    if (catalog.optString("streamingQuality") != next.optString("streamingQuality") || catalog.optBoolean("dataSaverEnabled") != next.optBoolean("dataSaverEnabled")) {
-      // Expire search responses without losing IDs already displayed by the car.
-      publicLists.replaceAll { _, cached -> 0L to cached.second }
-    }
     if (ownerChanged) {
       sources = JSONObject(); revision++
       preferences.edit().remove("resumeId").remove("resumePosition").apply()
@@ -188,7 +185,9 @@ internal class CarMediaRepository(
   private fun save() { preferences.edit().putString("catalog", catalog.toString()).putString("sources", sources.toString()).apply() }
 
   private fun audioUrl(song: JSONObject): String? {
-    val value = listOf("url", "audioUrl").map(song::optString).firstOrNull { address ->
+    val catalogVariants = song.optJSONArray("catalogAudioVariants")
+    val addresses = if (catalogVariants != null) listOfNotNull(selectCatalogAudio(catalogVariants)) else listOf("url", "audioUrl").map(song::optString)
+    val value = addresses.firstOrNull { address ->
       val uri = Uri.parse(address)
       val scheme = uri.scheme
       val host = uri.host.orEmpty().lowercase()
@@ -212,21 +211,42 @@ internal class CarMediaRepository(
       "youtubeAudioExpiresAt" to source.optLong("youtubeAudioExpiresAt", source.optLong("expiresAt", 0)))
   }
 
+  private fun selectCatalogAudio(urls: JSONArray): String? {
+    val (quality, unlocked) = synchronized(lock) {
+      val preference = if (catalog.optBoolean("dataSaverEnabled")) "low" else catalog.optString("streamingQuality", "medium")
+      preference to catalog.optBoolean("highQualityUnlocked")
+    }
+    val target = when (quality) {
+      "high" -> Int.MAX_VALUE
+      "low" -> 96
+      "lossless" -> if (unlocked) Int.MAX_VALUE else 160
+      "auto" -> if (unlocked && canUseHighAutoQuality(applicationContext)) Int.MAX_VALUE else 160
+      else -> 160
+    }
+    val bitrateLabel = Regex("(\\d+)\\s*k", RegexOption.IGNORE_CASE)
+    val (lossless, lossy) = (0 until urls.length()).mapNotNull { urls.optJSONObject(it) }
+      .filter { it.optString("url").startsWith("https://") }.partition { variant ->
+        val path = Uri.parse(variant.optString("url")).path.orEmpty()
+        val mime = variant.optString("mimeType").substringBefore(';').trim()
+        mime.equals("audio/flac", true) || mime.equals("audio/x-flac", true) ||
+          (mime.isEmpty() && (path.endsWith(".flac", true) || variant.optString("codec").equals("flac", true)))
+      }
+    val options = lossy.map { variant -> (bitrateLabel.find(variant.optString("quality"))?.groupValues?.get(1)?.toIntOrNull() ?: 0) to variant }
+      .sortedByDescending { it.first }
+    val selectedFlac = if (quality == "lossless" && android.os.Build.VERSION.SDK_INT >= 27) lossless.firstOrNull() else null
+    val selected = selectedFlac ?: (options.firstOrNull { it.first in 1..target }
+      ?: options.firstOrNull { it.first == 0 } ?: options.lastOrNull())?.second
+    return selected?.optString("url")
+  }
+
   private fun fromApi(raw: JSONObject): JSONObject? {
     val urls = raw.optJSONArray("downloadUrl") ?: return null
-    val target = synchronized(lock) {
-      if (catalog.optBoolean("dataSaverEnabled")) 48 else when (catalog.optString("streamingQuality", "medium")) { "high" -> 320; "low" -> 48; else -> 160 }
-    }
-    val options = (0 until urls.length()).mapNotNull { urls.optJSONObject(it) }.filter { it.optString("url").startsWith("https://") }.sortedByDescending {
-      it.optString("quality").filter(Char::isDigit).toIntOrNull() ?: 0
-    }
-    val address = (options.firstOrNull { (it.optString("quality").filter(Char::isDigit).toIntOrNull() ?: 0) <= target } ?: options.lastOrNull())?.optString("url") ?: return null
     val primary = raw.optJSONObject("artists")?.optJSONArray("primary") ?: JSONArray()
     val artist = (0 until primary.length()).map { text(primary.optJSONObject(it)?.optString("name").orEmpty()) }.filter(String::isNotBlank).joinToString(", ")
     val images = raw.optJSONArray("image")
     val image = images?.optJSONObject(images.length() - 1)?.optString("url").orEmpty()
     return JSONObject().put("id", raw.optString("id")).put("title", text(raw.optString("name", raw.optString("title"))))
-      .put("artist", artist).put("duration", raw.optDouble("duration", 0.0)).put("coverUrl", image).put("audioUrl", address).put("source", "jiosaavn")
+      .put("artist", artist).put("duration", raw.optDouble("duration", 0.0)).put("coverUrl", image).put("catalogAudioVariants", urls).put("source", "jiosaavn")
       .takeIf { it.optString("id").isNotBlank() && it.optString("title").isNotBlank() && audioUrl(it) != null }
   }
 }

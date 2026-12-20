@@ -86,14 +86,20 @@ class CarMediaRepositoryTest {
   }
 
   @Test fun coldBrowseRespectsSavedStreamingQualityAndDataSaver() {
-    val recording = recording().put("downloadUrl", JSONArray(listOf(48, 160, 320).map { bitrate ->
+    val options = JSONArray(listOf(48, 160, 320).map { bitrate ->
       JSONObject().put("quality", "${bitrate}kbps").put("url", "https://media.example/$bitrate.mp4")
-    }))
+    }).put(JSONObject().put("mimeType", "audio/flac").put("url", "https://media.example/lossless"))
+    val recording = recording().put("downloadUrl", options)
     val repository = CarMediaRepository(context) { response(recording) }
     repository.updateCatalog(JSONObject().put("accountId", "guest").put("streamingQuality", "high").put("dataSaverEnabled", true).toString())
     assertEquals("https://media.example/48.mp4", repository.resolve(repository.search("song").single())["url"])
     repository.updateCatalog(JSONObject().put("accountId", "guest").put("streamingQuality", "high").put("dataSaverEnabled", false).toString())
     assertEquals("https://media.example/320.mp4", repository.resolve(repository.search("song").single())["url"])
+    repository.updateCatalog(JSONObject().put("accountId", "guest").put("streamingQuality", "medium").toString())
+    assertEquals("https://media.example/160.mp4", repository.resolve(repository.search("song").single())["url"])
+    repository.updateCatalog(JSONObject().put("accountId", "guest").put("streamingQuality", "lossless").toString())
+    val expected = if (android.os.Build.VERSION.SDK_INT >= 27) "lossless" else "160.mp4"
+    assertEquals("https://media.example/$expected", repository.resolve(repository.search("song").single())["url"])
   }
 
   @Test fun aColdSelectionRestoresTheWholePreparedQueueAndSelectedIndex() {

@@ -5,6 +5,28 @@ const test = require("node:test");
 const ts = require("typescript");
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
+test("the retired High Quality banner cannot open from cache or a live config update", async () => {
+  const module = { exports: {} };
+  let snapshot;
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync("src/lib/appShowcaseConfig.ts", "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
+  }).outputText, { module, exports: module.exports, require(name) {
+    if (name.includes("async-storage")) return { getItem: async () => JSON.stringify({ enabled: true, title: "Unlock High Quality Audio" }), setItem: async () => {} };
+    if (name === "firebase/firestore") return { doc: () => ({}), onSnapshot: (_, callback) => { snapshot = callback; return () => {}; } };
+    if (name === "./firebase") return { db: {} };
+    if (name === "./logger") return { logger: { warn() {} } };
+    throw new Error(name);
+  } });
+  await tick();
+  assert.equal(module.exports.isAppShowcaseEnabled(), false);
+  module.exports.initAppShowcaseFirestore();
+  const update = (title, ctaText) => snapshot({ exists: () => true, data: () => ({ enabled: true, title, ctaText }) });
+  update("Listen in higher quality", "UNLOCK HIGH QUALITY");
+  assert.equal(module.exports.isAppShowcaseEnabled(), false);
+  update("New playlists", "Explore");
+  assert.equal(module.exports.isAppShowcaseEnabled(), true);
+});
+
 function fixture(settings = { streamingQuality: "medium" }, history = null, isDev = false) {
   let focus, timer, saved, scheduledDelay;
   const alerts = [],

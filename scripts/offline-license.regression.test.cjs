@@ -43,3 +43,42 @@ test('unavailable offline-license server retains the existing local grace policy
   assert.ok(Date.parse(license.expiresAt) > Date.now() + 29 * 86400000);
   assert.equal(f.warnings.length, 1);
 });
+
+test('the license returns only approved HTTPS mirrors for the allowed quality after rights checks', async () => {
+  const api = {};
+  const reads = [];
+  const writes = [];
+  const ref = path => ({ path, doc: id => ref(`${path}/${id}`), collection: id => ref(`${path}/${id}`), where: () => ref(path) });
+  let downloadable = true;
+  const track = (url, quality, codec = 'aac') => ({ url, quality, codec, mimeType: codec === 'flac' ? 'audio/flac' : 'audio/mp4' });
+  const transaction = {
+    get: async ({ path }) => {
+      reads.push(path);
+      if (path === 'offlineMedia/song') return { data: () => ({
+        medium: [track('https://one.example/song.m4a', '160kbps'), track('https://two.example/song.m4a', '160kbps'),
+          track('https://above.example/song.m4a', '320kbps'), track('https://wrong.example/song.flac', '96kbps', 'flac'),
+          track('http://plain.example/song.m4a', '160kbps')],
+        high: [track('https://private.example/high.m4a', '320kbps')],
+      }) };
+      if (path === 'songs/song') return { data: () => ({ offlineMediaEnabled: true, offlineMaxQuality: 'medium', downloadable }) };
+      if (path.endsWith('/downloadDevices') || path.endsWith('/offlineLicenses')) return { docs: [], size: 0 };
+      return { exists: path === 'users/user', data: () => ({}) };
+    },
+    set: (destination, data) => writes.push([destination.path, data]),
+  };
+  vm.runInNewContext(fs.readFileSync('functions/index.js', 'utf8'), { URL, exports: api, require: name => ({
+    'firebase-admin/app': { initializeApp() {} },
+    'firebase-admin/firestore': { getFirestore: () => ({ doc: ref, runTransaction: fn => fn(transaction) }) },
+    'firebase-functions/v2/https': { onCall: (_options, handler) => handler, HttpsError: Error },
+    'firebase-functions/v1': { runWith: () => ({ auth: { user: () => ({ onDelete: fn => fn }) } }) },
+  })[name] });
+  const request = { auth: { uid: 'user', token: {} }, data: { songId: 'song', deviceId: 'device', quality: 'high' } };
+  const license = await api.issueOfflineLicense(request);
+  assert.equal(license.quality, 'medium');
+  assert.equal(Array.from(license.offlineMediaUrls, entry => entry.url).join(','), 'https://one.example/song.m4a,https://two.example/song.m4a');
+  assert.equal(writes.some(([, data]) => data.offlineMediaUrls), false);
+  downloadable = false;
+  reads.length = 0;
+  await assert.rejects(api.issueOfflineLicense(request));
+  assert.equal(reads.includes('offlineMedia/song'), false);
+});

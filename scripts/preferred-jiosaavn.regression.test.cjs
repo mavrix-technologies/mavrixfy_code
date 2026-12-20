@@ -47,9 +47,9 @@ test('catalog playback skips a higher-ranked remix and returns unavailable when 
     const module = { exports: {} };
     const deps = {
       '@/lib/api-config': { fetchAppApi: async () => ({ ok: false }) },
-      '@/services/audio/preferredJioSaavnStream': { matchesJioSaavnRecording: fixture().matchesJioSaavnRecording },
+      '@/services/audio/preferredJioSaavnStream': { matchesJioSaavnRecording: fixture().matchesJioSaavnRecording, fallbackToJioSaavnStream: async () => null },
       '@/utils/timeFormatters': { toDurationSeconds: Number },
-      '@/lib/musicData': { resolveAudioStreamWithQuality: () => null },
+      '@/lib/musicData': { AUDIO_BITRATE_TARGETS: { low: 96, medium: 160 }, resolveAudioStreamWithQuality: () => null },
       '@/services/youtube/YouTubeMusic': { searchYouTubeMusic: async () => ({ songs: candidates }),
         resolveYouTubeStream: async candidate => { played.push(candidate.id); return { url: 'https://media.example/original', bitrate: 128000 }; } },
     };
@@ -58,7 +58,7 @@ test('catalog playback skips a higher-ranked remix and returns unavailable when 
     }).outputText, { module, exports: module.exports, require: name => {
       if (!(name in deps)) throw Error(name); return deps[name];
     } });
-    const result = await module.exports.resolveFullSongAudio(requested);
+    const result = await module.exports.resolveFullSongAudio(requested, 'medium');
     assert.deepEqual(played, includeOriginal ? ['youtube_original'] : []);
     assert.equal(result?.url ?? null, includeOriginal ? 'https://media.example/original' : null);
   }
@@ -111,6 +111,7 @@ test('PlayerPlaybackResolver resolves failed Spotify/iTunes tracks only once wit
   let fullResolveCalls = 0;
   const module = { exports: {} };
   const deps = {
+    'react-native': { Platform: { OS: 'ios' } },
     '@/services/youtube/YouTubeMusic': { isYouTubeSong: () => false },
     '@/lib/accountScope': { getAccountScope: () => ({ accountId: 'guest' }) },
     '@/lib/downloads/downloadManager': { getLocalPlaybackUrl: async () => null, getSongDownload: async () => null },

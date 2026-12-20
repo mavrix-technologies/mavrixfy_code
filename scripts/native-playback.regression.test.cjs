@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const ts = require('typescript');
 function fixture({ expoGo = false, missing = false, failedSetup = false, resolveStream = async () => ({}), onRepeat = async () => {} } = {}) {
-  const preference = { effective: 'medium', preferJioSaavn: false };
+  const preference = { lossyQuality: 'medium', preferJioSaavn: false };
   const calls = []; const listeners = new Set(); let setups = 0;
   const state = { queue: [], index: -1, state: 'none', position: 0, duration: 0, playWhenReady: false, equalizerAvailable: true };
   const bridge = {
@@ -184,7 +184,7 @@ test('an outdated upcoming quality cannot install a stream after the effective p
   const f = fixture({ resolveStream: () => new Promise(resolve => { finish = resolve; }) });
   await f.NativePlaybackPlayer.setQueue([{id:'a',url:'https://current'}, {id:'youtube_b',source:'youtube'}]);
   await new Promise(resolve => setImmediate(resolve));
-  f.preference.effective = 'low';
+  f.preference.lossyQuality = 'low';
   finish({url:'https://old-high-quality',expiresAt:Date.now()+300000});
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(f.calls.filter(([name]) => name === 'update').length, 0);
