@@ -29,6 +29,7 @@ import { useAppColors } from "@/contexts/AppearanceContext";
 import {
   SearchBrowseSection,
   SearchRecentSection,
+  SearchSuggestionsSection,
 } from "../components/SearchBrowseSection";
 import { SearchResultsSection } from "../components/SearchResultsSection";
 import { MainTabSwipeSurface } from "@/features/navigation/MainTabSwipeSurface";
@@ -169,8 +170,10 @@ function SearchScreenView() {
     query,
     isSearchMode,
     isHeaderElevated,
+    showSearchSuggestions,
     showFocusedRecentSearches,
     showBrowse,
+    suggestions,
     recentSearches,
     browseCategories,
     resultFilter,
@@ -189,6 +192,8 @@ function SearchScreenView() {
     handleActivateSearchMode,
     handleCancelSearchMode,
     handleGenrePress,
+    handleSuggestionPress,
+    handleSuggestionFillPress,
     handleRecentSearchPress,
     handleMenuSearchQuery,
     handleRemoveRecentSearch,
@@ -270,7 +275,16 @@ function SearchScreenView() {
           onFilterSelect={handleFilterSelect}
         />
 
-        {showFocusedRecentSearches ? (
+        {showSearchSuggestions ? (
+          <SearchSuggestionsSection
+            topInset={topInset}
+            headerHeight={isSearchMode ? 0 : undefined}
+            suggestions={suggestions}
+            onScroll={handleHeaderScroll}
+            onSuggestionPress={handleSuggestionPress}
+            onSuggestionFillPress={handleSuggestionFillPress}
+          />
+        ) : showFocusedRecentSearches ? (
           <SearchRecentSection
             topInset={topInset}
             headerHeight={isSearchMode ? 0 : undefined}

@@ -28,19 +28,26 @@ import Animated, {
   withRepeat,
   withTiming,
 } from "react-native-reanimated";
+import AdMobNativeVideo from "@/components/AdMobNativeVideo";
 import { AppTopHeaderIconButton } from "@/components/AppTopHeader";
 import { LiquidGlassView } from "@/components/LiquidGlassView";
 import { maybeShowInterstitialAd } from "@/services/ads/interstitialAdService";
+import { runRewardedAd } from "@/services/ads/rewardedAdService";
 import { useAppAppearance, useAppColors, createThemedStyles } from "@/contexts/AppearanceContext";
 import { useAuth } from "@/contexts/AuthContext";
 import {
   useLikedSongs,
+  useOptionalPlayerActions,
   usePlayerBrowse,
   usePlayerRowActions,
 } from "@/contexts/PlayerContext";
+import { MusicArtwork } from "@/components/MusicArtwork";
 import { HomeAmbientBackdrop } from "@/features/home/components/HomeAmbientBackdrop";
+import { MiniPlayerSecondaryControlButton, IOSMiniPlayerProgressBar } from "@/features/navigation/miniPlayerComponents";
 import { auth } from "@/lib/firebase";
-import { usePlaybackPlayState } from "@/services/audio/PlaybackEngine";
+import { expandPlayer } from "@/lib/playerUIState";
+import { globalQueueSheetRef } from "@/lib/queueRef";
+import { isPlaybackRequested, usePlaybackNowPlaying, usePlaybackPlayState } from "@/services/audio/PlaybackEngine";
 import { useVoiceMode } from "../hooks/useVoiceMode";
 import { addSongToFirestorePlaylist, createFirestorePlaylist } from "@/lib/firestore";
 import { getFollowedArtists } from "@/lib/followedArtists";
@@ -52,6 +59,7 @@ import {
   getSettings,
   saveAiChatHistory,
   saveSettings,
+  useMiniPlayerSecondaryControl,
 } from "@/lib/storage";
 import {
   AiChatRequestError,
@@ -63,8 +71,13 @@ import {
 } from "@/services/ai/musicAssistantClient";
 import { openGeminiKeyStore } from "@/services/ai/geminiKeyStore";
 import { showGlobalToast } from "@/utils/globalToast";
+import Constants from "expo-constants";
+import { directIndiaChartCount } from "../../../../scripts/vercel-ai/lib/indiaIntent.mjs";
+import MusicTasteSetup from "../components/MusicTasteSetup";
+import { useMusicTaste } from "../hooks/useMusicTaste";
+import { tastePrompts, withTaste } from "../musicTaste";
 import AssistantResults from "../components/AssistantResults";
-import AssistantSources from "../components/AssistantSources";
+import VoiceOrb from "../components/VoiceOrb";
 import SuggestionChip from "../components/SuggestionChip";
 import ThinkingShimmerText from "../components/ThinkingShimmerText";
 import VoiceAssistantModal from "../components/VoiceAssistantModal";
@@ -185,10 +198,10 @@ function AiSparkleAvatar({ size = 28, spinning = false }: { size?: number; spinn
           justifyContent: "center",
         }}
       >
-        <Ionicons
-          name="sparkles"
-          size={Math.round(size * 0.46)}
-          color={isDark ? "#E9D5FF" : "#6D28D9"}
+        <VoiceOrb
+          phase={spinning ? "thinking" : "idle"}
+          active={spinning}
+          size={Math.round(size * 0.68)}
         />
       </LinearGradient>
     </View>
@@ -204,7 +217,6 @@ const STAGE_LABELS: Record<AiChatStage, string> = {
 };
 
 function AiThinkingBubble({ stage, onStop }: { stage?: AiChatStage; onStop: () => void }) {
-  const Colors = useAppColors();
   const styles = useStyles();
   const [phaseIdx, setPhaseIdx] = useState(0);
 
@@ -220,11 +232,9 @@ function AiThinkingBubble({ stage, onStop }: { stage?: AiChatStage; onStop: () =
     ? STAGE_LABELS[stage]
     : THINKING_PHASES[phaseIdx];
 
-  const aiAccent = Colors.darkMode ? "#C4B5FD" : "#6D28D9";
-
   return (
     <View style={styles.thinkingRow} accessibilityLiveRegion="polite">
-      <Ionicons name="sparkles" size={18} color={aiAccent} />
+      <VoiceOrb phase="thinking" active size={20} />
       <View style={styles.thinkingContent}>
         <ThinkingShimmerText
           text={label}
@@ -313,20 +323,36 @@ function makeId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
+function localChartUrlFor(prompt: string): string | undefined {
+  if (!__DEV__) return;
+  const count = directIndiaChartCount(prompt, 20);
+  const host = Constants.expoConfig?.hostUri;
+  if (count && host && /^(?:localhost|(?:127|10|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.[\d.]+):\d+$/.test(host)) {
+    return "http://" + host + "/__music_browser/india/" + count;
+  }
+}
+
+const MAX_CONTAINER_SONGS = 30;
+const GENERATE_MORE_BATCH = 5;
+
 function formatFriendlyError(raw: string, code?: string): string {
   switch (code) {
+    case "KEY_STORE_UNAVAILABLE":
+    case "VOICE_SERVICE_ERROR":
+    case "LOCAL_CHART_OFFLINE":
+      return raw;
     case "AI_SIGN_IN_REQUIRED":
-      return "Sign in for free Ask AI messages, or add your own Gemini API key in settings.";
+      return "Sign in for free Mav AI messages, or add your own Gemini API key in settings.";
     case "AI_FREE_LIMIT_REACHED":
-      return "Today's free Ask AI messages are used up. Add your own Gemini API key in settings to keep chatting.";
+      return "Today's free Mav AI messages are used up. Add your own Gemini API key in settings to keep chatting.";
     case "AI_PERSONAL_QUOTA":
       return "Your Gemini API key reached its quota limit. Check Google AI Studio or try again later.";
     case "AI_SHARED_QUOTA":
       return "Mavrixfy's shared AI quota is busy right now. Try again shortly or add your own Gemini key.";
     case "AI_PERSONAL_KEY_INVALID":
-      return "Gemini rejected your saved API key. Update or remove it in Ask AI settings.";
+      return "Gemini rejected your saved API key. Update or remove it in Mav AI settings.";
     case "AI_PERSONAL_KEY_UNSUPPORTED":
-      return raw || "Personal Gemini keys require a secure Ask AI server.";
+      return raw || "Personal Gemini keys require a secure Mav AI server.";
   }
   const lower = raw.toLowerCase();
   if (lower.includes("too long (max")) {
@@ -339,7 +365,7 @@ function formatFriendlyError(raw: string, code?: string): string {
     return "Check your internet connection.";
   }
   if (lower.includes("timed out") || lower.includes("too long")) {
-    return "Ask AI took too long to respond.";
+    return "Mav AI took too long to respond.";
   }
   if (
     lower.includes("canceled") ||
@@ -349,10 +375,10 @@ function formatFriendlyError(raw: string, code?: string): string {
     return "Request interrupted.";
   }
   if (lower.includes("incomplete") || lower.includes("unreadable")) {
-    return "Ask AI returned an incomplete reply.";
+    return "Mav AI returned an incomplete reply.";
   }
   if (lower.includes("could not read")) {
-    return "Ask AI could not read the reply.";
+    return "Mav AI could not read the reply.";
   }
   if (lower.includes("oversized")) {
     return raw;
@@ -361,9 +387,9 @@ function formatFriendlyError(raw: string, code?: string): string {
     return "Gemini is temporarily busy. Please try again in a moment.";
   }
   if (lower.includes("server is not configured")) {
-    return "Mavrixfy AI is unavailable in this build.";
+    return "Mav AI is unavailable in this build.";
   }
-  return "Ask AI is unavailable right now.";
+  return "Mav AI is unavailable right now.";
 }
 
 function AssistantDialog({ title, open, onClose, children }: {
@@ -379,7 +405,7 @@ function AssistantDialog({ title, open, onClose, children }: {
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessible={false} />
         <LiquidGlassView borderRadius={18} glassStyle="regular" intensity={75} style={styles.modalCard} accessibilityViewIsModal>
           <Text accessibilityRole="header" style={styles.modalTitle}>{title}</Text>
-          {children}
+          <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 12 }}>{children}</ScrollView>
         </LiquidGlassView>
       </View>
     </Modal>
@@ -391,6 +417,8 @@ function AssistantPrivacyModal({
   onClose,
   userId,
   personalize,
+  taste,
+  onEditTaste,
   onPersonalizeChange,
   savedGeminiKeyHint,
   onSavedGeminiKeyHintChange,
@@ -400,6 +428,8 @@ function AssistantPrivacyModal({
   onClose: () => void;
   userId?: string;
   personalize: boolean;
+  taste: ReturnType<typeof useMusicTaste>;
+  onEditTaste: () => void;
   onPersonalizeChange: (value: boolean) => void;
   savedGeminiKeyHint: string | null;
   onSavedGeminiKeyHintChange: (value: string | null) => void;
@@ -412,13 +442,25 @@ function AssistantPrivacyModal({
   const [savingPrivacy, setSavingPrivacy] = useState(false);
 
   return (
-    <AssistantDialog title="Ask AI settings" open={open} onClose={onClose}>
+    <AssistantDialog title="Mav AI settings" open={open} onClose={onClose}>
+      <Pressable accessibilityRole="button" style={styles.privacyRow} onPress={onEditTaste}>
+        <Text style={[styles.settingTitle, styles.flex]}>Edit music preferences</Text>
+        <Ionicons name="chevron-forward" size={18} color={Colors.primary} />
+      </Pressable>
+      {taste.profile && <View style={styles.privacyRow}>
+        <View style={styles.flex}>
+          <Text style={styles.settingTitle}>Use my answers</Text>
+          <Text style={styles.secondaryText}>Personalize text and voice suggestions. Turning this off keeps your answers saved.</Text>
+        </View>
+        <Switch value={taste.profile.enabled} accessibilityLabel="Use my answers" trackColor={{ true: Colors.primaryFill }}
+          onValueChange={enabled => { if (taste.profile) void taste.save({ ...taste.profile, enabled }); }} />
+      </View>}
       <Text style={styles.secondaryText}>
         {savedGeminiKeyHint
-          ? `Using your personal Gemini key (${savedGeminiKeyHint}) on this device.`
+          ? `Gemini key ${savedGeminiKeyHint} is saved for AI replies, audio and fallback web searches. Catalog lookups do not need it.`
           : userId
-            ? "Signed-in accounts include 5 free Ask AI messages per day."
-            : "Sign in for 5 free Ask AI messages per day, or add your own Gemini API key below."}
+            ? "Signed-in accounts include 20 free Mav AI messages per day."
+            : "Sign in for 20 free Mav AI messages per day, or add your own Gemini API key below."}
       </Text>
       <View style={styles.keySection}>
         <Text style={styles.settingTitle}>Personal Gemini API key</Text>
@@ -504,11 +546,11 @@ function AssistantPrivacyModal({
       </View>
       <View style={styles.privacyRow}>
         <View style={styles.flex}>
-          <Text style={styles.settingTitle}>Personalize recommendations</Text>
+          <Text style={styles.settingTitle}>Use listening history</Text>
           <Text style={styles.secondaryText}>Share your top artists and listening languages.</Text>
         </View>
         <Switch
-          accessibilityLabel="Personalize recommendations"
+          accessibilityLabel="Use listening history"
           disabled={savingPrivacy}
           value={personalize}
           trackColor={{ true: Colors.primaryFill }}
@@ -597,17 +639,21 @@ function AssistantSavePlaylistModal({
 }
 
 function useAiAssistantController() {
-  const { user } = useAuth();
+  const { user, firebaseUser, isGuest } = useAuth();
+  const taste = useMusicTaste(isGuest ? undefined : firebaseUser?.uid);
+  const profile = taste.profile;
   const { currentSong, shufflePlay } = usePlayerBrowse();
   const { playSong, addToQueue } = usePlayerRowActions();
   const { likedSongs } = useLikedSongs();
 
   const [messages, setMessages] = useState<AssistantMessage[]>([]);
+  const [generatingMoreId, setGeneratingMoreId] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const isGenerating = useMemo(() => messages.some((m) => m.isLoading), [messages]);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [personalize, setPersonalize] = useState(false);
+  const usePreferences = personalize || profile?.enabled === true;
   const [savedGeminiKeyHint, setSavedGeminiKeyHint] = useState<string | null>(null);
   const [preferredLanguages, setPreferredLanguages] = useState<string[]>([
     "hindi",
@@ -660,7 +706,12 @@ function useAiAssistantController() {
   useEffect(() => {
     const showEvent = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
     const hideEvent = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
-    const onShow = Keyboard.addListener(showEvent, () => setKeyboardVisible(true));
+    const onShow = Keyboard.addListener(showEvent, () => {
+      setKeyboardVisible(true);
+      if (messagesRef.current.length > 0) {
+        requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
+      }
+    });
     const onHide = Keyboard.addListener(hideEvent, () => setKeyboardVisible(false));
     return () => {
       onShow.remove();
@@ -721,6 +772,7 @@ function useAiAssistantController() {
   }, [user?.preferredLanguages]);
 
   const buildTasteProfile = useCallback((): AiUserTasteProfile => {
+    if (!personalize) return withTaste(profile, {});
     const artistCounts = new Map<string, number>();
     const addArtist = (name: string, weight: number) => {
       const clean = name.split(",")[0]?.trim();
@@ -743,11 +795,14 @@ function useAiAssistantController() {
     preferredLanguages.forEach((l) => langSet.add(l.toLowerCase()));
     recentArtistsAndLangsRef.current.langs.forEach((l) => langSet.add(l));
 
-    return {
+    return withTaste(profile, {
       dominantLanguages: Array.from(langSet).slice(0, 5),
       topArtists,
-    };
-  }, [followedArtistNames, likedSongs, preferredLanguages]);
+    });
+  }, [followedArtistNames, likedSongs, preferredLanguages, profile, personalize]);
+
+  const musicLanguages = useMemo(() => profile?.enabled && profile.languages.length
+    ? profile.languages.map(language => language.toLowerCase()) : preferredLanguages, [profile, preferredLanguages]);
 
   const scrollToBottom = useCallback(() => {
     requestAnimationFrame(() => {
@@ -782,11 +837,14 @@ function useAiAssistantController() {
   const readSavedGeminiKey = useCallback(async () => {
     try {
       const store = await openGeminiKeyStore(user?.id);
-      return (await store?.read())?.trim() || null;
+      const key = (await store?.read())?.trim();
+      if (!key && savedGeminiKeyHint) throw new Error("Key missing");
+      return key || null;
     } catch {
+      if (savedGeminiKeyHint) throw new AiChatRequestError("Unlock your device or re-save the key in Mav AI settings.", "KEY_STORE_UNAVAILABLE");
       return null;
     }
-  }, [user]);
+  }, [user, savedGeminiKeyHint]);
 
   const { isPlaying } = usePlaybackPlayState();
   const { togglePlay } = usePlayerBrowse();
@@ -834,14 +892,15 @@ function useAiAssistantController() {
             : currentSong.title
           : undefined;
 
+        const localChartUrl = localChartUrlFor(prompt);
         const { plan, songs: resolvedSongs } = await askMavrixfyMusic({
           prompt,
-          languages: preferredLanguages,
+          localChartUrl,
+          languages: musicLanguages,
           currentSongTitle,
           history,
-          tasteProfile: personalize ? buildTasteProfile() : undefined,
+          tasteProfile: usePreferences ? buildTasteProfile() : undefined,
           signal: controller.signal,
-          getGeminiKey: readSavedGeminiKey,
           getIdToken: auth.currentUser ? () => auth.currentUser!.getIdToken() : undefined,
           onProgress: (stage) => {
             if (controller.signal.aborted || abortRef.current !== controller) return;
@@ -888,6 +947,7 @@ function useAiAssistantController() {
         if (controller.signal.aborted) return;
         const rawMessage = err instanceof Error && err.message ? err.message : "";
         const errorCode = err instanceof AiChatRequestError ? err.code : undefined;
+        if (__DEV__) console.warn("[MavAI] chat error:", errorCode, rawMessage);
         setMessages((prev) =>
           prev.map((msg) =>
             msg.id === assistantId
@@ -914,17 +974,90 @@ function useAiAssistantController() {
       buildTasteProfile,
       currentSong,
       playSong,
-      preferredLanguages,
-      personalize,
-      readSavedGeminiKey,
+      musicLanguages,
+      usePreferences,
       scrollToBottom,
     ]
   );
+
+  const handleGenerateMore = useCallback(async (msg: AssistantMessage) => {
+    const existing = msg.songs ?? [];
+    const remaining = MAX_CONTAINER_SONGS - existing.length;
+    if (!existing.length || remaining <= 0 || abortRef.current || generatingMoreId) return;
+    const batchCount = Math.min(GENERATE_MORE_BATCH, remaining);
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setGeneratingMoreId(msg.id);
+
+    try {
+      const reward = await runRewardedAd();
+      if (controller.signal.aborted || abortRef.current !== controller) return;
+      if (reward === "cancelled") {
+        showGlobalToast("Watch the ad to unlock 5 more songs");
+        return;
+      }
+
+      const topic = msg.plan?.playlistTitle?.trim();
+      const excludeTitles = existing.slice(-15).map((s) => s.title).join(", ");
+      const prompt = topic
+        ? `Suggest ${batchCount} more different songs like ${topic}. Avoid repeating: ${excludeTitles}.`
+        : `Suggest ${batchCount} more different songs like ${existing[0].title} by ${existing[0].artist}. Avoid repeating: ${excludeTitles}.`;
+
+      const { songs: moreSongs } = await askMavrixfyMusic({
+        prompt,
+        languages: musicLanguages,
+        history: buildHistory(messagesRef.current),
+        tasteProfile: usePreferences ? buildTasteProfile() : undefined,
+        signal: controller.signal,
+        getIdToken: auth.currentUser ? () => auth.currentUser!.getIdToken() : undefined,
+      });
+
+      if (controller.signal.aborted || abortRef.current !== controller) return;
+
+      const existingIds = new Set(existing.map((s) => s.id));
+      const existingKeys = new Set(
+        existing.map((s) => `${s.title.trim().toLowerCase()}::${s.artist.trim().toLowerCase()}`)
+      );
+      const uniqueNew = moreSongs.filter((song) => {
+        if (!song?.id || existingIds.has(song.id)) return false;
+        const key = `${song.title.trim().toLowerCase()}::${song.artist.trim().toLowerCase()}`;
+        if (existingKeys.has(key)) return false;
+        existingIds.add(song.id);
+        existingKeys.add(key);
+        return true;
+      }).slice(0, batchCount);
+
+      if (!uniqueNew.length) {
+        showGlobalToast("No new songs found");
+        return;
+      }
+
+      setMessages((prev) =>
+        prev.map((item) =>
+          item.id === msg.id
+            ? { ...item, songs: [...(item.songs ?? []), ...uniqueNew] }
+            : item
+        )
+      );
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      const rawMessage = err instanceof Error && err.message ? err.message : "";
+      const errorCode = err instanceof AiChatRequestError ? err.code : undefined;
+      showGlobalToast(formatFriendlyError(rawMessage, errorCode));
+    } finally {
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+      }
+      setGeneratingMoreId((current) => (current === msg.id ? null : current));
+    }
+  }, [buildHistory, buildTasteProfile, generatingMoreId, musicLanguages, usePreferences]);
 
   const handleStopRequest = useCallback(() => {
     stopSpeakingRef.current();
     abortRef.current?.abort();
     abortRef.current = null;
+    setGeneratingMoreId(null);
     setMessages((prev) =>
       prev.map((msg) =>
         msg.isLoading
@@ -954,7 +1087,7 @@ function useAiAssistantController() {
     }
     Alert.alert(
       "Start a new chat?",
-      "This will clear your current Ask AI conversation.",
+      "This will clear your current Mav AI conversation.",
       [
         { text: "Cancel", style: "cancel" },
         { text: "New chat", style: "destructive", onPress: clearChatConfirmed },
@@ -1074,9 +1207,10 @@ function useAiAssistantController() {
     isFocused,
     isPlaying,
     isGenerating,
-    preferredLanguages,
+    preferredLanguages: musicLanguages,
     currentSongTitle: currentSongLabel,
-    personalize,
+    personalize: usePreferences,
+    localChartUrlFor,
     buildHistory: getVoiceHistory,
     buildTasteProfile,
     readSavedGeminiKey,
@@ -1099,7 +1233,10 @@ function useAiAssistantController() {
     user,
     playSong,
     shufflePlay,
+    isFocused,
+    taste,
     messages,
+    generatingMoreId,
     input,
     setInput,
     isGenerating,
@@ -1120,6 +1257,7 @@ function useAiAssistantController() {
     scrollRef,
     inputRef,
     sendPrompt,
+    handleGenerateMore,
     handleStopRequest,
     handleClearChat,
     openSaveModal,
@@ -1143,6 +1281,8 @@ function AssistantMessageItem({
   onShuffleSongs,
   onQueueSongs,
   onOpenSaveModal,
+  onGenerateMore,
+  generatingMoreId,
   styles,
 }: {
   msg: AssistantMessage;
@@ -1158,6 +1298,8 @@ function AssistantMessageItem({
   onShuffleSongs: (songs: Song[]) => void;
   onQueueSongs: (songs: Song[]) => void;
   onOpenSaveModal: (msg: AssistantMessage) => void;
+  onGenerateMore: (msg: AssistantMessage) => void;
+  generatingMoreId: string | null;
   styles: ReturnType<typeof useStyles>;
 }) {
   const Colors = useAppColors();
@@ -1233,7 +1375,9 @@ function AssistantMessageItem({
     <View style={styles.answer}>
       {msg.text && !repeatsSong ? (
         <View style={styles.answerBody}>
-          <Ionicons name="sparkles" size={18} color={aiAccent} style={styles.answerSparkle} />
+          <View style={styles.answerSparkle}>
+            <VoiceOrb phase="idle" active={false} size={20} />
+          </View>
           <MarkdownText
             text={msg.text}
             style={styles.answerText}
@@ -1243,25 +1387,22 @@ function AssistantMessageItem({
           />
         </View>
       ) : null}
-      {msg.plan?.sources?.length ? <AssistantSources plan={msg.plan} /> : null}
       {songs.length > 0 ? (
         <AssistantResults
           songs={songs}
           title={msg.plan?.playlistTitle}
-          vibeSummary={msg.plan?.vibeSummary}
-          mood={msg.plan?.mood}
-          energy={msg.plan?.energy}
-          tags={msg.plan?.tags}
           isPlaylist={msg.plan?.action === "create_playlist"}
           isLive={Boolean(msg.plan?.liveProvider)}
           onPlay={() => onPlaySongs(songs)}
           onShuffle={() => onShuffleSongs(songs)}
           onQueue={() => onQueueSongs(songs)}
           onSave={() => onOpenSaveModal(msg)}
+          isGeneratingMore={generatingMoreId === msg.id}
+          onGenerateMore={songs.length < MAX_CONTAINER_SONGS ? () => { void onGenerateMore(msg); } : undefined}
         />
       ) : msg.plan?.liveProvider ? <Text style={styles.secondaryText}>No playable matches in Mavrixfy.</Text> : null}
       <View style={styles.answerMetaActions}>
-        {msg.text ? (
+        {msg.text && savedGeminiKeyHint ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={isSpeakingThis ? "Stop speaking" : "Listen to reply"}
@@ -1340,7 +1481,7 @@ function buildAssistantHeaderOptions({
   styles: ReturnType<typeof useStyles>;
 }) {
   return {
-    title: "Ask AI",
+    title: "Mav AI",
     headerShown: true,
     headerTransparent: true,
     headerTitleAlign: "center" as const,
@@ -1365,7 +1506,7 @@ function buildAssistantHeaderOptions({
             items: [
               {
                 type: "action" as const,
-                label: "Ask AI settings",
+                label: "Mav AI settings",
                 icon: { type: "sfSymbol" as const, name: "slider.horizontal.3" as const },
                 onPress: onOpenPrivacy,
               },
@@ -1408,7 +1549,7 @@ function buildAssistantHeaderOptions({
     headerTintColor: Colors.text,
     headerTitle: () => (
       <View style={styles.headerTitleRow}>
-        <Text style={styles.headerTitle} numberOfLines={1}>Ask AI</Text>
+        <Text style={styles.headerTitle} numberOfLines={1}>Mav AI</Text>
         <View style={styles.betaBadge}>
           <Text style={styles.betaBadgeText}>BETA</Text>
         </View>
@@ -1428,7 +1569,10 @@ export default function AiAssistantScreen() {
     user,
     playSong,
     shufflePlay,
+    isFocused,
+    taste,
     messages,
+    generatingMoreId,
     input,
     setInput,
     isGenerating,
@@ -1449,6 +1593,7 @@ export default function AiAssistantScreen() {
     scrollRef,
     inputRef,
     sendPrompt,
+    handleGenerateMore,
     handleStopRequest,
     handleClearChat,
     openSaveModal,
@@ -1473,8 +1618,18 @@ export default function AiAssistantScreen() {
   } = useAiAssistantController();
 
   const aiAccent = Colors.darkMode ? "#C4B5FD" : "#6D28D9";
+  const { currentSong: nowPlayingSong, queue: playbackQueue, queueIndex: playbackQueueIndex } = usePlaybackNowPlaying();
+  const playbackState = usePlaybackPlayState();
+  const transportActive = isPlaybackRequested(playbackState);
+  const { togglePlay: toggleMiniPlay } = usePlayerBrowse();
+  const playerActions = useOptionalPlayerActions();
+  const miniPlayerSecondaryControl = useMiniPlayerSecondaryControl();
+  const activeMiniSong = nowPlayingSong ?? playbackQueue[playbackQueueIndex] ?? playbackQueue[0] ?? null;
+  const showMergedMiniPlayer = Boolean(activeMiniSong && !keyboardVisible && !taste.open && !voiceModalOpen);
   const canSend = input.trim().length > 0 && !isGenerating;
   const hasMessages = messages.length > 0;
+  const picks = tastePrompts(taste.profile, new Date().getHours()).map(text => ({ text, icon: "musical-notes-outline" as const }));
+  const suggestions = picks.length ? [{ text: "Make a mix for me", icon: "sparkles-outline" as const }, ...picks, SUGGESTION_PROMPTS[0]] : SUGGESTION_PROMPTS;
   const goBack = useCallback(() => {
     if (router.canGoBack()) router.back();
     else router.replace("/(tabs)");
@@ -1493,10 +1648,18 @@ export default function AiAssistantScreen() {
       <Stack.Screen options={headerOptions} />
       <HomeAmbientBackdrop />
       <KeyboardAvoidingView
-        style={[styles.flex, { marginTop: Math.max(headerHeight, insets.top + 56) }]}
-        behavior="padding"
+        style={styles.flex}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
         keyboardVerticalOffset={0}
       >
+        {["pending", "failed", "offline"].includes(taste.status) && (
+          <Pressable accessibilityRole="button" onPress={taste.status === "failed" ? taste.retry : taste.edit}
+            style={{ paddingHorizontal: 20, paddingVertical: 9, marginTop: Math.max(headerHeight, insets.top + 56) }}>
+            <Text style={styles.secondaryText}>{taste.status === "failed" ? "Preferences saved on this device. Tap to retry sync."
+              : taste.status === "pending" ? "Music preferences saved here. Syncing…"
+              : "Music preferences offline. Tap to review."}</Text>
+          </Pressable>
+        )}
         <ScrollView
           ref={scrollRef}
           style={styles.flex}
@@ -1504,6 +1667,12 @@ export default function AiAssistantScreen() {
             styles.column,
             styles.scrollContent,
             messages.length === 0 && styles.scrollContentEmpty,
+            {
+              paddingTop: ["pending", "failed", "offline"].includes(taste.status)
+                ? 12
+                : Math.max(headerHeight, insets.top + 56) + 12,
+              paddingBottom: 16,
+            },
           ]}
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
@@ -1513,7 +1682,7 @@ export default function AiAssistantScreen() {
               <AiSparkleAvatar size={44} />
               <Text accessibilityRole="header" style={styles.emptyTitle}>What would you like to hear?</Text>
               <View style={styles.suggestions}>
-                {SUGGESTION_PROMPTS.map(({ icon, text }) => (
+                {suggestions.map(({ icon, text }) => (
                   <SuggestionChip
                     key={text}
                     label={text}
@@ -1524,94 +1693,199 @@ export default function AiAssistantScreen() {
                 ))}
               </View>
             </View>
-          ) : messages.map(msg => (
-            <AssistantMessageItem
-              key={msg.id}
-              msg={msg}
-              aiAccent={aiAccent}
-              savedGeminiKeyHint={savedGeminiKeyHint}
-              speakingMessageId={speakingMessageId}
-              isPreparingSpeech={isPreparingSpeech}
-              onToggleSpeak={(id, text) => { void speakMessage(id, text); }}
-              onOpenPrivacy={() => setPrivacyOpen(true)}
-              onStopRequest={handleStopRequest}
-              onSendPrompt={sendPrompt}
-              onPlaySongs={(songs) => playSong(songs[0], songs)}
-              onShuffleSongs={shufflePlay}
-              onQueueSongs={handleQueueAll}
-              onOpenSaveModal={openSaveModal}
-              styles={styles}
-            />
-          ))}
+          ) : (() => {
+            let assistantReplyCount = 0;
+            return messages.map((msg) => {
+              const isCompletedAssistant = msg.role === "assistant" && !msg.isLoading && !msg.error;
+              if (isCompletedAssistant) assistantReplyCount += 1;
+              const showInlineAd =
+                isCompletedAssistant &&
+                assistantReplyCount > 0 &&
+                assistantReplyCount % 3 === 0;
+              return (
+                <React.Fragment key={msg.id}>
+                  <AssistantMessageItem
+                    msg={msg}
+                    aiAccent={aiAccent}
+                    savedGeminiKeyHint={savedGeminiKeyHint}
+                    speakingMessageId={speakingMessageId}
+                    isPreparingSpeech={isPreparingSpeech}
+                    onToggleSpeak={(id, text) => { void speakMessage(id, text); }}
+                    onOpenPrivacy={() => setPrivacyOpen(true)}
+                    onStopRequest={handleStopRequest}
+                    onSendPrompt={sendPrompt}
+                    onPlaySongs={(songs) => playSong(songs[0], songs)}
+                    onShuffleSongs={shufflePlay}
+                    onQueueSongs={handleQueueAll}
+                    onOpenSaveModal={openSaveModal}
+                    onGenerateMore={handleGenerateMore}
+                    generatingMoreId={generatingMoreId}
+                    styles={styles}
+                  />
+                  {showInlineAd ? (
+                    <AdMobNativeVideo horizontalMargin={0} showDevPreview />
+                  ) : null}
+                </React.Fragment>
+              );
+            });
+          })()}
         </ScrollView>
 
         <View
+          pointerEvents="box-none"
           style={[
             styles.composerDock,
-            { paddingBottom: keyboardVisible ? 8 : Math.max(insets.bottom, 10) },
+            { paddingBottom: keyboardVisible ? 6 : Math.max(insets.bottom, 6) },
           ]}
         >
           <LiquidGlassView
-            borderRadius={26}
+            borderRadius={showMergedMiniPlayer ? 22 : 26}
             glassStyle="regular"
-            intensity={55}
-            style={styles.composerInner}
+            intensity={68}
+            style={styles.unifiedDock}
           >
-            <TextInput
-              ref={inputRef}
-              value={input}
-              onChangeText={setInput}
-              accessibilityLabel="Ask AI message"
-              placeholder="Ask Mavrixfy AI"
-              placeholderTextColor={Colors.subtext}
-              selectionColor={Colors.primary}
-              cursorColor={Colors.primary}
-              underlineColorAndroid="transparent"
-              textAlignVertical="center"
-              keyboardAppearance={scheme}
-              inputMode="text"
-              autoCapitalize="sentences"
-              autoCorrect
-              enablesReturnKeyAutomatically
-              clearButtonMode="never"
-              style={styles.input}
-              multiline
-              maxLength={600}
-              returnKeyType="send"
-              submitBehavior="submit"
-              onSubmitEditing={() => { if (canSend) void sendPrompt(input); }}
-            />
+            {showMergedMiniPlayer && activeMiniSong ? (
+              <View style={styles.mergedMiniSection}>
+                <View style={styles.mergedMiniRow}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Open player, ${activeMiniSong.title}`}
+                    accessibilityHint="Opens the full music player"
+                    onPress={expandPlayer}
+                    style={styles.mergedMiniMain}
+                  >
+                    {activeMiniSong.coverUrl ? (
+                      <MusicArtwork
+                        uri={activeMiniSong.coverUrl}
+                        size={32}
+                        style={styles.mergedMiniCover}
+                        contentFit="cover"
+                        cachePolicy="memory-disk"
+                        transition={100}
+                      />
+                    ) : (
+                      <View style={[styles.mergedMiniCover, styles.mergedMiniCoverFallback]}>
+                        <Ionicons name="musical-notes" size={14} color={Colors.subtext} />
+                      </View>
+                    )}
+                    <View style={styles.mergedMiniTextWrap}>
+                      <Text style={styles.mergedMiniTitle} numberOfLines={1}>{activeMiniSong.title}</Text>
+                    </View>
+                  </Pressable>
+                  <View style={styles.mergedMiniControls}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={transportActive ? "Pause" : "Play"}
+                      accessibilityHint={transportActive ? "Pauses playback" : "Resumes playback"}
+                      onPress={() => { void toggleMiniPlay(); }}
+                      hitSlop={10}
+                      style={({ pressed }) => [styles.mergedMiniBtn, pressed && styles.faded]}
+                    >
+                      <Ionicons
+                        name={transportActive ? "pause" : "play"}
+                        size={22}
+                        color={Colors.text}
+                        style={!transportActive ? { marginLeft: 1.5 } : undefined}
+                      />
+                    </Pressable>
+                    <MiniPlayerSecondaryControlButton
+                      control={miniPlayerSecondaryControl}
+                      size={44}
+                      radius={22}
+                      backgroundColor="transparent"
+                      borderColor="transparent"
+                      iconColor={Colors.text}
+                      shellStyle={styles.mergedMiniBtn}
+                      onQueue={() => globalQueueSheetRef.current?.expand()}
+                      onNext={() => { void playerActions?.nextSong(); }}
+                      onPrev={() => { void playerActions?.prevSong(); }}
+                      onMore={expandPlayer}
+                    />
+                  </View>
+                </View>
+                <IOSMiniPlayerProgressBar fillColor={Colors.primary} />
+              </View>
+            ) : null}
             <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Open Mav Voice assistant"
-              accessibilityState={{ disabled: isGenerating }}
-              disabled={isGenerating}
-              onPress={openVoiceMode}
-              style={({ pressed }) => [
-                styles.sendButton,
-                isGenerating && styles.faded,
-                pressed && styles.faded,
-              ]}
+              accessible={false}
+              onPress={() => {
+                inputRef.current?.focus();
+              }}
+              style={styles.composerInner}
             >
-              <Ionicons name="mic-outline" size={19} color={Colors.text} />
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={isGenerating ? "Stop generating" : "Send"}
-              accessibilityState={{ disabled: !isGenerating && !canSend }}
-              disabled={!isGenerating && !canSend}
-              onPress={() => isGenerating ? handleStopRequest() : void sendPrompt(input)}
-              style={({ pressed }) => [
-                styles.sendButton,
-                canSend && styles.sendReady,
-                pressed && styles.faded,
-              ]}
-            >
-              <Ionicons
-                name={isGenerating ? "stop" : "arrow-up"}
-                size={isGenerating ? 14 : 18}
-                color={canSend ? Colors.onPrimaryFill : isGenerating ? Colors.text : Colors.inactive}
+              <TextInput
+                ref={inputRef}
+                value={input}
+                onChangeText={setInput}
+                onFocus={() => {
+                  if (messages.length > 0) {
+                    requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
+                  }
+                }}
+                accessibilityLabel="Mav AI message"
+                accessibilityHint="Type a song, mood, or playlist request"
+                placeholder="Ask Mav AI"
+                placeholderTextColor={Colors.subtext}
+                selectionColor={Colors.primary}
+                cursorColor={Colors.primary}
+                underlineColorAndroid="transparent"
+                textAlignVertical="center"
+                keyboardAppearance={scheme}
+                inputMode="text"
+                autoCapitalize="sentences"
+                autoCorrect
+                enablesReturnKeyAutomatically
+                clearButtonMode="never"
+                style={styles.input}
+                multiline
+                maxLength={600}
+                returnKeyType="send"
+                submitBehavior="submit"
+                onSubmitEditing={() => { if (canSend) void sendPrompt(input); }}
               />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Open Mav Voice assistant"
+                accessibilityHint={savedGeminiKeyHint ? "Opens voice mode to speak to Mav AI" : "Requires a Gemini API key in Mav AI settings"}
+                accessibilityState={{ disabled: isGenerating }}
+                disabled={isGenerating}
+                onPress={() => {
+                  if (!savedGeminiKeyHint) {
+                    showGlobalToast("Add a Gemini API key in Mav AI settings for Voice Assistant");
+                    setPrivacyOpen(true);
+                    return;
+                  }
+                  openVoiceMode();
+                }}
+                hitSlop={8}
+                style={({ pressed }) => [
+                  styles.sendButton,
+                  (isGenerating || !savedGeminiKeyHint) && styles.faded,
+                  pressed && styles.faded,
+                ]}
+              >
+                <Ionicons name="mic" size={19} color={Colors.text} />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={isGenerating ? "Stop generating" : "Send"}
+                accessibilityHint={isGenerating ? "Stops the current reply" : "Sends your message to Mav AI"}
+                accessibilityState={{ disabled: !isGenerating && !canSend }}
+                disabled={!isGenerating && !canSend}
+                onPress={() => isGenerating ? handleStopRequest() : void sendPrompt(input)}
+                hitSlop={8}
+                style={({ pressed }) => [
+                  styles.sendButton,
+                  canSend && styles.sendReady,
+                  pressed && styles.faded,
+                ]}
+              >
+                <Ionicons
+                  name={isGenerating ? "stop" : "arrow-up"}
+                  size={isGenerating ? 14 : 18}
+                  color={canSend ? Colors.onPrimaryFill : isGenerating ? Colors.text : Colors.inactive}
+                />
+              </Pressable>
             </Pressable>
           </LiquidGlassView>
           {input.length >= 480 ? (
@@ -1620,8 +1894,14 @@ export default function AiAssistantScreen() {
         </View>
       </KeyboardAvoidingView>
 
+      {isFocused && taste.open && !privacyOpen && !voiceModalOpen && !saveModalOpen && !isGenerating && (
+        <MusicTasteSetup initial={taste.profile} signedIn={taste.status !== "guest"} onSave={taste.save}
+          onClose={taste.close} renderMavAvatar={size => <AiSparkleAvatar size={size} />} />
+      )}
       <AssistantPrivacyModal
         open={privacyOpen}
+        taste={taste}
+        onEditTaste={() => { setPrivacyOpen(false); taste.edit(); }}
         onClose={() => setPrivacyOpen(false)}
         userId={user?.id}
         personalize={personalize}
@@ -1833,27 +2113,81 @@ const useStyles = createThemedStyles(Colors => StyleSheet.create({
   followUps: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   composerDock: {
     width: "100%",
-    paddingTop: 8,
+    paddingTop: 6,
     paddingHorizontal: 14,
     backgroundColor: "transparent",
   },
-  composerInner: {
+  unifiedDock: {
     width: "100%",
     maxWidth: 660,
     alignSelf: "center",
+    overflow: "hidden",
+  },
+  mergedMiniSection: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Colors.cardBorder,
+  },
+  mergedMiniRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    height: 44,
+    paddingLeft: 10,
+    paddingRight: 8,
+    gap: 8,
+  },
+  mergedMiniMain: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  mergedMiniCover: {
+    width: 32,
+    height: 32,
+    borderRadius: 7,
+  },
+  mergedMiniCoverFallback: {
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: Colors.surfaceLight,
+  },
+  mergedMiniTextWrap: {
+    flex: 1,
+    minWidth: 0,
+    justifyContent: "center",
+  },
+  mergedMiniTitle: {
+    fontFamily: "Inter_600SemiBold",
+    fontSize: 13.5,
+    color: Colors.text,
+  },
+  mergedMiniControls: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  mergedMiniBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  composerInner: {
+    width: "100%",
     flexDirection: "row",
     alignItems: "flex-end",
     gap: 8,
     paddingLeft: 16,
     paddingRight: 6,
-    paddingVertical: 5,
-    borderRadius: 26,
+    paddingVertical: 6,
   },
   input: {
     flex: 1,
-    minHeight: 36,
+    minHeight: 38,
     maxHeight: 104,
-    paddingVertical: Platform.OS === "ios" ? 7 : 6,
+    paddingVertical: Platform.OS === "ios" ? 8 : 6,
     backgroundColor: "transparent",
     fontFamily: "Inter_400Regular",
     fontSize: 15,
@@ -1861,10 +2195,10 @@ const useStyles = createThemedStyles(Colors => StyleSheet.create({
     color: Colors.text,
   },
   sendButton: {
-    width: 34,
-    height: 34,
+    width: 36,
+    height: 36,
     marginBottom: 1,
-    borderRadius: 17,
+    borderRadius: 18,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "transparent",
@@ -1878,6 +2212,7 @@ const useStyles = createThemedStyles(Colors => StyleSheet.create({
     paddingHorizontal: 24,
   },
   modalCard: {
+    maxHeight: "90%",
     width: "100%",
     maxWidth: 420,
     borderRadius: 18,

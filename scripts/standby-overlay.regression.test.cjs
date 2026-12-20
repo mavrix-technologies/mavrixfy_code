@@ -23,7 +23,7 @@ const tagged = (tree, name) => find(tree, node => node.type === name || node.pro
 const metrics = load('src/features/player/components/standByMetrics.ts', {}).getStandByMetrics;
 const scene = load('src/features/player/components/standByMetrics.ts', {}).getStandByArtworkScene;
 
-function fixture() {
+function fixture({ nativeArtwork = false, renderArtwork = async () => null } = {}) {
   let owner;
   let active = true;
   let snapshot = { positionMillis: 90_250, duration: 180_500 };
@@ -58,7 +58,7 @@ function fixture() {
   const dependencies = {
     react, 'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: 'Fragment' },
     'react-native': { View: 'View', Text: 'Text', Pressable: 'Pressable', ScrollView: 'ScrollView', FlatList: 'FlatList', ActivityIndicator: 'Spinner',
-      Platform: { OS: 'ios' }, StyleSheet: { create: s => s, absoluteFillObject: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 } },
+      Platform: { OS: 'ios' }, PixelRatio: { get: () => 2 }, StyleSheet: { create: s => s, absoluteFillObject: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 } },
       useWindowDimensions: () => dimensions,
       BackHandler: { addEventListener: (_name, fn) => { backs.add(fn); return { remove: () => backs.delete(fn) }; } },
       ActionSheetIOS: { showActionSheetWithOptions: (options, choose) => menus.push({ options, choose }) }, Alert: { alert() {} },
@@ -75,6 +75,7 @@ function fixture() {
       subscribePlaybackProgress: () => { subscriptions++; return () => { subscriptions--; }; } },
     '@/services/lyricsService': { getSongLyrics: () => lyricsRequest },
     '@/components/yumaLyrics/YumaKaraokeView': { YumaKaraokeView: 'Karaoke' },
+    '@/services/artwork/nativeArtwork': { nativeArtworkAvailable: nativeArtwork, renderNativeArtwork: renderArtwork },
     './StandByArtwork': { StandByArtwork: 'Artwork' }, './StandByContent': { StandByContent: 'Content' },
     './standByMetrics': { getStandByMetrics: metrics, getStandByArtworkScene: scene }, './AudioOutputPicker': { AudioOutputPicker: 'Output' },
     './PlaybackInfo': { PlaybackInfo: 'Format' }, './QueueSleepTimer': { __esModule: true, default: 'Timer' },
@@ -85,7 +86,7 @@ function fixture() {
   const { StandByArtwork } = load('src/features/player/components/StandByArtwork.tsx', dependencies);
   const { StandByContent } = load('src/features/player/components/StandByContent.tsx', dependencies);
   const props = { visible: true, song: { id: 'song', title: 'Song', artist: 'Artist', coverUrl: 'https://example.test/cover.jpg', duration: 180.5 },
-    liked: false, queue: [], queueIndex: 0, isPlaying: true, isShuffled: false, repeatMode: 'off', volume: 1,
+    liked: false, queue: [], queueIndex: 0, isPlaying: true, transportActive: true, isShuffled: false, repeatMode: 'off', volume: 1,
     standByStyle: 'classic', controlsDimmed: false,
     ...Object.fromEntries(['onTogglePlay', 'onSkipNext', 'onSkipPrev', 'onToggleShuffle', 'onToggleRepeat', 'onSelectStyle', 'onToggleLike', 'onPlayQueueSong', 'onExitStandBy', 'onTouchActivity', 'onSeek', 'onChangeVolume']
       .map(name => [name, value => calls.push([name, value])])) };
@@ -110,15 +111,12 @@ test('native canvas fills the window while controls respect the notch and keep u
   }
 });
 
-test('the continuation samples only adjoining edge pixels and never mirrors or repeats the cover', () => {
-  for (const ratio of [1, 16 / 9]) {
+test('compatibility geometry stays bounded and preserves natural artwork proportions', () => {
+  for (const ratio of [1, 16 / 9, 4]) {
     const layout = scene(844, 390, ratio);
-    const edge = layout.fadeWidth / layout.imageWidth;
-    const sampleAtRight = (844 - layout.backgroundLeft) / layout.backgroundWidth;
-    const sampleAtJoin = (layout.fadeWidth * 0.78 - layout.backgroundLeft) / layout.backgroundWidth;
-    assert.ok(Math.abs(sampleAtRight - edge) < 0.00001);
-    assert.ok(sampleAtRight - sampleAtJoin <= 0.181);
-    assert.ok(sampleAtJoin > 0);
+    assert.equal(layout.imageWidth, 390 * ratio);
+    assert.equal(layout.extensionWidth, Math.max(0, 844 - layout.imageWidth));
+    assert.ok(layout.extensionWidth <= 844);
   }
 });
 
@@ -126,19 +124,63 @@ test('artwork keeps its native proportions without zoom, frames or outer safe-ar
   const f = fixture();
   const art = f.mount(f.StandByArtwork, { uri: 'cover', width: 844, height: 390, night: false });
   let tree = art.render();
-  let image = tagged(tree, 'ArtworkImage');
-  assert.equal(image.props.width, 390); assert.equal(image.props.height, 390);
-  assert.equal(image.props.y, '0'); assert.equal(image.props.preserveAspectRatio, 'xMidYMid meet');
+  let image = tagged(tree, 'Image');
+  assert.equal(image.props.style.width, 390); assert.equal(image.props.style.height, 390);
+  assert.equal(image.props.style.top, 0); assert.equal(image.props.contentFit, 'contain');
   assert.equal(tree.props.style.top, 0); assert.equal(tree.props.style.bottom, 0);
   assert.equal(tree.props.style.paddingTop, undefined); assert.equal(image.props.transform, undefined);
   tagged(tree, 'Image').props.onLoad({ source: { width: 1920, height: 1080 } });
-  tree = art.render(); image = tagged(tree, 'ArtworkImage');
-  assert.equal(image.props.height, 390); assert.equal(image.props.width / image.props.height, 1920 / 1080);
-  assert.equal(tagged(tree, 'Image').props.source, image.props.href);
+  tree = art.render(); image = tagged(tree, 'Image');
+  assert.equal(image.props.style.height, 390); assert.equal(image.props.style.width / image.props.style.height, 1920 / 1080);
+  assert.equal(image.props.source, tagged(tree, 'ArtworkImage').props.href);
   assert.equal(tagged(tree, 'Image').props.style.transform, undefined);
-  assert.ok(tagged(tree, 'Image').props.blurRadius <= 32, 'background keeps artwork detail instead of becoming a colour wash');
+  assert.equal(tagged(tree, 'standby-clamp-fallback').props.viewBox, '1919 0 1 1080', 'fallback samples exactly the final source column');
+  const outgoingLoad = image.props.onLoad;
   tree = art.render({ uri: 'another-cover', width: 844, height: 390, night: false });
-  assert.equal(tagged(tree, 'ArtworkImage').props.width, 390, 'old aspect ratios cannot distort the next song');
+  assert.equal(tagged(tree, 'Image').props.style.width, 390, 'old aspect ratios cannot distort the next song');
+  outgoingLoad({ source: { width: 1920, height: 1080 } });
+  assert.equal(tagged(art.render(), 'Image').props.style.width, 390, 'late image events cannot overwrite current dimensions');
+});
+
+test('native results ignore outgoing requests and preserve the fallback until the current image loads', async () => {
+  const pending = [];
+  const f = fixture({ nativeArtwork: true, renderArtwork: (...args) => new Promise(resolve => pending.push({ args, resolve })) });
+  const art = f.mount(f.StandByArtwork, { uri: 'first', width: 844, height: 390, night: false });
+  art.render(); art.render({ uri: 'second', width: 844, height: 390, night: false });
+  assert.equal(pending[0].args[4], 14);
+  pending[0].resolve('file:///old.png'); await Promise.resolve();
+  assert.equal(tagged(art.render(), 'standby-native-composite'), undefined);
+  pending[1].resolve('file:///new.png'); await Promise.resolve();
+  let tree = art.render();
+  const native = tagged(tree, 'standby-native-composite');
+  assert.equal(native.props.source.uri, 'file:///new.png');
+  assert.ok(tagged(tree, 'standby-clamp-fallback'));
+  native.props.onLoad(); tree = art.render();
+  assert.equal(tagged(tree, 'standby-clamp-fallback'), undefined);
+  art.render({ uri: 'third', width: 844, height: 390, night: false });
+  pending[2].resolve('file:///third.png'); await Promise.resolve();
+  native.props.onError();
+  tree = art.render();
+  assert.equal(tagged(tree, 'standby-native-composite').props.source.uri, 'file:///third.png', 'late errors must not remove a newer native result');
+  tagged(tree, 'standby-native-composite').props.onError();
+  assert.ok(tagged(art.render(), 'standby-clamp-fallback'));
+  art.unmount();
+});
+
+test('buffering preserves the transport button while the lyrics clock stays paused', () => {
+  const f = fixture();
+  const overlay = f.mount(f.StandByOverlay, { ...f.props, isPlaying: false, transportActive: true });
+  let tree = overlay.render();
+  assert.ok(label(tree, 'Pause'), 'loading the next song does not flash the Play icon');
+  assert.equal(label(tree, 'Play'), undefined);
+  label(tree, 'Pause').props.onPress();
+  assert.ok(f.calls.some(([name]) => name === 'onTogglePlay'), 'Pause remains available during buffering');
+  tree = overlay.render({ ...f.props, isPlaying: true, transportActive: false });
+  assert.ok(label(tree, 'Play'), 'a user pause updates immediately, before native output stops');
+  tree = overlay.render({ ...f.props, isPlaying: false, transportActive: true });
+  label(tree, 'Show lyrics').props.onPress();
+  assert.equal(tagged(overlay.render(), 'Content').props.isPlaying, false, 'transport intent cannot advance buffered lyrics');
+  overlay.unmount();
 });
 
 test('minimal controls keep playback, liking, volume and native audio routing functional', () => {

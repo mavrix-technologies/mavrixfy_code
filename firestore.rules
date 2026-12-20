@@ -28,6 +28,31 @@ service cloud.firestore {
         );
     }
 
+    function validTasteItem(value) {
+      return value is string && value.size() > 0 && value.size() <= 70;
+    }
+
+    function validTasteList(items) {
+      return items is list && items.size() <= 6 &&
+        (items.size() < 1 || validTasteItem(items[0])) &&
+        (items.size() < 2 || validTasteItem(items[1])) &&
+        (items.size() < 3 || validTasteItem(items[2])) &&
+        (items.size() < 4 || validTasteItem(items[3])) &&
+        (items.size() < 5 || validTasteItem(items[4])) &&
+        (items.size() < 6 || validTasteItem(items[5]));
+    }
+
+    function validMavTaste(data) {
+      return data is map && data.keys().hasOnly(['version', 'enabled', 'updatedAt',
+        'languages', 'genres', 'artists', 'songs', 'moods', 'moments', 'times', 'eras', 'avoid', 'discovery']) &&
+        data.version == 1 && data.enabled is bool && data.updatedAt == request.time &&
+        validTasteList(data.languages) && validTasteList(data.genres) &&
+        validTasteList(data.artists) && validTasteList(data.songs) &&
+        validTasteList(data.moods) && validTasteList(data.moments) &&
+        validTasteList(data.times) && validTasteList(data.eras) &&
+        validTasteList(data.avoid) && validTasteList(data.discovery) && data.discovery.size() <= 1;
+    }
+
     function userCreateFieldsAreValid(userId) {
       return !request.resource.data.keys().hasAny(['subscriptionStatus']) &&
         (!request.resource.data.keys().hasAny(['uid']) || request.resource.data.uid == userId) &&
@@ -87,8 +112,11 @@ service cloud.firestore {
 
     match /users/{userId} {
       allow read: if isOwner(userId) || isAdmin();
-      allow create: if isOwner(userId) && userCreateFieldsAreValid(userId);
-      allow update: if isAdmin() || (isOwner(userId) && userAuthFieldsAreImmutable());
+      allow create: if isOwner(userId) && userCreateFieldsAreValid(userId) &&
+        (!('mavTaste' in request.resource.data) || validMavTaste(request.resource.data.mavTaste));
+      allow update: if isAdmin() || (isOwner(userId) && userAuthFieldsAreImmutable() &&
+        (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['mavTaste']) ||
+          !('mavTaste' in request.resource.data) || validMavTaste(request.resource.data.mavTaste)));
       allow delete: if isAdmin();
 
       match /likedSongs/{songId} {

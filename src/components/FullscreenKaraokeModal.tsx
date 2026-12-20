@@ -29,6 +29,7 @@ import { useSongLyrics } from "./yumaLyrics/useSongLyrics";
 import { getSpotifyLyricsBg } from "./karaokeLyricsUtils";
 import { styles } from "./styles/karaokeLyricsStyles";
 import { LyricsTrackHeader } from "./yumaLyrics/LyricsTrackHeader";
+import { usePlaybackTransportActive } from "@/services/audio/PlaybackEngine";
 
 // ─── Fullscreen Modal Subcomponents ──────────────────────────────────────────
 
@@ -80,6 +81,8 @@ const SpotifyModalBottomBar = memo(function SpotifyModalBottomBar({
         <Pressable
           android_disableSound
           onPress={onTogglePlay}
+          accessibilityRole="button"
+          accessibilityLabel={isPlaying ? "Pause" : "Play"}
           style={({ pressed }) => [
             styles.spotifyBottomPlayBtn,
             pressed && styles.spotifyBottomPlayBtnPressed,
@@ -143,6 +146,7 @@ export const FullscreenKaraokeModal = memo(function FullscreenKaraokeModal({
   onSkip?: (direction: "next" | "prev") => void;
 }) {
   const { height: screenHeight, width: screenWidth } = useWindowDimensions();
+  const transportActive = usePlaybackTransportActive();
   const { lyricsData, loading } = useSongLyrics(song, visible);
   const document = useMemo(() => lyricsData ? toYumaDocument(lyricsData) : null, [lyricsData]);
   const translateY = useSharedValue(0);
@@ -218,7 +222,7 @@ export const FullscreenKaraokeModal = memo(function FullscreenKaraokeModal({
             <Text style={{ color: '#f4f4f5', fontFamily: 'Inter_700Bold', fontSize: 28, marginTop: 28 }}>{song.title}</Text>
             <Text style={{ color: '#a1a1aa', fontFamily: 'Inter_500Medium', fontSize: 17, marginTop: 6 }}>{song.artist}</Text>
             <SpotifyModalBottomBar currentPositionSeconds={currentPositionSeconds} durationSeconds={totalDuration}
-              isPlaying={isPlaying} onTogglePlay={onTogglePlay} onSeek={onSeek} />
+              isPlaying={transportActive} onTogglePlay={onTogglePlay} onSeek={onSeek} />
           </View>}
           <View style={{ flex: 1, minHeight: 0, paddingTop: 12, paddingHorizontal: screenWidth >= 900 ? 28 : 8 }}>
             {loading ? <View style={styles.spotifyModalCenterState}>
@@ -236,7 +240,7 @@ export const FullscreenKaraokeModal = memo(function FullscreenKaraokeModal({
         <SpotifyModalBottomBar
           currentPositionSeconds={currentPositionSeconds}
           durationSeconds={totalDuration}
-          isPlaying={isPlaying}
+          isPlaying={transportActive}
           onTogglePlay={onTogglePlay}
           onSeek={onSeek}
         />}

@@ -16,7 +16,7 @@ import { PlaybackInfo } from "./PlaybackInfo";
 
 export interface StandByOverlayProps {
   visible: boolean; rootViewport?: { width: number; height: number }; song: Song | null;
-  liked: boolean; queue: Song[]; queueIndex: number; isPlaying: boolean; isShuffled: boolean; repeatMode: "off" | "all" | "one";
+  liked: boolean; queue: Song[]; queueIndex: number; isPlaying: boolean; transportActive: boolean; isShuffled: boolean; repeatMode: "off" | "all" | "one";
   volume?: number; standByStyle: StandByStyle; controlsDimmed: boolean; sleepTimerLabel?: string;
   onTogglePlay: () => void; onSkipNext: () => void; onSkipPrev: () => void; onToggleShuffle: () => void; onToggleRepeat: () => void;
   onChangeVolume?: (volume: number) => void; onSeek: (ratio: number) => void; onSelectStyle: (style: StandByStyle) => void;
@@ -87,7 +87,7 @@ export const StandByOverlay = memo(function StandByOverlay(props: StandByOverlay
         <StandByTimeline songDuration={props.song?.duration || 0} onSeek={props.onSeek} onTouch={props.onTouchActivity} />
         <View testID="standby-playback-controls" style={styles.transport}>
           <IconButton icon="play-back" label="Previous track" size={34} onPress={() => run(props.onSkipPrev)} />
-          <IconButton icon={props.isPlaying ? "pause" : "play"} label={props.isPlaying ? "Pause" : "Play"} size={42} onPress={() => run(props.onTogglePlay)} />
+          <IconButton icon={props.transportActive ? "pause" : "play"} label={props.transportActive ? "Pause" : "Play"} size={42} onPress={() => run(props.onTogglePlay)} />
           <IconButton icon="play-forward" label="Next track" size={34} onPress={() => run(props.onSkipNext)} />
         </View>
         {props.onChangeVolume && <View style={styles.volume}>

@@ -43,7 +43,7 @@ function currentChartDate(feed, now) {
     ? updated : null;
 }
 
-function groundedTracks(candidate, count) {
+function groundedTracks(candidate, count, trace) {
   const grounding = candidate?.groundingMetadata;
   const chunks = grounding?.groundingChunks;
   const supports = grounding?.groundingSupports;
@@ -62,6 +62,7 @@ function groundedTracks(candidate, count) {
             segment.endIndex <= start || (segment.startIndex ?? 0) >= end) return [];
         return (support.groundingChunkIndices ?? []).map(index => usableSource(chunks[index]?.web)).filter(Boolean);
       })[0];
+      if (match) trace?.(source ? "Cited song line" : "Rejected · no citation", line.slice(0, 240));
       if (match && source) {
         const title = match[1].trim();
         const artist = match[2].trim();
@@ -75,10 +76,11 @@ function groundedTracks(candidate, count) {
   return [...tracks.values()];
 }
 
-async function googleMusicSearch({ prompt, count, apiKey, model, fetchImpl, signal }) {
+async function googleMusicSearch({ prompt, count, apiKey, model, fetchImpl, signal, trace }) {
   const startedAt = Date.now();
   const now = new Date().toISOString().slice(0, 10);
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  trace?.("Google grounding · " + model, prompt);
   const response = await fetchImpl(endpoint, {
     method: "POST",
     signal: requestSignal(signal, 10_000),
@@ -90,13 +92,17 @@ async function googleMusicSearch({ prompt, count, apiKey, model, fetchImpl, sign
       generationConfig: { maxOutputTokens: 2200 },
     }),
   });
+  trace?.("Provider response", "HTTP " + response.status);
   if (!response.ok) return null;
-  const { candidates } = await response.json();
+  const { candidates, usageMetadata } = await response.json();
+  if (usageMetadata?.totalTokenCount != null) trace?.("Search usage", usageMetadata.totalTokenCount + " tokens");
   const candidate = candidates?.[0];
   const grounding = candidate?.groundingMetadata;
+  trace?.("Google evidence", (grounding?.groundingChunks?.length ?? 0) + " sources · " + (grounding?.groundingSupports?.length ?? 0) + " citations");
   const searchSuggestions = grounding?.searchEntryPoint?.renderedContent;
   if (typeof searchSuggestions !== "string" || !searchSuggestions.trim()) return null;
-  const tracks = groundedTracks(candidate, count);
+  const tracks = groundedTracks(candidate, count, trace);
+  trace?.("Citation filter", tracks.length + " verified tracks");
   if (!tracks.length) return null;
   const sources = [];
   const rows = tracks.map(({ title, artist, source }, index) => {
@@ -120,10 +126,13 @@ async function googleMusicSearch({ prompt, count, apiKey, model, fetchImpl, sign
   };
 }
 
-async function indiaApplePlaylist(fetchImpl, signal) {
+async function indiaApplePlaylist(fetchImpl, signal, trace) {
+  trace?.("GET playlist", INDIA_CHART_PAGE);
   const response = await fetchImpl(INDIA_CHART_PAGE, { signal: requestSignal(signal, 4500) });
+  trace?.("Provider response", "HTTP " + response.status);
   if (!response.ok) return null;
   const html = await response.text();
+  trace?.("Apple Music HTML", html.length + " characters · reading JSON-LD + serialized-server-data");
   const readScript = id => {
     const script = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)].find(match =>
       new RegExp(`\\bid=(?:"${id}"|'${id}'|${id}(?=\\s|$))`).test(match[1]));
@@ -142,24 +151,44 @@ async function indiaApplePlaylist(fetchImpl, signal) {
   return results.length ? { country: "in", updated: schema.datePublished, results } : null;
 }
 
-async function appleMusicChart({ chartCountry: country, count, fetchImpl, signal }) {
+export { directIndiaChartCount } from "./indiaIntent.mjs";
+import { spotifyIndia, combineIndia } from "./indiaCharts.mjs";
+
+export async function lookupIndiaChart(count, progress, signal, trace, browserSearch) {
+  const start = Date.now();
+  progress?.("checking-chart");
+  const [apple, spotify, evidence] = await Promise.all([
+    appleMusicChart({ chartCountry: "in", count: 20, fetchImpl: fetch, signal, trace, reuse: true }).catch(() => null),
+    spotifyIndia(signal, trace).catch(() => { trace?.("Spotify via Kworb", "Unavailable"); return null; }),
+    browserSearch?.(trace).catch(() => { trace?.("Chrome", "Search unavailable"); return null; }),
+  ]);
+  return combineIndia({ apple, spotify, evidence, count, start, trace }) ?? NO_LIVE_RESULT;
+}
+
+async function appleMusicChart({ chartCountry: country, count, fetchImpl, signal, trace, reuse = false }) {
   const startedAt = Date.now();
   if (typeof country !== "string" || !/^[a-z]{2}$/.test(country)) return null;
   const label = REGION_NAMES.of(country.toUpperCase());
   if (!label || label === "Unknown Region") return null;
   const feedPath = `/api/v2/${country}/music/most-played/25/songs.json`;
-  let feed;
-  if (country === "in") {
-    const page = await indiaApplePlaylist(fetchImpl, signal).catch(() => null);
+  const cached = recentCharts.get(country);
+  const recent = cached && startedAt - cached.fetchedAt >= 0 && startedAt - cached.fetchedAt <= CHART_FAILOVER_WINDOW_MS;
+  let feed = reuse && recent && currentChartDate(cached.feed, startedAt) !== null ? cached.feed : undefined;
+  if (feed) trace?.("Chart cache", "Hit · " + Math.round((startedAt - cached.fetchedAt) / 1000) + "s old");
+  if (!feed && country === "in") {
+    const page = await indiaApplePlaylist(fetchImpl, signal, trace).catch(() => null);
     if (currentChartDate(page, Date.now()) !== null) feed = page;
+    else trace?.("Playlist unavailable", "No fresh ranked rows · trying RSS");
   }
   for (const host of feed ? [] : [CHART_HOST, CHART_MIRROR]) {
     if (signal?.aborted) return null;
     try {
+      trace?.("GET chart feed", host + feedPath);
       const response = await fetchImpl(host + feedPath, {
         signal: requestSignal(signal, 4000),
         headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0" },
       });
+      trace?.("Provider response", "HTTP " + response.status);
       if (!response.ok) continue;
       const result = await response.json();
       if (result.feed?.country !== country || !Array.isArray(result.feed.results)) continue;
@@ -168,15 +197,21 @@ async function appleMusicChart({ chartCountry: country, count, fetchImpl, signal
     } catch { /* Try Apple's other feed hostname. */ }
   }
   const now = Date.now();
-  const cached = recentCharts.get(country);
-  if (!feed && cached && now - cached.fetchedAt <= CHART_FAILOVER_WINDOW_MS) feed = cached.feed;
+  if (!feed && recent) {
+    trace?.("Chart cache", "Network fallback");
+    feed = cached.feed;
+  }
   const updatedAt = currentChartDate(feed, now);
-  if (updatedAt === null) return null;
-  if (feed !== cached?.feed) recentCharts.set(country, { feed, fetchedAt: now });
+  if (updatedAt === null) {
+    trace?.("Chart rejected", "Missing or invalid update date, or older than 48h");
+    return null;
+  }
+  trace?.("Chart verified", feed.results.length + " rows · " + new Date(updatedAt).toISOString());
   const tracks = feed.results.slice(0, count).flatMap((item, index) =>
     typeof item?.name === "string" && item.name.trim() && typeof item.artistName === "string" && item.artistName.trim()
       ? [{ title: item.name.trim(), artist: item.artistName.trim(), rank: index + 1 }] : []);
   if (!tracks.length) return null;
+  if (feed !== cached?.feed) recentCharts.set(country, { feed, fetchedAt: now });
   const updated = new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric", timeZone: country === "in" ? "Asia/Kolkata" : "UTC" }).format(updatedAt);
 
   return {
@@ -192,9 +227,9 @@ async function appleMusicChart({ chartCountry: country, count, fetchImpl, signal
   };
 }
 
-export async function lookupLiveMusic({ prompt, chartCountry, requestedCount, apiKey, model = "gemini-3.5-flash-lite", fetchImpl = fetch, progress, signal }) {
+export async function lookupLiveMusic({ prompt, chartCountry, requestedCount, apiKey, model = "gemini-3.5-flash-lite", fetchImpl = fetch, progress, signal, trace }) {
   const count = Number.isInteger(requestedCount) ? Math.max(1, Math.min(requestedCount, 20)) : 6;
-  const params = { prompt, chartCountry, count, apiKey, model, fetchImpl, signal };
+  const params = { prompt, chartCountry, count, apiKey, model, fetchImpl, signal, trace };
   let google = null;
   if (apiKey && !signal?.aborted) {
     progress?.("searching-google");

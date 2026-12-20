@@ -1,6 +1,7 @@
 import AddSongsBottomSheet from "@/components/AddSongsModal";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import QueueBottomSheet from "@/components/QueueBottomSheet";
+import { RatingPromptHost } from "@/components/RatingPromptModal";
 import { ShareModal } from "@/components/ShareModal";
 import { AppAppearanceProvider, createThemedStyles, useAppAppearanceState, useAppColors } from "@/contexts/AppearanceContext";
 import { LaunchSplash } from "@/features/launch/LaunchSplash";
@@ -471,6 +472,7 @@ export default function RootLayout() {
                           <RootLayoutNav launchComplete={launchComplete} onReady={markLaunchReady} />
                           <GlobalToast />
                           <ShareModal />
+                          <RatingPromptHost />
                         </PlayerProvider>
                       </DownloadProvider>
                     ) : null}

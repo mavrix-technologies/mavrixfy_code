@@ -53,6 +53,7 @@ g/
 # Examples and test resources
 examples/
 prototypes/
+MyFirstApp/
 .idea/
 .vscode/
 tools/
@@ -121,3 +122,7 @@ app.aab.json
 .vercel/
 .native-doctor/
 .native-doctor-cache/
+
+# Include custom build definitions despite the general build/ exclusion.
+!.eas/build/
+!.eas/build/**

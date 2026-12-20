@@ -8,6 +8,17 @@
       "developmentClient": true,
       "distribution": "internal"
     },
+    "development-xtool": {
+      "extends": "development",
+      "environment": "development",
+      "ios": {
+        "config": "ios-development-xtool.yml",
+        "withoutCredentials": true,
+        "buildConfiguration": "Debug",
+        "simulator": false,
+        "image": "latest"
+      }
+    },
     "preview": {
       "distribution": "internal",
       "ios": {

@@ -90,6 +90,7 @@ test('shared player sheet closes once and retains its presentation through backg
     '@/services/audio/PlaybackEngine': {
       usePlaybackNowPlaying: () => ({ currentSong: { id: 'song' }, queue: [], queueIndex: 0 }),
       usePlaybackPlayState: () => ({ isPlaying: false }),
+      usePlaybackTransportActive: () => true,
     },
     '@/contexts/PlayerContextDefs': { usePlayerActions: () => ({
       isLiked: () => false, playSong: (song, queue) => played.push({ song, queue }),
@@ -231,6 +232,8 @@ test('shared player sheet closes once and retains its presentation through backg
   assert.equal(find(landscapeStandby, 'StatusBar').props.hidden, true, 'StandBy hides the system status bar for full-bleed landscape');
   find(landscapeStandby, 'View').props.onLayout({ nativeEvent: { layout: { width: 390, height: 740 } } });
   const overlay = find(standby, 'StandByOverlay');
+  assert.equal(overlay.props.transportActive, true, 'Pause follows intent during a track change');
+  assert.equal(overlay.props.isPlaying, false, 'the lyrics clock still follows native output');
   const song = { id: 'next' }; overlay.props.onPlayQueueSong(song);
   assert.equal(played[0].song, song);
   overlay.props.onExitStandBy();

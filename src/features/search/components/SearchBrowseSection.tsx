@@ -200,3 +200,73 @@ export const SearchRecentSection = React.memo(function SearchRecentSection({
     />
   );
 });
+
+export interface SearchSuggestionsSectionProps {
+  topInset: number;
+  headerHeight?: number;
+  suggestions: string[];
+  onScroll: (event: any) => void;
+  onSuggestionPress: (suggestion: string) => void;
+  onSuggestionFillPress: (suggestion: string) => void;
+}
+
+export const SearchSuggestionsSection = React.memo(function SearchSuggestionsSection({
+  topInset,
+  headerHeight,
+  suggestions,
+  onScroll,
+  onSuggestionPress,
+  onSuggestionFillPress,
+}: SearchSuggestionsSectionProps) {
+  const Colors = useAppColors();
+  const styles = useStyles();
+
+  const renderItem = useCallback(
+    ({ item }: { item: string }) => (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={item}
+        accessibilityHint="Double tap to search"
+        style={({ pressed }) => [styles.suggestionRow, pressed && styles.recentRowPressed]}
+        onPress={() => onSuggestionPress(item)}
+      >
+        <View style={styles.suggestionIconWrap}>
+          <Ionicons name="search" size={18} color={Colors.subtext} />
+        </View>
+        <View style={styles.recentInfo}>
+          <Text style={styles.recentLabel} numberOfLines={1}>{item}</Text>
+        </View>
+        <Pressable
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel={`Fill search with ${item}`}
+          style={styles.recentActionBtn}
+          onPress={(e) => {
+            e.stopPropagation();
+            onSuggestionFillPress(item);
+          }}
+        >
+          <Ionicons name="arrow-up" size={18} color={Colors.subtext} style={styles.suggestionFillIcon} />
+        </Pressable>
+      </Pressable>
+    ),
+    [Colors.subtext, onSuggestionFillPress, onSuggestionPress, styles]
+  );
+
+  return (
+    <FlatList
+      style={styles.scrollView}
+      contentContainerStyle={[
+        styles.content,
+        { paddingTop: headerHeight ?? topInset + 64, paddingBottom: 146 },
+      ]}
+      keyboardShouldPersistTaps="handled"
+      showsVerticalScrollIndicator={false}
+      onScroll={onScroll}
+      scrollEventThrottle={16}
+      data={suggestions}
+      keyExtractor={(item) => item}
+      renderItem={renderItem}
+    />
+  );
+});

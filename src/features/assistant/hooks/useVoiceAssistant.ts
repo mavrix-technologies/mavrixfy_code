@@ -16,28 +16,12 @@ export interface UseVoiceAssistantOptions {
   onBeforeListen?: () => void;
 }
 
-const MAX_RECORDING_MS = 9_000;
-const VAD_POLL_MS = 100;
-const CALIBRATION_MS = 280;
-const MIN_LISTEN_MS = 450;
-const SILENCE_AFTER_SPEECH_MS = 850;
-const NO_SPEECH_TIMEOUT_MS = 5_000;
+const MAX_RECORDING_MS = 20_000;
+const METER_POLL_MS = 120;
 
 const VOICE_RECORDING_PRESET: RecordingOptions = {
   ...RecordingPresets.HIGH_QUALITY,
-  sampleRate: 16000,
-  numberOfChannels: 1,
-  bitRate: 32000,
   isMeteringEnabled: true,
-  android: {
-    ...RecordingPresets.HIGH_QUALITY.android,
-    sampleRate: 16000,
-    audioSource: "voice_communication",
-  },
-  ios: {
-    ...RecordingPresets.HIGH_QUALITY.ios,
-    sampleRate: 16000,
-  },
 };
 
 async function readAudioAsBase64(uri: string): Promise<string> {
@@ -64,9 +48,9 @@ export function useVoiceAssistant({
 
   const mountedRef = useRef(true);
   const listeningRef = useRef(false);
-  const stoppingRef = useRef(false);
-  const autoStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const vadTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const busyRef = useRef(false);
+  const meterTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const maxTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const callbacksRef = useRef({ onAudioCaptured, onNoSpeech, onBeforeListen });
   useEffect(() => {
@@ -74,13 +58,13 @@ export function useVoiceAssistant({
   }, [onAudioCaptured, onBeforeListen, onNoSpeech]);
 
   const clearTimers = useCallback(() => {
-    if (autoStopTimerRef.current !== null) {
-      clearTimeout(autoStopTimerRef.current);
-      autoStopTimerRef.current = null;
+    if (meterTimerRef.current !== null) {
+      clearInterval(meterTimerRef.current);
+      meterTimerRef.current = null;
     }
-    if (vadTimerRef.current !== null) {
-      clearInterval(vadTimerRef.current);
-      vadTimerRef.current = null;
+    if (maxTimerRef.current !== null) {
+      clearTimeout(maxTimerRef.current);
+      maxTimerRef.current = null;
     }
   }, []);
 
@@ -114,65 +98,55 @@ export function useVoiceAssistant({
     await restoreAudioMode();
   }, [clearTimers, recorder, restoreAudioMode]);
 
-  const stopAndCapture = useCallback(
-    async (hadSpeech = true) => {
-      if (!listeningRef.current || stoppingRef.current) return;
-      stoppingRef.current = true;
-      clearTimers();
-      listeningRef.current = false;
-      if (mountedRef.current) {
-        setIsListening(false);
-        setVoiceLevel(0);
+  const stopAndSend = useCallback(async () => {
+    if (!listeningRef.current || busyRef.current) return;
+    busyRef.current = true;
+    clearTimers();
+    listeningRef.current = false;
+    if (mountedRef.current) {
+      setIsListening(false);
+      setVoiceLevel(0);
+    }
+
+    let capturedAudio: string | null = null;
+    try {
+      const preStopUri = recorder.uri;
+      await recorder.stop().catch(() => {});
+      await restoreAudioMode();
+
+      const uri = recorder.uri || preStopUri || recorder.getStatus().url;
+      if (!uri) {
+        if (mountedRef.current) callbacksRef.current.onNoSpeech?.();
+        return;
       }
 
-      let capturedAudio: string | null = null;
-      try {
-        await recorder.stop().catch(() => {});
-        await restoreAudioMode();
-
-        if (!hadSpeech) {
-          if (mountedRef.current) callbacksRef.current.onNoSpeech?.();
-          return;
-        }
-
-        const uri = recorder.uri;
-        if (!uri) {
-          if (mountedRef.current) callbacksRef.current.onNoSpeech?.();
-          return;
-        }
-
-        const audioBase64 = await readAudioAsBase64(uri);
-        if (!audioBase64) {
-          if (mountedRef.current) callbacksRef.current.onNoSpeech?.();
-          return;
-        }
-
-        capturedAudio = audioBase64;
-      } catch (error) {
-        if (mountedRef.current) {
-          const message = error instanceof Error && error.message
-            ? error.message
-            : "Could not process voice input.";
-          showGlobalToast(message);
-        }
-      } finally {
-        stoppingRef.current = false;
+      const audioBase64 = await readAudioAsBase64(uri);
+      if (!audioBase64) {
+        if (mountedRef.current) callbacksRef.current.onNoSpeech?.();
+        return;
       }
+      capturedAudio = audioBase64;
+    } catch (err) {
+      if (__DEV__) console.warn("[MavVoice] stopAndSend failed:", err);
+      if (mountedRef.current) showGlobalToast("Could not process voice input");
+    } finally {
+      busyRef.current = false;
+    }
 
-      if (capturedAudio && mountedRef.current) {
-        void Haptics.selectionAsync().catch(() => {});
-        await callbacksRef.current.onAudioCaptured(capturedAudio, "audio/mp4");
-      }
-    },
-    [clearTimers, recorder, restoreAudioMode]
-  );
+    if (capturedAudio && mountedRef.current) {
+      void Haptics.selectionAsync().catch(() => {});
+      await callbacksRef.current.onAudioCaptured(capturedAudio, "audio/mp4");
+    }
+  }, [clearTimers, recorder, restoreAudioMode]);
 
   const startListening = useCallback(async () => {
-    if (listeningRef.current || stoppingRef.current) return;
+    if (listeningRef.current || busyRef.current) return;
+    busyRef.current = true;
     try {
       const permission = await requestRecordingPermissionsAsync();
+      if (!mountedRef.current) return;
       if (!permission.granted) {
-        showGlobalToast("Allow microphone access to use Voice AI");
+        showGlobalToast("Allow microphone access to use Mav Voice");
         return;
       }
 
@@ -182,88 +156,52 @@ export function useVoiceAssistant({
         playsInSilentMode: true,
       });
       await recorder.prepareToRecordAsync(VOICE_RECORDING_PRESET);
-      recorder.record();
-
       if (!mountedRef.current) {
         await recorder.stop().catch(() => {});
         await restoreAudioMode();
         return;
       }
 
+      recorder.record();
       listeningRef.current = true;
       setIsListening(true);
       setVoiceLevel(0);
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
 
       clearTimers();
-      const startedAt = Date.now();
-      let noiseFloorDb = -52;
-      let floorSamples = 0;
-      let floorSum = 0;
-      let peakDb = -60;
-      let meteringSeen = false;
-      let speechDetected = false;
-      let silenceStartedAt: number | null = null;
-
-      vadTimerRef.current = setInterval(() => {
-        if (!listeningRef.current || stoppingRef.current) return;
-        const now = Date.now();
-        const elapsed = now - startedAt;
-        const status = recorder.getStatus();
-        const db = typeof status.metering === "number" ? status.metering : undefined;
-
-        if (db === undefined) return;
-        meteringSeen = true;
-
-        if (elapsed <= CALIBRATION_MS) {
-          floorSamples += 1;
-          floorSum += db;
-          noiseFloorDb = Math.max(-60, Math.min(-26, floorSum / floorSamples));
-          return;
+      meterTimerRef.current = setInterval(() => {
+        if (!listeningRef.current || !mountedRef.current) return;
+        const db = recorder.getStatus().metering;
+        if (typeof db === "number") {
+          setVoiceLevel(Math.max(0, Math.min(1, (db + 55) / 45)));
         }
+      }, METER_POLL_MS);
 
-        const speechThreshold = Math.min(-18, noiseFloorDb + 7.5);
-        const silenceThreshold = Math.min(-21, Math.max(noiseFloorDb + 4, peakDb - 8));
-
-        if (mountedRef.current) {
-          setVoiceLevel(Math.max(0, Math.min(1, (db - noiseFloorDb) / 24)));
-        }
-
-        if (db > speechThreshold) {
-          speechDetected = true;
-          if (db > peakDb) peakDb = db;
-          silenceStartedAt = null;
-        } else if (speechDetected && elapsed >= MIN_LISTEN_MS && db <= silenceThreshold) {
-          if (silenceStartedAt === null) {
-            silenceStartedAt = now;
-          } else if (now - silenceStartedAt >= SILENCE_AFTER_SPEECH_MS) {
-            void stopAndCapture(true);
-          }
-        } else if (!speechDetected && elapsed >= NO_SPEECH_TIMEOUT_MS) {
-          void stopAndCapture(false);
-        }
-      }, VAD_POLL_MS);
-
-      autoStopTimerRef.current = setTimeout(() => {
-        void stopAndCapture(meteringSeen ? speechDetected : true);
+      maxTimerRef.current = setTimeout(() => {
+        void stopAndSend();
       }, MAX_RECORDING_MS);
-    } catch {
+    } catch (err) {
+      if (__DEV__) console.warn("[MavVoice] startListening failed:", err);
       clearTimers();
       listeningRef.current = false;
-      setIsListening(false);
-      setVoiceLevel(0);
+      if (mountedRef.current) {
+        setIsListening(false);
+        setVoiceLevel(0);
+        showGlobalToast("Could not access microphone right now");
+      }
       await restoreAudioMode();
-      showGlobalToast("Could not access microphone right now");
+    } finally {
+      busyRef.current = false;
     }
-  }, [clearTimers, recorder, restoreAudioMode, stopAndCapture]);
+  }, [clearTimers, recorder, restoreAudioMode, stopAndSend]);
 
   const toggleListening = useCallback(() => {
     if (listeningRef.current) {
-      void stopAndCapture(true);
+      void stopAndSend();
     } else {
       void startListening();
     }
-  }, [startListening, stopAndCapture]);
+  }, [startListening, stopAndSend]);
 
   useEffect(() => {
     mountedRef.current = true;

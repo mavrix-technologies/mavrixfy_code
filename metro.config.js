@@ -12,6 +12,7 @@ config.resolver = {
   blockList: [
     ...(Array.isArray(defaultBlockList) ? defaultBlockList : defaultBlockList ? [defaultBlockList] : []),
     /[/\\](?:\.gradle|\.cxx)[/\\]/,
+    /[/\\](?:\.build|\.swiftpm|xtool)[/\\]/,
     /[/\\]android[/\\](?:app[/\\])?build[/\\]/,
     /[/\\]ios[/\\](?:Pods|build)[/\\]/,
   ],
@@ -43,6 +44,21 @@ config.transformer = {
       inlineRequires: true,
     },
   }),
+};
+
+// Only the local development server loads Chrome. Never bundle Playwright in the app.
+const enhanceMiddleware = config.server?.enhanceMiddleware;
+config.server = {
+  ...config.server,
+  enhanceMiddleware(middleware, server) {
+    const original = enhanceMiddleware?.(middleware, server) ?? middleware;
+    return (req, res, next) => {
+      if (!req.url?.startsWith("/__music_browser/")) return original(req, res, next);
+      import("./scripts/music-browser/server.mjs")
+        .then(({ searchIndia }) => searchIndia(req, res))
+        .catch(() => { if (!res.headersSent) res.writeHead(503); res.end(); });
+    };
+  },
 };
 
 module.exports = config;

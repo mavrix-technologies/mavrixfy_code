@@ -90,7 +90,7 @@ test('home restores the artists row once while keeping Quick Picks first', () =>
 
 // Small hook harness exercises timers and request races without a device or network.
 function engineFixture() {
-  let slots = [], cursor = 0, pending = [], dirty = false, value; const requests = [];
+  let slots = [], cursor = 0, pending = [], dirty = false, value; const requests = [], suggestionRequests = [], timers = new Map(); let timerId = 0;
   const equal = (a, b) => a && b && a.length === b.length && a.every((x, i) => Object.is(x, b[i]));
   const react = {
     useRef(initial) { const i = cursor++; return slots[i] || (slots[i] = { current: initial }); },
@@ -110,15 +110,25 @@ function engineFixture() {
     '@/contexts/NetworkContext': { useNetwork: () => ({ isOnline: true }), useOnReconnect: noop }, '@/contexts/PlayerContext': { usePlayerRowActions: () => ({ playSong: play }) },
     '@/lib/musicData': {}, '@/lib/searchUtils': { normalizeText: s => s.toLowerCase() }, '@/services/youtube/YouTubeMusic': { clearYouTubeSearchCache: noop },
     '@/lib/storage': { addSearchHistoryItem: async () => [], subscribeHistoryClear: () => noop }, '../types': { getRouteSearchQuery: () => '', normalizeRecentSearchLabel: s => s.trim(), normalizeSearchSuggestionList: s => s, STITCH_BROWSE_CATEGORIES: [], toRecentSearchItems: s => s },
-    './searchEngineReducer': reducer, '@/services/youtube/YouTubeMusic': { searchYouTubeMusic: (q, filter, signal) => new Promise(resolve => requests.push({ q, filter, signal, resolve })) }
+    './searchEngineReducer': reducer, '@/services/youtube/YouTubeMusic': {
+      searchYouTubeMusic: (q, filter, signal) => new Promise(resolve => requests.push({ q, filter, signal, resolve })),
+      searchYouTubeSuggestions: (q, signal) => new Promise(resolve => suggestionRequests.push({ q, signal, resolve })),
+    }
   };
   const module = { exports: {} };
   const code = ts.transpileModule(fs.readFileSync('src/features/search/hooks/useSearchEngine.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   vm.runInNewContext(code, {
-    module, exports: module.exports, AbortController, require: n => { if (n in imports) return imports[n]; throw new Error(n); },
+    module, exports: module.exports, AbortController,
+    setTimeout: (fn, ms) => { const id = ++timerId; timers.set(id, { fn, ms }); return id; },
+    clearTimeout: id => { timers.delete(id); },
+    require: n => { if (n in imports) return imports[n]; throw new Error(n); },
   });
   function render() { let count = 0; do { dirty = false; cursor = 0; value = module.exports.useSearchEngine({}); const work = pending; pending = []; work.forEach(fn => fn()); if (++count > 20) throw new Error('render loop'); } while (dirty); return value; }
-  return { render, requests, async settle() { await new Promise(resolve => setImmediate(resolve)); return render(); } };
+  return {
+    render, requests, suggestionRequests,
+    flushTimers() { const queued = [...timers.values()]; timers.clear(); queued.forEach(t => t.fn()); return render(); },
+    async settle() { await new Promise(resolve => setImmediate(resolve)); return render(); },
+  };
 }
 test('search waits for submit and discards stale results across typing and tabs', async () => {
   const f = engineFixture();
@@ -141,6 +151,32 @@ test('search waits for submit and discards stale results across typing and tabs'
   assert.equal(f.requests[3].filter, 'artists');
   f.requests[3].resolve({ ...empty, artists: [{ id: 'artist', name: 'Neel Ugale' }] });
   assert.equal((await f.settle()).artistResults[0].name, 'Neel Ugale');
+});
+
+test('search suggestions appear while typing, abort stale lookups, and submit on tap', async () => {
+  const f = engineFixture();
+  f.render().handleActivateSearchMode();
+  f.render().handleChangeText('kesar');
+  let state = f.render();
+  assert.equal(state.showSearchSuggestions, true);
+  assert.equal(state.showFocusedRecentSearches, false);
+  f.flushTimers();
+  assert.equal(f.suggestionRequests.length, 1);
+  assert.equal(f.suggestionRequests[0].q, 'kesar');
+  f.suggestionRequests[0].resolve(['kesariya', 'kesariya tera ishq hai piya']);
+  state = await f.settle();
+  assert.deepEqual(state.suggestions, ['kesariya', 'kesariya tera ishq hai piya']);
+
+  f.render().handleChangeText('kesariya');
+  f.render();
+  f.flushTimers();
+  assert.equal(f.suggestionRequests.length, 2);
+  f.render().handleSuggestionPress('kesariya tera ishq hai piya');
+  state = f.render();
+  assert.equal(f.suggestionRequests[1].signal.aborted, true);
+  assert.equal(state.showSearchSuggestions, false);
+  assert.equal(state.submittedQuery, 'kesariya tera ishq hai piya');
+  assert.equal(f.requests[0].q, 'kesariya tera ishq hai piya');
 });
 
 test('search tab pager utilities map filters cleanly, clamp swipe bounds, and build accessible labels', () => {

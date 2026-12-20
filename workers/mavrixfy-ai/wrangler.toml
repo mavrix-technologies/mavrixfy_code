@@ -20,8 +20,8 @@ simple = { limit = 12, period = 60 }
 [vars]
 GEMINI_MODEL = "gemini-3.5-flash-lite"
 FIREBASE_PROJECT_ID = "spotify-8fefc"
-AI_FREE_DAILY_PER_USER = "5"
-AI_FREE_DAILY_TOTAL = "200"
+AI_FREE_DAILY_PER_USER = "20"
+AI_FREE_DAILY_TOTAL = "1000"
 AI_HOME_DAILY_TOTAL = "48"
 
 [[durable_objects.bindings]]

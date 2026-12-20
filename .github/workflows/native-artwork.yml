@@ -1,0 +1,25 @@
+name: Native artwork renderer
+on:
+  pull_request:
+    paths:
+      - 'modules/mavrixfy-artwork/**'
+      - 'scripts/native-artwork-renderer.test.swift'
+      - '.github/workflows/native-artwork.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'modules/mavrixfy-artwork/**'
+      - 'scripts/native-artwork-renderer.test.swift'
+      - '.github/workflows/native-artwork.yml'
+permissions:
+  contents: read
+jobs:
+  core-image:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Compile and exercise the real Core Image pipeline
+        run: |
+          swiftc -swift-version 5 -parse-as-library modules/mavrixfy-artwork/ios/ArtworkRenderer.swift scripts/native-artwork-renderer.test.swift -o "$RUNNER_TEMP/artwork-tests"
+          "$RUNNER_TEMP/artwork-tests"

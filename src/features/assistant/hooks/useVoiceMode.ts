@@ -20,6 +20,7 @@ export interface UseVoiceModeOptions {
   preferredLanguages: readonly string[];
   currentSongTitle?: string;
   personalize: boolean;
+  localChartUrlFor: (prompt: string) => string | undefined;
   buildHistory: () => AiChatTurn[];
   buildTasteProfile: () => AiUserTasteProfile;
   readSavedGeminiKey: () => Promise<string | null>;
@@ -41,6 +42,7 @@ export function useVoiceMode({
   preferredLanguages,
   currentSongTitle,
   personalize,
+  localChartUrlFor,
   buildHistory,
   buildTasteProfile,
   readSavedGeminiKey,
@@ -94,7 +96,7 @@ export function useVoiceMode({
       if (isPlaying) togglePlay();
     },
     onAfterSpeak: () => {
-      if (!modalOpenRef.current) return;
+      if (!modalOpenRef.current || mutedRef.current) return;
       if (abortRef.current) {
         pendingListenRef.current = true;
       } else {
@@ -105,7 +107,7 @@ export function useVoiceMode({
 
   const handleAudioCaptured = useCallback(
     async (audioBase64: string, mimeType: string) => {
-      if (abortRef.current) return;
+      if (!modalOpenRef.current || abortRef.current) return;
       stopSpeaking();
       clearStageTimer();
       pendingListenRef.current = false;
@@ -133,6 +135,7 @@ export function useVoiceMode({
           mimeType,
           languages: preferredLanguages,
           currentSongTitle,
+          localChartUrlFor,
           history: buildHistory(),
           tasteProfile: personalize ? buildTasteProfile() : undefined,
           signal: controller.signal,
@@ -153,7 +156,8 @@ export function useVoiceMode({
               spokenEarly = true;
               setAssistantText(earlyPlan.reply);
               if (!mutedRef.current) {
-                void speakMessage(assistantId, earlyPlan.reply, { compact: true });
+                const spoken = earlyPlan.liveProvider ? "Here are the verified charts. Tap a song to play." : earlyPlan.reply;
+                void speakMessage(assistantId, spoken, { compact: true });
               }
             }
           },
@@ -194,18 +198,19 @@ export function useVoiceMode({
         if (controller.signal.aborted) return;
         const raw = err instanceof Error && err.message ? err.message : "";
         const code = err instanceof AiChatRequestError ? err.code : undefined;
+        if (__DEV__) console.warn("[MavVoice] voice-chat error:", code, raw);
         const friendly = formatError(raw, code);
         setAssistantText(friendly);
         if (addedToChat) {
           onVoiceTurnError(assistantId, friendly, code);
         }
       } finally {
-        clearStageTimer();
-        setIsProcessing(false);
         if (abortRef.current === controller) {
+          clearStageTimer();
+          setIsProcessing(false);
           abortRef.current = null;
         }
-        if (pendingListenRef.current) {
+        if (!controller.signal.aborted && pendingListenRef.current) {
           pendingListenRef.current = false;
           if (modalOpenRef.current && !controller.signal.aborted) {
             void startListeningRef.current();
@@ -215,6 +220,7 @@ export function useVoiceMode({
     },
     [
       addToQueue,
+      localChartUrlFor,
       buildHistory,
       buildTasteProfile,
       clearStageTimer,
@@ -263,21 +269,18 @@ export function useVoiceMode({
   }, [clearStageTimer, isFocused, stopListening, stopSpeaking]);
 
   const openVoiceMode = useCallback(() => {
-    const greetingId = `ai_greet_${Date.now()}`;
-    const greeting = "Hey! I'm Mav. What would you like to hear?";
+    const greeting = "Listening… What would you like to hear?";
     pendingListenRef.current = false;
     modalOpenRef.current = true;
+    setIsProcessing(false);
     setModalOpen(true);
     setUserText("");
     setAssistantText(greeting);
     setPlaylistTitle(undefined);
     setVoiceSongs([]);
-    if (mutedRef.current) {
-      void startListening();
-    } else {
-      void speakMessage(greetingId, greeting, { cacheKey: "mav_greeting_v1" });
-    }
-  }, [speakMessage, startListening]);
+    stopSpeaking();
+    void startListening();
+  }, [startListening, stopSpeaking]);
 
   const toggleMute = useCallback(() => {
     const next = !mutedRef.current;
@@ -293,6 +296,7 @@ export function useVoiceMode({
 
   const interruptOrToggleMic = useCallback(() => {
     if (speakingMessageId) {
+      pendingListenRef.current = false;
       stopSpeaking();
       void startListening();
       return;

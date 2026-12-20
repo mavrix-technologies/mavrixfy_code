@@ -26,6 +26,8 @@ type AppSettings,
 } from "@/lib/storage";
 import { requestHighQualityUnlockWithRewardedAd } from "@/services/ads/highQualityEntitlementService";
 import { checkAppVersion,getInstalledAppVersion,getInstalledBuildNumber } from "@/services/notificationService";
+import { markRatingCompleted, openPlayStoreForRating } from "@/services/rating/ratingPromptService";
+import { showGlobalToast } from "@/utils/globalToast";
 import { clearYouTubeConnectionStreams, clearYouTubeHomeCache, clearYouTubeSearchCache } from "@/services/youtube/YouTubeMusic";
 import { NativePlaybackPlayer } from "@/services/audio/NativePlaybackPlayer";
 import { clearUnusedPreparedAudio } from "@/services/audio/nextTrackPreload";
@@ -372,7 +374,7 @@ export function ProfileScreen() {
               <SimpleRow icon="options-outline" title="Equalizer" onPress={() => routerPush("/equalizer" as any)} />
               <SimpleRow icon="play-circle-outline" title="Playback" onPress={() => openSection("playback")} />
               <SimpleRow icon="hand-left-outline" title="Controls" onPress={() => openSection("controls")} />
-              <SimpleRow icon="sparkles-outline" title="Mavrixfy AI Assistant" onPress={() => routerPush("/assistant" as any)} isLast />
+              <SimpleRow icon="mic-outline" title="Mav AI" onPress={() => routerPush("/assistant" as any)} isLast />
             </View>
             <Text style={styles.sectionLabel}>LIBRARY & DATA</Text>
             <ProfileLibrarySection
@@ -392,6 +394,19 @@ export function ProfileScreen() {
 
             <Text style={styles.sectionLabel}>ABOUT</Text>
             <View style={styles.sectionGroup}>
+              <SimpleRow
+                icon="star-outline"
+                title="Rate Mavrixfy"
+                onPress={() => {
+                  void openPlayStoreForRating().then((opened) => {
+                    if (opened) {
+                      void markRatingCompleted();
+                    } else {
+                      showGlobalToast("Could not open the store right now.");
+                    }
+                  });
+                }}
+              />
               <SimpleRow icon="information-circle-outline" title="About" onPress={() => openSection("about")} isLast />
             </View>
           </>

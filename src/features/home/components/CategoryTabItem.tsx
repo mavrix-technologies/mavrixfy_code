@@ -1,7 +1,7 @@
 import { LiquidGlassView } from "@/components/LiquidGlassView";
 import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
+import VoiceOrb from "@/features/assistant/components/VoiceOrb";
 import { colorWithAlpha } from "@/lib/colorMath";
-import Ionicons from "@expo/vector-icons/Ionicons";
 import { LinearGradient } from "expo-linear-gradient";
 import React, { useCallback, useEffect } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
@@ -49,8 +49,8 @@ export const HomeAiMenuPill = React.memo(function HomeAiMenuPill({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel="Ask Mavrixfy AI"
-      accessibilityHint="Opens the Mavrixfy AI music assistant"
+      accessibilityLabel="Mav AI"
+      accessibilityHint="Opens the Mav AI music assistant"
       hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
       onPress={onPress}
       style={({ pressed }) => [styles.pillOuterWrap, styles.aiPillContainer, pressed && styles.pillPressed]}
@@ -64,11 +64,7 @@ export const HomeAiMenuPill = React.memo(function HomeAiMenuPill({
         />
       </Animated.View>
       <View style={styles.aiContentRow}>
-        <Ionicons
-          name="sparkles"
-          size={14}
-          color="#FFFFFF"
-        />
+        <VoiceOrb phase="idle" active={false} size={18} />
         <Text
           allowFontScaling={false}
           numberOfLines={1}
@@ -78,7 +74,7 @@ export const HomeAiMenuPill = React.memo(function HomeAiMenuPill({
             { color: "#FFFFFF" },
           ]}
         >
-          Ask AI
+          Mav AI
         </Text>
       </View>
     </Pressable>

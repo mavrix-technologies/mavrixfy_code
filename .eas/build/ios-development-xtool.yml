@@ -1,0 +1,47 @@
+build:
+  name: Mavrixfy iPhone development build for xtool
+  steps:
+    - eas/checkout
+    - eas/install_node_modules
+    - run:
+        name: Generate iOS project and install CocoaPods
+        command: npx expo prebuild --platform ios --clean
+    - run:
+        name: Build the actual Mavrixfy development client without signing
+        command: |
+          set -euo pipefail
+          xcodebuild \
+            -workspace ios/Mavrixfy.xcworkspace \
+            -scheme Mavrixfy \
+            -configuration Debug \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath ios/build \
+            -parallelizeTargets \
+            -jobs "$(sysctl -n hw.logicalcpu)" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            ONLY_ACTIVE_ARCH=YES \
+            ARCHS=arm64 \
+            build
+    - run:
+        name: Package unsigned iPhone app
+        command: |
+          set -euo pipefail
+          app_path="$PWD/ios/build/Build/Products/Debug-iphoneos/Mavrixfy.app"
+          test -d "$app_path"
+          plutil -lint "$app_path/Info.plist"
+          executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app_path/Info.plist")
+          xcrun lipo "$app_path/$executable" -verify_arch arm64
+          staging=$(mktemp -d)
+          mkdir -p "$staging/Payload" artifacts
+          ditto "$app_path" "$staging/Payload/Mavrixfy.app"
+          (cd "$staging" && zip -q -r "$OLDPWD/artifacts/Mavrixfy-development.ipa" Payload)
+          unzip -tq artifacts/Mavrixfy-development.ipa
+    - eas/upload_artifact:
+        name: Upload Mavrixfy development IPA
+        inputs:
+          path: artifacts/Mavrixfy-development.ipa

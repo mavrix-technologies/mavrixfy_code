@@ -34,7 +34,17 @@ Release the Worker together with the updated native app. Older builds cannot aut
 
 ## Verify live music search
 
-Try **Best Treding top 10 song in india** in Ask AI. Check the source label below the answer. **Google Search** means Gemini returned grounding citations for the numbered songs. **Apple Music chart** means the backend read the official chart directly. For a general India ranking, it checks the chart date and uses Apple’s published order. The app looks up each song by title and artist in JioSaavn and the app catalog. It keeps the full sourced list visible even if some songs cannot be matched for playback.
+Standalone India rankings such as **Trending songs in India**, **India ke top 5 gaane** and **भारत में टॉप ५ गाने** check Apple Music and the Spotify India daily chart published by Kworb. Worker authentication and rate limits still apply. These requests use no Gemini calls or daily chat allowance. The Apple timestamp must be within 48 hours and the Spotify calendar date within two days of today in India. Each warm instance can reuse validated data for five minutes. Missing or stale charts are omitted. Explicit Google searches and filtered prompts can still use Gemini.
+
+### Local browser search in Expo
+
+Install Google Chrome and run `npm ci --prefix scripts/music-browser` from the project root, then start Expo on the local network. The debug app uses Metro's POST endpoint `/__music_browser/india/10` for general India rankings. It sends only a number from 1 to 20, without chat text, account credentials or Gemini keys. The browser runs on the development computer in isolated headless Chrome sessions. Cloudflare and Vercel do not launch Chrome.
+
+Google and Bing search for India music charts. YouTube Search looks up the official weekly India playlist. Verified title and artist matches add supporting references only. Verification challenges, timeouts and unrelated results are skipped. The two daily charts use equal-weight reciprocal ranks (1 divided by 20 plus the position, summed across charts). The numbered source references preserve each chart's own position. Browser evidence is cached for five minutes. Restart Metro after editing backend modules.
+
+From PowerShell, run `curl.exe -N -X POST http://127.0.0.1:8081/__music_browser/india/5` to inspect the local stream. Run `node --test scripts/music-browser/charts.test.mjs scripts/music-assistant.regression.test.cjs` for fixture tests.
+
+Try **Best Treding top 10 song in india** in Ask AI. Check the source label below the answer. **Google Search** means Gemini returned grounding citations for the numbered songs. **Apple Music chart** means the backend read the official chart directly. The India music charts label covers Spotify or combined rankings. The app looks up each song by title and artist in JioSaavn and the app catalog. It keeps the full sourced list visible even if some songs cannot be matched for playback.
 
 For a backend check in PowerShell, set `MAVRIXFY_CHAT_URL` to the Worker origin and use a Firebase ID token from your test account in `MAVRIXFY_FIREBASE_ID_TOKEN`:
 

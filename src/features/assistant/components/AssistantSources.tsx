@@ -15,7 +15,8 @@ export default function AssistantSources({ plan }: { plan: AiMusicPlan }) {
   const checkedTime = Number.isFinite(checkedAt)
     ? new Date(checkedAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
     : undefined;
-  const sourceLabel = plan.liveProvider === "google" ? "Google Search" : "Apple Music chart";
+  const sourceLabel = plan.liveProvider === "google" ? "Google Search"
+    : plan.liveProvider === "india-charts" ? "India music charts" : "Apple Music chart";
   const durationLabel = plan.searchDurationMs === undefined ? undefined
     : plan.searchDurationMs < 1000 ? "Fetched in <1 s"
       : `Fetched in ${(plan.searchDurationMs / 1000).toFixed(1)} s`;

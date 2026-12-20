@@ -9,7 +9,15 @@ import { logger } from "@/lib/logger";
 const NATIVE_VIDEO_AD_UNIT_ID = AD_UNITS.NATIVE_VIDEO;
 const APP_BRAND_ICON = require("../../assets/images/mavrixfy_icon.png");
 
-export default function AdMobNativeVideo({ loadDelayMs = 0 }: { loadDelayMs?: number }) {
+export default function AdMobNativeVideo({
+  loadDelayMs = 0,
+  horizontalMargin = 16,
+  showDevPreview = false,
+}: {
+  loadDelayMs?: number;
+  horizontalMargin?: number;
+  showDevPreview?: boolean;
+}) {
   const [nativeAd, setNativeAd] = useState<GoogleNativeAd | null>(null);
   const [adLoaded, setAdLoaded] = useState(false);
   const [adError, setAdError] = useState(false);
@@ -68,13 +76,49 @@ export default function AdMobNativeVideo({ loadDelayMs = 0 }: { loadDelayMs?: nu
   const adsModule = nativeAd ? getGoogleMobileAdsModule() : null;
 
   if (adError || !NATIVE_VIDEO_AD_UNIT_ID || !nativeAd || !adsModule || !adLoaded) {
+    if (__DEV__ && showDevPreview) {
+      return (
+        <View style={[styles.container, { marginHorizontal: horizontalMargin }]}>
+          <View style={[styles.mediaView, styles.devPreviewMedia]}>
+            <View style={styles.devPreviewBadge}>
+              <Text style={styles.devPreviewBadgeText}>AD · TEST PREVIEW</Text>
+            </View>
+            <Text style={styles.devPreviewMediaTitle}>Native Video Ad</Text>
+            <Text style={styles.devPreviewMediaSub}>
+              Live Google test video loads in dev-client &amp; release builds
+            </Text>
+          </View>
+          <View style={styles.infoRow}>
+            <Image
+              source={APP_BRAND_ICON}
+              style={styles.logoImage}
+              contentFit="cover"
+            />
+            <View style={styles.textColumn}>
+              <View style={styles.titleRow}>
+                <View style={styles.badgeContainer}>
+                  <Text style={styles.badgeText}>AD</Text>
+                </View>
+                <Text style={styles.titleText} numberOfLines={1}>
+                  Sponsored
+                </Text>
+              </View>
+              <Text style={styles.subtitleText} numberOfLines={2}>
+                AdMob Native Video slot (hidden in production if unfilled)
+              </Text>
+            </View>
+            <Text style={styles.actionButtonText}>Learn More</Text>
+          </View>
+        </View>
+      );
+    }
     return null;
   }
 
   const { NativeAdView, NativeAsset, NativeAssetType, NativeMediaView } = adsModule;
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { marginHorizontal: horizontalMargin }]}>
       <NativeAdView nativeAd={nativeAd} style={styles.nativeAdView}>
         <NativeMediaView resizeMode="cover" style={styles.mediaView} />
 
@@ -145,6 +189,38 @@ const styles = StyleSheet.create({
     width: "100%",
     aspectRatio: 16 / 9,
     backgroundColor: "#000000",
+  },
+  devPreviewMedia: {
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 20,
+    gap: 6,
+    backgroundColor: "#0b0f16",
+  },
+  devPreviewBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    backgroundColor: "rgba(38, 225, 154, 0.14)",
+    borderWidth: 0.5,
+    borderColor: "rgba(38, 225, 154, 0.45)",
+  },
+  devPreviewBadgeText: {
+    color: "#26e19a",
+    fontSize: 10,
+    fontFamily: "Inter_700Bold",
+    letterSpacing: 0.6,
+  },
+  devPreviewMediaTitle: {
+    color: "#ffffff",
+    fontSize: 15,
+    fontFamily: "Inter_700Bold",
+  },
+  devPreviewMediaSub: {
+    color: "rgba(255, 255, 255, 0.6)",
+    fontSize: 12,
+    fontFamily: "Inter_400Regular",
+    textAlign: "center",
   },
   infoRow: {
     flexDirection: "row",

@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const ts = require('typescript');
 
-function loadClient(searchImpl, directSearchImpl = async () => []) {
+function loadClient(searchImpl, directSearchImpl = async () => [], dev = false, fetch = globalThis.fetch) {
   const module = { exports: {} };
   const imports = {
     '@/lib/searchRepository': {
@@ -28,13 +28,14 @@ function loadClient(searchImpl, directSearchImpl = async () => []) {
         assert.ok(name in imports, `unexpected import ${name}`);
         return imports[name];
       },
+      fetch,
       AbortController,
       TextDecoder,
       URL,
       setTimeout,
       clearTimeout,
       process: { env: {} },
-      __DEV__: false,
+      __DEV__: dev,
     }
   );
   return module.exports;
@@ -473,7 +474,8 @@ test('the app displays verified live tracks when the backend selects live search
 
 test('Ask AI receives Google Search activity before the Worker finishes the live lookup', async t => {
   const { default: worker } = await import('../workers/mavrixfy-ai/src/index.js');
-  const { askMavrixfyAi } = loadClient();
+  const { askMavrixfyAi } = loadClient(undefined, undefined, true);
+  const debug = [];
   let releaseSearch;
   const search = new Promise(resolve => { releaseSearch = resolve; });
   t.mock.method(globalThis, 'fetch', async (_url, request) => {
@@ -494,7 +496,8 @@ test('Ask AI receives Google Search activity before the Worker finishes the live
   });
   const stages = [];
   const plan = await askMavrixfyAi({
-    prompt: 'Top 1 song in India today',
+    prompt: 'Search Google for the top 1 song in India today',
+    onTrace: (label, detail) => debug.push([label, detail]),
     baseUrl: 'https://example.test',
     appContext: true,
     getGeminiKey: async () => 'personal-test-key-123456789',
@@ -508,6 +511,9 @@ test('Ask AI receives Google Search activity before the Worker finishes the live
     },
   });
   assert.deepEqual(stages, ['thinking', 'thinking', 'searching-google']);
+  assert.ok(debug.some(([label, detail]) => label === 'Cited song line' && detail.includes('दिलरुबा')));
+  assert.ok(debug.some(([label]) => label === 'Google evidence'));
+  assert.doesNotMatch(JSON.stringify(debug), /personal-test-key/);
   assert.equal(plan.liveProvider, 'google');
   assert.match(plan.reply, /दिलरुबा/);
   assert.equal(plan.searchQueries[0], 'most played songs in India today');
@@ -663,6 +669,81 @@ test('a top-ten India request uses the dated official playlist when Google canno
   assert.deepEqual(Array.from(appResult.songs, song => song.id), ['catalog-song']);
 });
 
+test('debug streams chart extraction and playback matching without exposing credentials or saving traces in plans', async t => {
+  const { default: worker } = await import('../workers/mavrixfy-ai/src/index.js');
+  const key = 'personal-test-key-123456789';
+  const song = { id: 'one', title: 'Morning', artist: 'First', duration: 180 };
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2031, 0, 1) });
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (String(url).startsWith('https://music.apple.com/')) return new Response('', { status: 503 });
+    assert.match(String(url), /rss\.marketingtools\.apple\.com/);
+    return Response.json({ feed: { country: 'in', updated: new Date().toISOString(),
+      results: [{ name: song.title, artistName: song.artist }, { name: 'Missing', artistName: 'Other' }] } });
+  });
+  for (const dev of [true, false]) {
+    const { askMavrixfyMusic } = loadClient(undefined, async () => [song], dev);
+    const events = [];
+    const { plan, songs } = await askMavrixfyMusic({
+      prompt: 'Top 2 songs in India', baseUrl: 'https://example.test',
+      getGeminiKey: async () => key, onProgress: () => {},
+      onTrace: (label, detail) => events.push([label, detail]),
+      fetchImpl: async (url, init) => {
+        assert.equal(JSON.parse(init.body).debugTrace, dev || undefined);
+        return worker.fetch(new Request(url, init), { AI_CHAT_LIMITER: { limit: async () => ({ success: true }) } });
+      },
+    });
+    assert.equal(plan.liveProvider, 'apple-chart');
+    assert.equal(songs.length, 1);
+    assert.equal(plan.trace, undefined);
+    if (!dev) { assert.equal(events.length, 0); continue; }
+    assert.doesNotMatch(JSON.stringify(events), new RegExp(key));
+    for (const label of ['Direct India chart', 'GET playlist', 'GET chart feed', 'Chart verified',
+      'Parsed tracks', 'JioSaavn', 'Catalog fallback', 'Matched', 'No match']) {
+      assert.ok(events.some(([name]) => name === label), label);
+    }
+  }
+});
+
+test('local browser stream reaches playback without sending the prompt or Gemini credentials', async () => {
+  const song = { id: 'test', title: 'Morning', artist: 'First', duration: 180 };
+  const { askMavrixfyMusic } = loadClient(undefined, async () => [song], true);
+  const trace = [];
+  const localChartUrl = 'http://127.0.0.1:8081/__music_browser/india/1';
+  const { plan, songs } = await askMavrixfyMusic({
+    prompt: 'Top 1 song in India', baseUrl: 'https://example.test', localChartUrl,
+    getGeminiKey: async () => assert.fail('must not read a key'),
+    onTrace: label => trace.push(label),
+    fetchImpl: async (url, init) => {
+      assert.equal(url, localChartUrl);
+      assert.equal(init.body, undefined);
+      assert.deepEqual(Object.keys(init.headers), ['Accept']);
+      const frames = [
+        { trace: { local: true, label: 'Chrome', detail: 'Headless', ms: 1 } },
+        { result: { action: 'suggest_songs', reply: 'Combined charts', queries: ['Morning - First'],
+          liveTracks: [song], liveProvider: 'india-charts', sources: [{ title: 'India', url: 'https://kworb.net/' }] } },
+      ];
+      return new Response(frames.map(frame => JSON.stringify(frame)).join('\n'), {
+        headers: { 'Content-Type': 'application/x-ndjson' },
+      });
+    },
+  });
+  assert.ok(trace.includes('Chrome'));
+  assert.equal(plan.liveProvider, 'india-charts');
+  assert.equal(songs[0].id, song.id);
+});
+
+test('only standalone current India rankings bypass the model', async () => {
+  const { directIndiaChartCount } = await import('./vercel-ai/lib/liveMusic.mjs');
+  assert.equal(directIndiaChartCount('Trending song in India'), 6);
+  assert.equal(directIndiaChartCount('Best Treding top 10 song in india', 25), 10);
+  assert.equal(directIndiaChartCount('भारत में टॉप ५ गाने बताओ।'), 5);
+  assert.equal(directIndiaChartCount('India ke trending gaane batao', 25), 20);
+  for (const prompt of ['Top Punjabi songs in India', 'Top songs in India 2020', 'Google trending songs in India',
+    'Top Spotify songs in India', 'Top Arijit songs in India', 'Top songs in Canada', 'Play top songs in India']) {
+    assert.equal(directIndiaChartCount(prompt), null);
+  }
+});
+
 test('the Worker verifies identity, enforces both daily allowance limits, and switches to the personal key', async t => {
   const { DatabaseSync } = require('node:sqlite');
   const { exportJWK, generateKeyPair, SignJWT } = await import('jose');
@@ -707,8 +788,15 @@ test('the Worker verifies identity, enforces both daily allowance limits, and sw
     .sign(privateKey);
 
   const providerKeys = [];
+  let chartReads = 0;
   t.mock.method(globalThis, 'fetch', async (url, request) => {
     if (String(url).startsWith('https://www.googleapis.com/')) return Response.json({ keys: [jwk] });
+    if (String(url).startsWith('https://music.apple.com/')) return new Response(null, { status: 503 });
+    if (String(url).startsWith('https://rss.marketingtools.apple.com/')) {
+      chartReads++;
+      return Response.json({ feed: { country: 'in', updated: new Date().toISOString(),
+        results: [{ name: 'One', artistName: 'Artist' }, { name: 'Two', artistName: 'Band' }] } });
+    }
     assert.match(String(url), /gemini-3\.5-flash-lite:generateContent$/);
     assert.equal(JSON.parse(request.body).generationConfig.responseMimeType, 'application/json');
     const key = request.headers['x-goog-api-key'];
@@ -736,11 +824,21 @@ test('the Worker verifies identity, enforces both daily allowance limits, and sw
   assert.equal(await errorCode(await chat()), 'AI_SIGN_IN_REQUIRED');
   assert.equal(await errorCode(await chat(await account('wrong-project', 'other-project'))), 'AI_SIGN_IN_REQUIRED');
   const alice = await account('alice');
+  const chart = headers => worker.fetch(new Request('https://example.test/api/chat', {
+    method: 'POST', body: '{"prompt":"Top 1 song in India today"}', headers,
+  }), env);
+  assert.equal((await chart()).status, 401);
+  assert.deepEqual((await (await chart(alice)).json()).queries, ['One - Artist']);
   const concurrent = await Promise.all([chat(alice), chat(alice)]);
   assert.deepEqual(concurrent.map(response => response.status).sort(), [200, 429]);
   assert.equal(await errorCode(concurrent.find(response => response.status === 429)), 'AI_FREE_LIMIT_REACHED');
   assert.equal((await chat(await account('bob'))).status, 200);
   assert.equal(await errorCode(await chat(await account('charlie'))), 'AI_FREE_LIMIT_REACHED');
+  const stream = await chart({ ...alice, Accept: 'application/x-ndjson' });
+  const events = (await stream.text()).trim().split('\n').map(line => JSON.parse(line));
+  assert.equal(events[0].stage, 'checking-chart');
+  assert.equal(events[1].result.liveProvider, 'apple-chart');
+  assert.equal(chartReads, 1);
   assert.equal((await chat({ 'X-Gemini-API-Key': personalKey })).status, 200);
   assert.equal(await errorCode(await chat({ 'X-Gemini-API-Key': 'invalid-test-key-123456789' })), 'AI_PERSONAL_KEY_INVALID');
   assert.deepEqual(providerKeys, [sharedKey, sharedKey, personalKey, 'invalid-test-key-123456789']);
@@ -815,4 +913,109 @@ test('bare titles return multiple popular artist versions and follow-ups anchor 
   });
   assert.equal(searchedTerms[0], 'Echoes');
   assert.deepEqual(Array.from(followUp.songs, song => song.id), ['f1']);
+});
+test('Mav verifies English, Hindi and Hinglish playback commands directly, even if the model hallucinated a different song', async () => {
+  const one = { id: '1', title: 'Ilahi', artist: 'Arijit Singh' };
+  const two = { id: '2', title: 'इलाही', artist: 'Arijit Singh' };
+  const client = loadClient(undefined, async () => [one, two]);
+  const wrong = { action: 'play_song', queries: ['Something Else - Wrong Artist'], reply: 'Playing another song' };
+  for (const [command, id] of [['Hey Mav, play Ilahi by Arijit Singh.', '1'], ['Ilahi bajao', '1'], ['इलाही बजाओ।', '2']]) {
+    const result = await client.resolveVoiceTurn(command, wrong, {});
+    assert.equal(result.songs[0].id, id);
+    assert.equal(result.plan.action, 'play_song');
+    assert.doesNotMatch(result.plan.reply, /another song/);
+  }
+  const result = await client.askMavrixfyMusic({ prompt: 'Queue Ilahi by Arijit Singh', fetchImpl: () => assert.fail('no AI needed') });
+  assert.equal(result.plan.action, 'queue_song');
+  assert.equal(result.songs[0].id, '1');
+  const miss = await client.resolveVoiceTurn('Play Ilahi by Unknown', wrong, {});
+  assert.equal(miss.plan.action, 'chat');
+  assert.equal(miss.songs.length, 0);
+  const empty = await client.resolveVoiceTurn('Play something', wrong, {});
+  assert.equal(empty.plan.action, 'chat');
+  assert.doesNotMatch(empty.plan.reply, /playing/i);
+});
+
+test('voice POST sends the verified app guide, uses the saved key, and answers app help from local facts', async () => {
+  const client = loadClient(undefined, undefined, false, async (url, init) => {
+    assert.match(url, /api\/voice-chat$/);
+    assert.equal(init.headers['X-Gemini-API-Key'], 'personal-test-key-123456789');
+    assert.equal(init.headers.Authorization, undefined);
+    const app = JSON.parse(init.body).context.app;
+    assert.ok(JSON.stringify(app).length <= 2400);
+    assert.match(app.help.lyrics, /Now Playing/);
+    return Response.json({ transcript: 'How do I enable dark mode?', action: 'chat', reply: 'Wrong screen', queries: [] });
+  });
+  const { plan } = await client.askMavrixfyVoiceAudio({ audioBase64: 'YQ==', getGeminiKey: async () => 'personal-test-key-123456789' });
+  assert.match(plan.reply, /Profile > Appearance/);
+  const local = await client.askMavrixfyMusic({ prompt: 'Where can I find lyrics?', fetchImpl: () => assert.fail('no model') });
+  assert.match(local.plan.reply, /Now Playing/);
+});
+
+test('a failed local browser uses a saved key only for a sourced fallback and never trusts unsourced rankings', async () => {
+  const client = loadClient(undefined, undefined, true);
+  const args = { prompt: 'Top 5 songs in India', localChartUrl: 'http://localhost:8081/__music_browser/india/5', baseUrl: 'https://example.test' };
+  const fetchImpl = async (url, init) => {
+    if (url === args.localChartUrl) throw Error('Network request failed');
+    assert.equal(init.headers['X-Gemini-API-Key'], 'personal-test-key-123456789');
+    assert.match(JSON.parse(init.body).prompt, /Search Google/);
+    return Response.json({ action: 'suggest_songs', reply: 'Fake ranking', queries: ['Unverified - Someone'] });
+  };
+  const result = await client.askMavrixfyMusic({ ...args, fetchImpl, getGeminiKey: async () => 'personal-test-key-123456789' });
+  assert.equal(result.songs.length, 0);
+  assert.doesNotMatch(result.plan.reply, /Fake/);
+  await assert.rejects(client.askMavrixfyMusic({ ...args, fetchImpl }), { code: 'LOCAL_CHART_OFFLINE' });
+});
+
+function loadTaste() {
+  const module = { exports: {} };
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/features/assistant/musicTaste.ts', 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, { module, exports: module.exports });
+  return module.exports;
+}
+
+test('first-use preferences override history, respect opt out and change suggestions by local time', () => {
+  const { blankTaste, parseTaste, withTaste, tastePrompts } = loadTaste();
+  const profile = parseTaste({ ...blankTaste(), artists: ['Asha', 'asha', 'test@example.org'],
+    languages: ['Hindi'], genres: ['Indie'], times: ['Late night', 'Morning'], avoid: ['Other'] });
+  const history = { topArtists: ['Other', 'Sonu'], dominantLanguages: ['French'] };
+  assert.deepEqual(Array.from(withTaste(profile, history).topArtists), ['Asha', 'Sonu']);
+  assert.deepEqual(Array.from(withTaste(profile, history).dominantLanguages), ['Hindi']);
+  assert.match(tastePrompts(profile, 8)[0], /Morning Hindi Indie/);
+  assert.match(tastePrompts(profile, 23)[0], /Late night/);
+  assert.equal(parseTaste({ ...profile, genres: 'invalid' }), null);
+  assert.equal(tastePrompts({ ...profile, enabled: false }, 9).length, 0);
+  assert.equal(withTaste({ ...profile, enabled: false }, history), history);
+});
+
+test('a personal mix uses real catalog rows, avoids excluded artists and remixes, and keeps explicit requests separate', async () => {
+  const catalog = ['Known', 'Second', 'Third', 'Skip', 'Fourth'].map((artist, i) => ({
+    id: String(i), title: i === 4 ? 'Track Remix' : 'Track ' + i, artist, genre: 'Indie', language: 'Hindi', year: '1998',
+  }));
+  const client = loadClient(async () => ({ songs: catalog }));
+  const tasteProfile = { genres: ['Indie'], topArtists: ['Known'], dominantLanguages: ['Hindi'], avoid: ['Skip', 'Remixes'] };
+  const { songs } = await client.askMavrixfyMusic({ prompt: 'Make a mix for me', tasteProfile,
+    fetchImpl: () => assert.fail('catalog has enough verified matches') });
+  assert.deepEqual(Array.from(songs, s => s.artist), ['Known', 'Second', 'Third']);
+  assert.deepEqual(Array.from(client.personalMix(catalog, { ...tasteProfile, discovery: ['New artists'] }), s => s.artist), ['Second', 'Third']);
+  const direct = await client.askMavrixfyMusic({ prompt: 'Play Track 3 by Skip', tasteProfile });
+  assert.equal(direct.songs[0].artist, 'Skip');
+});
+
+test('voice and text use the same allowlisted music answers, without arbitrary stored fields', async () => {
+  const tasteProfile = { genres: ['Pop'], moments: ['Driving'], favorites: ['Ilahi'], times: ['Morning'],
+    avoid: ['Covers'], discovery: ['New artists'], privateNote: 'not for AI' };
+  const seen = [];
+  const fetchImpl = async (_, init) => {
+    seen.push(JSON.parse(init.body).context.tasteProfile);
+    return Response.json({ transcript: 'Hello', action: 'chat', reply: 'Hi', queries: [] });
+  };
+  const client = loadClient(undefined, undefined, false, fetchImpl);
+  await client.askMavrixfyAi({ prompt: 'Hello', appContext: true, tasteProfile, fetchImpl });
+  await client.askMavrixfyVoiceAudio({ audioBase64: 'YQ==', tasteProfile });
+  assert.deepEqual(seen[0], seen[1]);
+  assert.equal(seen[0].privateNote, undefined);
+  assert.deepEqual(seen[0].favorites, ['Ilahi']);
+  assert.deepEqual(seen[0].moments, ['Driving']);
 });

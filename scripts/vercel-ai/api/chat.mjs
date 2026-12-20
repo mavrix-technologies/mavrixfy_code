@@ -1,4 +1,4 @@
-import { LIVE_SEARCH_INSTRUCTION, lookupLiveMusic, parseLiveSearch } from "../lib/liveMusic.mjs";
+import { directIndiaChartCount, lookupIndiaChart, LIVE_SEARCH_INSTRUCTION, lookupLiveMusic, parseLiveSearch } from "../lib/liveMusic.mjs";
 
 const VALID_ACTIONS = new Set([
   "suggest_songs",
@@ -168,6 +168,8 @@ export default async function handler(req, res) {
     if (prompt.length > 600) return res.status(400).json({ error: "Prompt is too long (max 600 characters)" });
     const languages = typeof body.languages === "string" ? body.languages.trim().slice(0, 120) : "hindi, punjabi";
     const submitted = body.context ?? {};
+    const chartCount = directIndiaChartCount(prompt, submitted.requestedCount);
+    if (chartCount !== null) return res.status(200).json(await lookupIndiaChart(chartCount));
     const context = {
       app: submitted.app,
       requestedCount: submitted.requestedCount,
@@ -176,6 +178,9 @@ export default async function handler(req, res) {
       tasteProfile: submitted.tasteProfile ? {
         topArtists: submitted.tasteProfile.topArtists,
         dominantLanguages: submitted.tasteProfile.dominantLanguages,
+        ...Object.fromEntries(["genres", "favorites", "moods", "moments", "times", "eras", "discovery", "avoid"]
+          .filter(key => Array.isArray(submitted.tasteProfile[key]))
+          .map(key => [key, submitted.tasteProfile[key].filter(v => typeof v === "string").slice(0, 6).map(v => v.slice(0, 70))])),
       } : undefined,
     };
 

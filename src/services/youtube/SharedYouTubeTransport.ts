@@ -379,6 +379,39 @@ export const sharedYouTubeTransport: YouTubeNative = {
       };
     });
   },
+  searchSuggestions(query, id) {
+    return request(id, async check => {
+      const yt = await youtube(); check();
+      const sections = await yt.music.getSearchSuggestions(query); check();
+      const seen = new Set<string>();
+      const suggestions: string[] = [];
+      const pushSuggestion = (value: unknown) => {
+        const label = typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "";
+        if (!label) return;
+        const key = label.toLowerCase();
+        if (seen.has(key)) return;
+        seen.add(key);
+        suggestions.push(label);
+      };
+      for (const section of sections || []) {
+        for (const item of section.contents || []) {
+          if (item.is(YTNodes.SearchSuggestion)) {
+            pushSuggestion(item.suggestion?.toString());
+          }
+        }
+      }
+      if (!suggestions.length) {
+        for (const section of sections || []) {
+          for (const item of section.contents || []) {
+            if (item.is(YTNodes.MusicResponsiveListItem)) {
+              pushSuggestion(item.title);
+            }
+          }
+        }
+      }
+      return suggestions.slice(0, 10);
+    });
+  },
   artist(channelId, id) {
     return request(id, async check => {
       const yt = await youtube(); check();

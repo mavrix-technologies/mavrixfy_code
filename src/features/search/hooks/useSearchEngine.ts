@@ -12,7 +12,7 @@ import {
   type PlaylistResult,
   type ResultFilter,
 } from "@/lib/searchResults";
-import { searchYouTubeMusic } from "@/services/youtube/YouTubeMusic";
+import { searchYouTubeMusic, searchYouTubeSuggestions } from "@/services/youtube/YouTubeMusic";
 import {
   addSearchHistoryItem,
   addSongSearchHistoryItem,
@@ -63,6 +63,7 @@ export function useSearchEngine(params: { q?: string | string[]; name?: string |
     submittedQuery,
   } = state;
   const [recentSearches, setRecentSearches] = useState<RecentSearchItem[]>([]);
+  const [suggestions, setSuggestions] = useState<string[]>([]);
   const historyRevision = useRef(0);
 
   const {
@@ -73,6 +74,7 @@ export function useSearchEngine(params: { q?: string | string[]; name?: string |
 
   const appliedRouteSearchQueryRef = useRef(routeSearchQuery);
   const activeSearchAbortRef = useRef<AbortController | null>(null);
+  const activeSuggestionAbortRef = useRef<AbortController | null>(null);
 
   const topInset = Platform.OS === "web" ? 67 : insets.top;
   const browseCategories = STITCH_BROWSE_CATEGORIES;
@@ -80,6 +82,8 @@ export function useSearchEngine(params: { q?: string | string[]; name?: string |
   const cancelActiveSearchWork = useCallback(() => {
     activeSearchAbortRef.current?.abort();
     activeSearchAbortRef.current = null;
+    activeSuggestionAbortRef.current?.abort();
+    activeSuggestionAbortRef.current = null;
   }, []);
 
   useEffect(() => subscribeHistoryClear(history => {
@@ -116,6 +120,47 @@ export function useSearchEngine(params: { q?: string | string[]; name?: string |
     cancelActiveSearchWork();
     dispatch({ type: "SET_QUERY", query: text });
   }, [cancelActiveSearchWork, query]);
+
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (!isSearchMode || submittedQuery || !trimmed || !isOnline) {
+      activeSuggestionAbortRef.current?.abort();
+      activeSuggestionAbortRef.current = null;
+      setSuggestions([]);
+      return;
+    }
+
+    const controller = new AbortController();
+    activeSuggestionAbortRef.current?.abort();
+    activeSuggestionAbortRef.current = controller;
+
+    const timer = setTimeout(() => {
+      void (async () => {
+        try {
+          const next = await searchYouTubeSuggestions?.(trimmed, controller.signal);
+          if (!controller.signal.aborted && Array.isArray(next)) {
+            setSuggestions(next);
+          }
+        } catch {
+          if (!controller.signal.aborted) {
+            setSuggestions([]);
+          }
+        } finally {
+          if (activeSuggestionAbortRef.current === controller) {
+            activeSuggestionAbortRef.current = null;
+          }
+        }
+      })();
+    }, 180);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+      if (activeSuggestionAbortRef.current === controller) {
+        activeSuggestionAbortRef.current = null;
+      }
+    };
+  }, [isOnline, isSearchMode, query, submittedQuery]);
 
   useFocusEffect(
     useCallback(() => {
@@ -236,8 +281,15 @@ export function useSearchEngine(params: { q?: string | string[]; name?: string |
     playlists: playlistResults,
   } = results;
 
-  const showFocusedRecentSearches = isSearchMode && !submittedQuery;
-  const showBrowse = !isSearchMode && query.trim().length === 0;
+  const trimmedQuery = query.trim();
+  const showSearchSuggestions = isSearchMode && !submittedQuery && trimmedQuery.length > 0;
+  const showFocusedRecentSearches = isSearchMode && !submittedQuery && trimmedQuery.length === 0;
+  const showBrowse = !isSearchMode && trimmedQuery.length === 0;
+  const handleSuggestionPress = useCallback((suggestion: string) => selectQuery(suggestion), [selectQuery]);
+  const handleSuggestionFillPress = useCallback((suggestion: string) => {
+    cancelActiveSearchWork();
+    dispatch({ type: "SET_QUERY", query: suggestion });
+  }, [cancelActiveSearchWork]);
   const handleSongResultPress = useCallback(
     (song: Song) => {
       const activeQueue = songResults.length > 0 ? songResults : [song];
@@ -305,8 +357,10 @@ export function useSearchEngine(params: { q?: string | string[]; name?: string |
     query,
     isSearchMode,
     isHeaderElevated,
+    showSearchSuggestions,
     showFocusedRecentSearches,
     showBrowse,
+    suggestions,
     recentSearches,
     browseCategories,
     resultFilter,
@@ -325,6 +379,8 @@ export function useSearchEngine(params: { q?: string | string[]; name?: string |
     handleActivateSearchMode,
     handleCancelSearchMode,
     handleGenrePress,
+    handleSuggestionPress,
+    handleSuggestionFillPress,
     handleRecentSearchPress,
     handleMenuSearchQuery,
     handleRemoveRecentSearch,

@@ -75,6 +75,7 @@ export function useVoiceReply({ synthesizeSpeech, onBeforeSpeak, onAfterSpeak }:
   const [isPreparingSpeech, setIsPreparingSpeech] = useState(false);
 
   const mountedRef = useRef(true);
+  const stopDeviceVoice = useRef<(() => void) | null>(null);
   const playerRef = useRef<AudioPlayer | null>(null);
   const subscriptionRef = useRef<{ remove: () => void } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -89,6 +90,8 @@ export function useVoiceReply({ synthesizeSpeech, onBeforeSpeak, onAfterSpeak }:
   const cleanupPlayback = useCallback(() => {
     abortRef.current?.abort();
     abortRef.current = null;
+    stopDeviceVoice.current?.();
+    stopDeviceVoice.current = null;
     subscriptionRef.current?.remove();
     subscriptionRef.current = null;
     if (playerRef.current) {
@@ -170,12 +173,50 @@ export function useVoiceReply({ synthesizeSpeech, onBeforeSpeak, onAfterSpeak }:
       callbacksRef.current.onBeforeSpeak?.();
       void Haptics.selectionAsync().catch(() => {});
 
+      const deviceReply = async () => {
+        const speech = await import("expo-speech");
+        if (controller.signal.aborted || !mountedRef.current) return;
+        setIsPreparingSpeech(false);
+        const done = (failed = false) => {
+          if (controller.signal.aborted || !mountedRef.current) return;
+          stopDeviceVoice.current = null;
+          cleanupPlayback();
+          setSpeakingMessageId(null);
+          if (failed) showGlobalToast("Voice unavailable. You can still use the mic.");
+          callbacksRef.current.onAfterSpeak?.(messageId);
+        };
+        stopDeviceVoice.current = () => { void speech.stop().catch(() => {}); };
+        speech.speak(spokenText, {
+          language: /[\u0900-\u097F]/.test(spokenText) ? "hi-IN" : "en-IN",
+          onDone: () => done(),
+          onError: () => done(true),
+          onStopped: () => done(),
+        });
+      };
+
       try {
         let playbackTarget: { uri: string; isPersistent: boolean };
         if (cachedUri) {
           playbackTarget = { uri: cachedUri, isPersistent: true };
         } else {
-          const { audioBase64 } = await callbacksRef.current.synthesizeSpeech(spokenText, controller.signal);
+          // A greeting should not wait on a network round trip or consume a model request.
+          if (options?.cacheKey === "mav_greeting_v1") {
+            try { await deviceReply(); return; } catch { /* Older native builds can still use cloud speech. */ }
+          }
+          const cloud = new AbortController();
+          const cancel = () => cloud.abort();
+          const timeout = setTimeout(cancel, 8000);
+          controller.signal.addEventListener("abort", cancel, { once: true });
+          let audioBase64: string;
+          try {
+            ({ audioBase64 } = await callbacksRef.current.synthesizeSpeech(spokenText, cloud.signal));
+          } catch {
+            if (!controller.signal.aborted) await deviceReply();
+            return;
+          } finally {
+            clearTimeout(timeout);
+            controller.signal.removeEventListener("abort", cancel);
+          }
           if (controller.signal.aborted || !mountedRef.current || activeIdRef.current !== messageId) return;
           playbackTarget = await writeTempWavFile(audioBase64, options?.cacheKey);
         }
@@ -197,6 +238,7 @@ export function useVoiceReply({ synthesizeSpeech, onBeforeSpeak, onAfterSpeak }:
         playerRef.current = player;
         let startedPlayback = false;
         subscriptionRef.current = player.addListener("playbackStatusUpdate", (status) => {
+          if (controller.signal.aborted) return;
           if (status.isLoaded && !startedPlayback && !status.playing && !status.didJustFinish) {
             startedPlayback = true;
             try {
@@ -232,6 +274,7 @@ export function useVoiceReply({ synthesizeSpeech, onBeforeSpeak, onAfterSpeak }:
           setIsPreparingSpeech(false);
           const msg = err instanceof Error && err.message ? err.message : "Could not play AI voice right now.";
           showGlobalToast(msg);
+          callbacksRef.current.onAfterSpeak?.(messageId);
         }
       }
     },

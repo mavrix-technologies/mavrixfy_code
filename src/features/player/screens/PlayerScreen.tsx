@@ -3,7 +3,7 @@ import { FullscreenKaraokeModal } from "@/components/FullscreenKaraokeModal";
 import { useAppIsActive, useAppIsBackgrounded } from "@/lib/appActivity";
 import { playerUIStateStore, readMiniPlayerOrigin } from "@/lib/playerUIState";
 import { router, useFocusEffect, useIsFocused, useNavigation, useLocalSearchParams, usePreventRemove } from "expo-router";
-import { usePlaybackNowPlaying, usePlaybackPlayState } from "@/services/audio/PlaybackEngine";
+import { usePlaybackNowPlaying, usePlaybackPlayState, usePlaybackTransportActive } from "@/services/audio/PlaybackEngine";
 import { usePlayerActions } from "@/contexts/PlayerContextDefs";
 import type { Song } from "@/lib/musicData";
 import { getPlaybackProgressSnapshot, usePlaybackProgressStore } from "@/services/audio/playbackProgressStore";
@@ -425,6 +425,7 @@ export const PlayerScreen = memo(function PlayerScreen() {
   }, [standBy.isStandByActive]);
 
   const { isPlaying } = usePlaybackPlayState();
+  const transportActive = usePlaybackTransportActive();
   const { togglePlay, nextSong, prevSong, seekTo, toggleShuffle, toggleRepeat, toggleLike, isLiked, playSong, sleepTimer, volume, setVolume } = usePlayerActions();
   const handleToggleLike = useCallback(() => {
     if (activeSong) void toggleLike(activeSong);
@@ -484,6 +485,7 @@ export const PlayerScreen = memo(function PlayerScreen() {
             queue={queue}
             queueIndex={queueIndex}
             isPlaying={isPlaying}
+            transportActive={transportActive}
             isShuffled={isShuffled}
             repeatMode={repeatMode}
             volume={volume}

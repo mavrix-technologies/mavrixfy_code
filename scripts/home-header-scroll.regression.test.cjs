@@ -140,6 +140,7 @@ test("branding collapses after notice, Ask AI sits first in the menu rail, and t
       withTiming: v => v,
     },
     "@/components/LiquidGlassView": { LiquidGlassView: "LiquidGlassView" },
+    "@/features/assistant/components/VoiceOrb": { __esModule: true, default: "VoiceOrb" },
     "@/constants/colors": require("../src/constants/colors.ts"),
     "@/lib/colorMath": require("../src/lib/colorMath.ts"),
     "@expo/vector-icons/Ionicons": { __esModule: true, default: "Ionicons" },
@@ -148,9 +149,9 @@ test("branding collapses after notice, Ask AI sits first in the menu rail, and t
   assert.equal(aiPressable.type, "Pressable");
   const contentRow = aiPressable.props.children[1];
   assert.equal(contentRow.type, "View");
-  assert.equal(contentRow.props.children[0].type, "Ionicons");
-  assert.equal(contentRow.props.children[0].props.name, "sparkles");
-  assert.equal(contentRow.props.children[1].props.children.trim(), "Ask AI");
+  assert.equal(contentRow.props.children[0].type, "VoiceOrb");
+  assert.equal(contentRow.props.children[0].props.phase, "idle");
+  assert.equal(contentRow.props.children[1].props.children.trim(), "Mav AI");
   const activeAll = pillMod.CategoryTabItem({ item: { id: "All", label: "All" }, active: true, onPress() { } });
   assert.equal(activeAll.props.accessibilityState.selected, true);
 });

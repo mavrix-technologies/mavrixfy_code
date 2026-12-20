@@ -160,6 +160,27 @@ export const useStyles = createThemedStyles(Colors => StyleSheet.create({
     fontFamily: "Inter_500Medium",
   },
 
+  // ── Search suggestions ───────────────────────────────────────────────────────
+  suggestionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 16,
+    paddingVertical: 4,
+    minHeight: 48,
+    gap: 12,
+  },
+  suggestionIconWrap: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: Colors.surfaceLight,
+  },
+  suggestionFillIcon: {
+    transform: [{ rotate: "-45deg" }],
+  },
+
   // ── Browse All ───────────────────────────────────────────────────────────────
   browseSection: {
     paddingHorizontal: 16,

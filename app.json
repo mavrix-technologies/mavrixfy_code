@@ -13,7 +13,7 @@
       "icon": "./assets/images/mavrixfy_icon.png",
       "bundleIdentifier": "com.mavrixfy.app",
       "buildNumber": "37000",
-      "runtimeVersion": "3.7.0-37000-sdk58-native-player3-audio-details1-playlist-region1",
+      "runtimeVersion": "3.7.0-37000-sdk58-native-player3-audio-details1-playlist-region1-artwork1",
       "bitcode": false,
       "usesAppleSignIn": true,
       "infoPlist": {
@@ -201,8 +201,8 @@
         "expo-audio",
         {
           "enableBackgroundPlayback": false,
-          "recordAudioAndroid": false,
-          "microphonePermission": false
+          "recordAudioAndroid": true,
+          "microphonePermission": "Mavrixfy uses the microphone for Mav Voice assistant."
         }
       ],
       "expo-asset",

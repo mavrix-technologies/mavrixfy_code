@@ -1,6 +1,7 @@
 import { PingPongScroll } from "@/components/PingPongScroll";
+import { LiquidGlassView } from "@/components/LiquidGlassView";
 import { useAppColors } from "@/contexts/AppearanceContext";
-import { resolveLightAmbientPalette } from "@/lib/colorMath";
+import { colorWithAlpha, resolveLightAmbientPalette } from "@/lib/colorMath";
 import { useOptionalPlayerActions } from "@/contexts/PlayerContext";
 import { mapFilter } from "@/lib/arrayUtils";
 import {
@@ -121,9 +122,10 @@ export function IOSNativeTabLayout() {
 
 export interface MiniPlayerOverlayProps {
   inTabScreen?: boolean;
+  bottomOffset?: number;
 }
 
-export function NativeMiniPlayerOverlay({ inTabScreen = true }: MiniPlayerOverlayProps = {}) {
+export function NativeMiniPlayerOverlay({ inTabScreen = true, bottomOffset: bottomOffsetOverride }: MiniPlayerOverlayProps = {}) {
   const Colors = useAppColors();
   const styles = useStyles();
   const insets = useSafeAreaInsets();
@@ -218,15 +220,25 @@ export function NativeMiniPlayerOverlay({ inTabScreen = true }: MiniPlayerOverla
   const isIOS = Platform.OS === "ios";
   const tabBarVisualHeight = inTabScreen ? (isIOS ? 49 : 56) : 0;
   const tabBarGap = inTabScreen ? 6 : 0;
-  const bottomOffset = inTabScreen
+  const bottomOffset = bottomOffsetOverride ?? (inTabScreen
     ? Math.max(insets.bottom + tabBarVisualHeight + tabBarGap, isIOS ? 80 : 70)
-    : Math.max(insets.bottom + 12, 16);
+    : Math.max(insets.bottom + 12, 16));
   const shellBorderColor = Colors.darkMode ? Colors.cardBorder : lightIosPalette.borderTint;
+
+  const glassBgColor = colorWithAlpha(shellBgColor, Colors.darkMode ? 0.45 : 0.68);
 
   return (
     <GestureDetector gesture={expandGesture}>
     <View collapsable={false} pointerEvents="box-none" style={[styles.iosMiniPlayerRoot, { bottom: bottomOffset }]}>
-      <View style={[styles.iosMiniPlayerShell, { backgroundColor: shellBgColor, borderColor: shellBorderColor }]}>
+      <LiquidGlassView
+        borderRadius={22}
+        glassStyle="regular"
+        intensity={72}
+        style={[
+          styles.iosMiniPlayerShell,
+          { backgroundColor: glassBgColor, borderColor: shellBorderColor, borderRadius: 22 },
+        ]}
+      >
         <View style={styles.iosMiniPlayerRow}>
           <Pressable style={styles.iosMiniPlayerMain} onPress={openPlayer} android_disableSound>
             <View style={styles.iosMiniPlayerArtworkShell}>
@@ -284,14 +296,13 @@ export function NativeMiniPlayerOverlay({ inTabScreen = true }: MiniPlayerOverla
               hitSlop={14}
               style={({ pressed }) => [
                 styles.iosMiniPlayerButton,
-                styles.iosMiniPlayerPrimaryButton,
                 pressed && styles.miniButtonPressed,
               ]}
             >
               <Ionicons
                 name={transportActive ? "pause" : "play"}
-                size={22}
-                color={Colors.darkMode ? "#060A0F" : Colors.onPrimaryFill}
+                size={21}
+                color={Colors.text}
                 style={!transportActive ? { marginLeft: 2 } : undefined}
               />
             </Pressable>
@@ -312,7 +323,7 @@ export function NativeMiniPlayerOverlay({ inTabScreen = true }: MiniPlayerOverla
         </View>
 
         <IOSMiniPlayerProgressBar fillColor={progressFillColor} />
-      </View>
+      </LiquidGlassView>
     </View>
     </GestureDetector>
   );

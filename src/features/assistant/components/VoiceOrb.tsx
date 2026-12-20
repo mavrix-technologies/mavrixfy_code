@@ -64,15 +64,20 @@ function MavrixfyWaveBar({
   const animatedProps = useAnimatedProps(() => {
     let ratio = baseHeight;
     if (phase === "speaking") {
-      const wave = 0.5 + 0.5 * Math.sin(waveTick.value * Math.PI * 2 + index * 0.72);
-      ratio = Math.min(0.84, baseHeight * 0.7 + wave * 0.32);
+      // Multi-harmonic beat modulation per bar so waves respond like speech/music rather than a uniform sine
+      const primary = 0.5 + 0.5 * Math.sin(waveTick.value * Math.PI * 2 * (1 + (index % 3) * 0.5) + index * 0.9);
+      const secondary = 0.5 + 0.5 * Math.cos(waveTick.value * Math.PI * 2 * 2 - index * 1.15);
+      const beat = primary * 0.65 + secondary * 0.35;
+      ratio = Math.min(0.92, baseHeight * 0.55 + beat * 0.42);
     } else if (phase === "thinking" || phase === "transcribing") {
       const pos = waveTick.value * 10;
       const dist = Math.min(Math.abs(pos - index), Math.abs(pos - (index + 10)), Math.abs(pos - (index - 10)));
       const lift = Math.max(0, 1 - dist / 2.2);
-      ratio = Math.min(0.82, baseHeight * 0.8 + lift * 0.24);
+      ratio = Math.min(0.84, baseHeight * 0.78 + lift * 0.28);
     } else if (phase === "listening") {
-      ratio = Math.min(0.88, baseHeight + voiceBoost.value * (0.32 * (0.6 + baseHeight * 0.5)));
+      // Voice-dependent per-bar response centered around live mic amplitude
+      const weight = 0.45 + ((index === 2 || index === 7) ? 0.55 : (index === 1 || index === 8) ? 0.4 : (index === 3 || index === 6) ? 0.32 : 0.18);
+      ratio = Math.min(0.94, baseHeight * 0.85 + voiceBoost.value * 0.55 * weight);
     }
 
     const h = Math.max(barWidth * 1.4, maxWaveHeight * ratio);

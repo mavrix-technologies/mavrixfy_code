@@ -27,6 +27,7 @@ export interface YouTubeNative {
   playlistCharts(country: string, requestId: string): Promise<NativeHomeFeed>;
   hindiEditorial(requestId: string): Promise<NativeHomeSection[]>;
   search(query: string, filter: string, requestId: string): Promise<{ songs: NativeTrack[]; playlists: NativePlaylist[]; artists?: NativeArtist[]; albums?: NativePlaylist[]; }>;
+  searchSuggestions?(query: string, requestId: string): Promise<string[]>;
   artist?(channelId: string, requestId: string): Promise<NativeArtistDetails>;
   artistSongs?(channelId: string, cursor: string, requestId: string): Promise<PlaylistPage>;
   playlist(playlistId: string, cursor: string, requestId: string): Promise<PlaylistPage>;
@@ -78,8 +79,38 @@ function normalizeTracks(tracks: NativeTrack[]): Song[] {
   return [...unique.values()];
 }
 let searchCacheGeneration = 0;
-export function clearYouTubeSearchCache() { searchCacheGeneration++; searchCache.clear(); }
+export function clearYouTubeSearchCache() { searchCacheGeneration++; searchCache.clear(); suggestionCache.clear(); }
 const searchCache = new Map<string, { at: number; results: SearchResults }>();
+const suggestionCache = new Map<string, { at: number; items: string[] }>();
+export async function searchYouTubeSuggestions(query: string, signal?: AbortSignal): Promise<string[]> {
+  if (signal?.aborted) throw new Error("YouTube request cancelled");
+  const normalized = query.trim().replace(/\s+/g, " ");
+  if (!normalized) return [];
+  const key = normalized.toLowerCase();
+  const cached = suggestionCache.get(key);
+  if (cached && Date.now() - cached.at < 60000) return cached.items;
+  const generation = searchCacheGeneration;
+  const raw = await invoke(
+    (module, id) => (module.searchSuggestions ? module.searchSuggestions(normalized, id) : Promise.resolve([])),
+    signal
+  );
+  const seen = new Set<string>();
+  const items: string[] = [];
+  for (const entry of raw) {
+    const label = typeof entry === "string" ? entry.trim().replace(/\s+/g, " ") : "";
+    if (!label) continue;
+    const dedupeKey = label.toLowerCase();
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    items.push(label);
+    if (items.length >= 10) break;
+  }
+  if (generation === searchCacheGeneration && !signal?.aborted) {
+    if (suggestionCache.size >= 40) suggestionCache.delete(suggestionCache.keys().next().value!);
+    suggestionCache.set(key, { at: Date.now(), items });
+  }
+  return items;
+}
 export async function searchYouTubeMusic(query: string, filter: ResultFilter, signal?: AbortSignal): Promise<SearchResults> {
   if (signal?.aborted) throw new Error("YouTube request cancelled");
   if (!query.trim()) return { songs: [], playlists: [], albums: [], artists: [] };

@@ -1,14 +1,10 @@
 type ScreenInsets = { left: number; right: number };
 
-/** Stretch only the adjoining edge band, so the background never repeats the subject. */
+/** Geometry for an undistorted cover and a bounded, one-pixel clamp fallback. */
 export function getStandByArtworkScene(width: number, height: number, ratio: number) {
-  if (!(width > 0 && height > 0)) return { imageWidth: 0, fadeWidth: 0, backgroundWidth: 0, backgroundLeft: 0 };
-  const imageWidth = height * ratio;
-  const fadeWidth = Math.min(imageWidth, width * 0.56);
-  const edgeEnd = Math.min(1, Math.max(0.2, fadeWidth / imageWidth));
-  const edgeBand = Math.min(0.18, edgeEnd * 0.4);
-  const backgroundWidth = (width - fadeWidth * 0.78) / edgeBand;
-  return { imageWidth, fadeWidth, backgroundWidth, backgroundLeft: width - edgeEnd * backgroundWidth };
+  if (!(width > 0 && height > 0)) return { imageWidth: 0, extensionWidth: 0 };
+  const imageWidth = height * (Number.isFinite(ratio) && ratio > 0 ? ratio : 1);
+  return { imageWidth, extensionWidth: Math.max(0, width - imageWidth) };
 }
 
 /** Background uses the whole native window; these insets protect controls only. */

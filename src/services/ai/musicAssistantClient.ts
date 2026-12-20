@@ -16,7 +16,25 @@ export interface AiChatTurn {
 
 export interface AiUserTasteProfile {
   dominantLanguages?: readonly string[];
+  genres?: readonly string[];
+  favorites?: readonly string[];
+  moods?: readonly string[];
+  moments?: readonly string[];
+  times?: readonly string[];
+  eras?: readonly string[];
+  discovery?: readonly string[];
+  avoid?: readonly string[];
   topArtists?: readonly string[];
+}
+
+function tasteContext(profile: AiUserTasteProfile) {
+  const out: Record<string, string[]> = {};
+  for (const key of ["topArtists", "dominantLanguages", "genres", "favorites", "moods", "moments", "times", "eras", "discovery", "avoid"] as const) {
+    const values = profile[key]?.slice(0, key === "topArtists" ? 8 : 6)
+      .map(v => redactContactDetails(v.trim()).slice(0, 70)).filter(Boolean);
+    if (values?.length) out[key] = values;
+  }
+  return out;
 }
 
 export interface AiMusicPlan {
@@ -31,7 +49,7 @@ export interface AiMusicPlan {
   followUpSuggestions?: string[];
   queries: string[];
   songIds?: string[];
-  liveProvider?: "google" | "apple-chart";
+  liveProvider?: "google" | "apple-chart" | "india-charts";
   liveTracks?: { title: string; artist: string }[];
   searchedAt?: string;
   searchDurationMs?: number;
@@ -40,6 +58,7 @@ export interface AiMusicPlan {
   searchSuggestions?: string;
 }
 
+export type AiTrace = (label: string, detail: string) => void;
 export type AiChatStage = "checking-catalog" | "thinking" | "searching-google" | "checking-chart" | "matching-tracks";
 
 const VALID_ACTIONS = new Set<AiMusicAction>([
@@ -136,7 +155,7 @@ export function normalizeAiPlanObject(
     const v = sourceObj[key];
     return typeof v === "string" && v.trim() ? v.trim() : undefined;
   };
-  const liveProvider = sourceObj.liveProvider === "google" || sourceObj.liveProvider === "apple-chart" ? sourceObj.liveProvider : undefined;
+  const liveProvider = sourceObj.liveProvider === "google" || sourceObj.liveProvider === "apple-chart" || sourceObj.liveProvider === "india-charts" ? sourceObj.liveProvider : undefined;
   const sources = liveProvider && Array.isArray(sourceObj.sources) ? sourceObj.sources.flatMap(source => {
     try {
       if (typeof source?.url !== "string" || typeof source.title !== "string") return [];
@@ -243,6 +262,7 @@ export class AiChatRequestError extends Error {
 function parseNdjsonLine(
   line: string,
   onProgress?: (stage: AiChatStage) => void,
+  onTrace?: AiTrace,
 ): AiMusicPlan | undefined {
   let trimmed = line.trim();
   if (!trimmed || trimmed.startsWith(":")) return undefined;
@@ -256,6 +276,13 @@ function parseNdjsonLine(
     return undefined;
   }
 
+  if (onTrace && event.trace && typeof event.trace === "object") {
+    const { label, detail, ms, local } = event.trace as Record<string, unknown>;
+    if (typeof label === "string" && typeof detail === "string" && typeof ms === "number") {
+      onTrace(label.slice(0, 90), (local ? "Local +" : "Worker +") + ms + "ms · " + detail.slice(0, 600));
+    }
+    return undefined;
+  }
   if (event.stage === "thinking" || event.stage === "searching-google" || event.stage === "checking-chart") {
     onProgress?.(event.stage);
     return undefined;
@@ -272,15 +299,15 @@ function parseNdjsonLine(
   return undefined;
 }
 
-async function readChatStream(response: Response, onProgress?: (stage: AiChatStage) => void): Promise<AiMusicPlan> {
+async function readChatStream(response: Response, onProgress?: (stage: AiChatStage) => void, onTrace?: AiTrace): Promise<AiMusicPlan> {
   const reader = typeof response.body?.getReader === "function" ? response.body.getReader() : null;
   if (!reader) {
     // React Native fetch responses often omit ReadableStream.getReader().
     const raw = await response.text();
-    if (raw.length > 512_000) throw new AiChatRequestError("Ask AI returned an oversized reply.");
+    if (raw.length > 512_000) throw new AiChatRequestError("Mav AI returned an oversized reply.");
     let result: AiMusicPlan | undefined;
     for (const line of raw.split("\n")) {
-      result = parseNdjsonLine(line, onProgress);
+      result = parseNdjsonLine(line, onProgress, onTrace);
       if (result) break;
     }
     if (!result && raw.trim().startsWith("{")) {
@@ -290,7 +317,7 @@ async function readChatStream(response: Response, onProgress?: (stage: AiChatSta
         // Fall through to incomplete reply error
       }
     }
-    if (!result) throw new AiChatRequestError("Ask AI returned an incomplete reply.");
+    if (!result) throw new AiChatRequestError("Mav AI returned an incomplete reply.");
     return result;
   }
   const decoder = new TextDecoder();
@@ -300,11 +327,11 @@ async function readChatStream(response: Response, onProgress?: (stage: AiChatSta
     while (!result) {
       const { done, value } = await reader.read();
       pending += done ? decoder.decode() + "\n" : decoder.decode(value, { stream: true });
-      if (pending.length > 512_000) throw new AiChatRequestError("Ask AI returned an oversized reply.");
+      if (pending.length > 512_000) throw new AiChatRequestError("Mav AI returned an oversized reply.");
       const lines = pending.split("\n");
       pending = lines.pop() ?? "";
       for (const line of lines) {
-        result = parseNdjsonLine(line, onProgress);
+        result = parseNdjsonLine(line, onProgress, onTrace);
         if (result) break;
       }
       if (done) break;
@@ -313,7 +340,7 @@ async function readChatStream(response: Response, onProgress?: (stage: AiChatSta
     void reader.cancel().catch(() => {});
     reader.releaseLock();
   }
-  if (!result) throw new AiChatRequestError("Ask AI returned an incomplete reply.");
+  if (!result) throw new AiChatRequestError("Mav AI returned an incomplete reply.");
   return result;
 }
 
@@ -325,24 +352,28 @@ async function requestChatApi(params: {
   contextObj: Record<string, unknown>;
   signal: AbortSignal;
   getGeminiKey?: () => Promise<string | null>;
-  getIdToken?: () => Promise<string>;
+  getIdToken?: () => Promise<string | null>;
   onProgress?: (stage: AiChatStage) => void;
+  onTrace?: AiTrace;
 }): Promise<AiMusicPlan> {
   const apiUrl = params.baseUrl.endsWith("/api/chat")
     ? params.baseUrl
     : `${params.baseUrl}/api/chat`;
   const personalKey = await params.getGeminiKey?.();
   const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (params.onProgress) headers.Accept = "application/x-ndjson, application/json";
+  const trace = __DEV__ ? params.onTrace : undefined;
+  if (params.onProgress || trace) headers.Accept = "application/x-ndjson, application/json";
   const secure = /^https:\/\//i.test(apiUrl);
   if (personalKey) {
     if (!secure) {
-      throw new AiChatRequestError("Personal Gemini keys require a secure Ask AI server.", "AI_PERSONAL_KEY_UNSUPPORTED");
+      throw new AiChatRequestError("Personal Gemini keys require a secure Mav AI server.", "AI_PERSONAL_KEY_UNSUPPORTED");
     }
     headers["X-Gemini-API-Key"] = personalKey;
   } else if (secure && params.getIdToken) {
-    headers.Authorization = `Bearer ${await params.getIdToken()}`;
+    const idToken = await params.getIdToken();
+    if (idToken) headers.Authorization = `Bearer ${idToken}`;
   }
+  trace?.("POST /api/chat", new URL(apiUrl).host + (personalKey ? " · personal key" : headers.Authorization ? " · signed in" : " · guest"));
   const res = await params.fetchFn(apiUrl, {
     method: "POST",
     headers,
@@ -351,9 +382,11 @@ async function requestChatApi(params: {
       prompt: params.prompt,
       languages: params.languagesCsv,
       context: params.contextObj,
+      ...(trace ? { debugTrace: true } : {}),
     }),
     signal: params.signal,
   });
+  trace?.("HTTP " + res.status, res.headers?.get("Content-Type") ?? "Unknown content type");
   if (!res.ok) {
     let errDetail = `AI request failed (${res.status})`;
     let code: string | undefined;
@@ -367,8 +400,15 @@ async function requestChatApi(params: {
     throw new AiChatRequestError(errDetail, code);
   }
   if (res.headers?.get("Content-Type")?.includes("application/x-ndjson")) {
-    return readChatStream(res, params.onProgress);
+    let received = false;
+    const plan = await readChatStream(res, params.onProgress, trace ? (label, detail) => {
+      received = true;
+      trace(label, detail);
+    } : undefined);
+    if (!received) trace?.("Worker trace unavailable", "Only client events and returned results are visible.");
+    return plan;
   }
+  trace?.("Worker trace unavailable", "Server returned JSON without progress events.");
   const jsonObj = (await res.json()) as Record<string, unknown>;
   return normalizeAiPlanObject(jsonObj);
 }
@@ -503,6 +543,10 @@ const APP_GUIDE = {
   screens: ["Home", "Search", "Library", "Liked Songs", "Import", "Downloads", "Now Playing", "Queue", "Profile > Appearance"],
   actions: ["play a verified song", "add tracks to Up Next", "save a mix to Library with user confirmation"],
   help: {
+    voice: "In Mav AI, open voice mode and tap the mic to speak or interrupt Mav. Mute turns off spoken replies.",
+    keys: "Open Mav AI settings to add, replace or remove a personal Gemini key. It uses your Google quota for AI, not catalog playback. Never paste a key in chat.",
+    lyrics: "Open Now Playing and expand Lyrics for full-screen karaoke when lyrics are available.",
+    mixes: "Ask for a mix, then use the save option on the result and confirm to add it to Library.",
     appearance: "Open Profile > Appearance to select Light, Dark, or System.",
     search: "Search can find songs, artists, albums, and playlists.",
     import: "The Import tab accepts CSV and TXT files and matches the tracks to Mavrixfy Music.",
@@ -520,15 +564,90 @@ export function requestedSongCount(prompt: string, action: AiMusicAction): numbe
   return action === "create_playlist" ? 30 : 25;
 }
 
+function appHelp(prompt: string): AiMusicPlan | undefined {
+  if (!/^(how (do i|can i|to)|where (is|are|can i)|help (me )?with)\b/i.test(prompt)) return;
+  const topics: [RegExp, keyof typeof APP_GUIDE.help][] = [
+    [/\b(gemini|api key)\b/i, "keys"], [/\b(voice mode|voice assistant|talk to mav)\b/i, "voice"],
+    [/\b(theme|dark mode|light mode|appearance)\b/i, "appearance"],
+    [/\b(lyrics|karaoke)\b/i, "lyrics"], [/\b(downloaded songs|download (a |my )?songs?)\b/i, "downloads"],
+    [/\b(import (a |my )?(playlist|songs?|csv|txt)|import tab)\b/i, "import"],
+    [/\b(view|open|see|reorder|find)\b.*\b(queue|up next)\b/i, "queue"],
+    [/\bsave (a |my |this )?mix\b/i, "mixes"],
+  ];
+  const topic = topics.find(([pattern]) => pattern.test(prompt));
+  if (topic) return { action: "chat", queries: [], reply: APP_GUIDE.help[topic[1]] };
+}
+
+function cleanCommand(prompt: string) {
+  return prompt.trim().replace(/^(?:(?:hey\s+)?mav[,\s]+|please\s+|(?:can|could|would) you\s+)+/i, "")
+    .replace(/[?!.।]+$/u, "").trim();
+}
+
+function namedRequest(prompt: string) {
+  const action = requestedPlaybackAction(prompt);
+  const request = cleanCommand(prompt);
+  if (!action && !/^(?:find|search for)\s+/i.test(request)) return;
+  const name = request.replace(/^(?:play|start playing|queue|add|find|search for)\s+/i, "")
+    .replace(/\s+(?:to (?:my |the )?(?:queue|up next)|bajao|chalao|lagao|sunao|बजाओ|चलाओ|सुनाओ|लगाओ|queue me add karo|up next me daalo)$/iu, "")
+    .replace(/^(?:the )?(?:song|track)\s+(?!\d)/i, "").trim();
+  const [rawTitle, artist] = name.split(/\s+(?:by|[-–—])\s+/iu, 2);
+  const title = rawTitle.replace(/^["“]|["”]$/g, "").trim();
+  if (!title || title.length > 110 || /^(?:some|any|my|the next|a song|something|top \d+|more|similar|me|songs|music|this|it|that|trending|a playlist)\b/i.test(title)) return;
+  return { title, artist, action: action ?? "suggest_songs" as const };
+}
+
 export function requestedPlaybackAction(prompt: string): "play_song" | "queue_song" | undefined {
-  const request = prompt.trim().replace(/^(?:please\s+|(?:can|could|would) you\s+)+/i, "");
+  const request = cleanCommand(prompt);
   if (/^(?:queue\s+\S|add\s+.+\s+to\s+(?:my\s+|the\s+)?(?:queue|up next)\b)/i.test(request) || /\b(?:queue\s+me\s+add\s+karo|up\s+next\s+me\s+daalo)\b/i.test(request)) {
     return "queue_song";
   }
-  if (/^(?:play|start playing)\s+\S/i.test(request) || /^[\p{L}\p{N}][\p{L}\p{N}\s'-]{1,60}\s+(?:bajao|chalao|lagao|sunao)$/iu.test(request)) {
+  if (/^(?:play|start playing)\s+\S/i.test(request) || /^[\p{L}\p{N}][\p{L}\p{M}\p{N}\s'-]{0,100}\s+(?:bajao|chalao|lagao|sunao|बजाओ|चलाओ|सुनाओ|लगाओ)$/iu.test(request)) {
     return "play_song";
   }
   return undefined;
+}
+
+function personalMixRequest(prompt: string) {
+  return /^(?:(?:please |can you )?(?:play |suggest |recommend |make |give me |build )?(?:some |a |me )?(?:music|songs?|something|mix|playlist|recommendations?) (?:for me|i might like|based on my taste)|my (?:mix|vibe)|mere liye (?:gaane|songs|mix)(?: batao)?|मेरे लिए गाने)[.!?।]*$/i.test(prompt.trim());
+}
+
+// Only rank open-ended personal requests. Never reorder charts or named songs.
+export function personalMix(catalog: readonly Song[], profile: AiUserTasteProfile, limit = 12) {
+  const has = (values: readonly string[] | undefined, text: string) =>
+    values?.some(v => (" " + text + " ").includes(" " + normalizeSongName(v) + " "));
+  const ranked = catalog.flatMap(song => {
+    const artist = normalizeSongName(song.artist || "");
+    const title = normalizeSongName(song.title || "");
+    if (!artist || !title || !song.id) return [];
+    const style = normalizeSongName(song.genre || "");
+    const mood = normalizeSongName([song.mood ?? ""].flat().join(" "));
+    const description = [title, artist, style, mood].join(" ");
+    if (has(profile.avoid, description) || profile.avoid?.some(value =>
+      (value === "Remixes" && /\bremix\b/.test(title)) ||
+      (value === "Covers" && /\bcover\b/.test(title)) ||
+      (value === "Live recordings" && /\blive\b/.test(title)) ||
+      (value === "Explicit lyrics" && /\bexplicit\b/.test(description)))) return [];
+    const known = has(profile.topArtists, artist);
+    const favorite = profile.favorites?.some(v => normalizeSongName(v) === title || normalizeSongName(v) === title + " " + artist);
+    if (profile.discovery?.[0] === "New artists" && (known || favorite)) return [];
+    const year = Number(song.year);
+    const era = year >= 1980 && year < 2000 ? Math.floor(year / 10) % 10 + "0s"
+      : year >= 2000 ? Math.floor(year / 10) + "0s" : year > 0 ? "Before 1980" : "";
+    const score = (known ? 5 : 0) + (favorite ? 6 : 0) + (has(profile.genres, style) ? 3 : 0)
+      + (has(profile.moods, mood) ? 2 : 0) + (profile.eras?.includes(era) ? 2 : 0)
+      + (has(profile.dominantLanguages, normalizeSongName(song.language ?? "")) ? 1 : 0);
+    return score >= 2 ? [{ song, score, artist }] : [];
+  }).sort((a, b) => b.score - a.score);
+  const picked = new Map<string, Song>();
+  const counts = new Map<string, number>();
+  for (const { song, artist } of ranked) {
+    const key = recordingKey(song);
+    if (picked.has(key) || (counts.get(artist) ?? 0) >= (profile.discovery?.[0] === "Familiar favorites" ? 6 : 2)) continue;
+    picked.set(key, song);
+    counts.set(artist, (counts.get(artist) ?? 0) + 1);
+    if (picked.size === limit) break;
+  }
+  return [...picked.values()];
 }
 
 function catalogSearchTerms(
@@ -554,6 +673,15 @@ function catalogSearchTerms(
       !/^(?:more|aur|next|another|other|similar)$/i.test(turn.content.trim()))?.content;
   const followUp = /\b(more|similar|again|like this|slower|faster|aur|zyada|is jaisa|another|other|version|versions)\b/i.test(prompt);
   const personal = /\b(my taste|my vibe|my history|for me)\b/i.test(prompt);
+  if (!followUp && tasteProfile && personalMixRequest(prompt)) {
+    const era = tasteProfile.eras?.[0];
+    const genre = tasteProfile.genres?.[0];
+    const lang = tasteProfile.dominantLanguages?.[0];
+    const topic = [lang, genre, tasteProfile.moods?.[0], era].filter(Boolean).join(" ");
+    const known = tasteProfile.discovery?.[0] !== "New artists" ? tasteProfile.topArtists?.[0] : undefined;
+    const queries = [known, topic, tasteProfile.discovery?.[0] === "New artists" ? undefined : tasteProfile.favorites?.[0]].filter((v): v is string => Boolean(v));
+    if (queries.length) return [...new Set(queries)];
+  }
   const anchor = followUp ? lastRequest ?? currentSongTitle : personal ? tasteProfile?.topArtists?.[0] : undefined;
   const topic = [anchor, cleaned].filter(Boolean).join(" ").trim();
   if (!topic) return [];
@@ -636,10 +764,15 @@ async function retrieveCatalog(
     }));
     if (titleLookup) {
       const { title, artist } = titleLookup;
-      const titleKey = normalizeRecordingTitle(title);
-      const exact = (song: Song) => song.id && song.artist && normalizeRecordingTitle(song.title) === titleKey &&
+      const keyForTitle = (value: string) => {
+        const stripped = stripOfficialTitleNoise(value) || value;
+        return /\p{M}/u.test(stripped) ? normalizeSongName(stripped) : normalizeRecordingTitle(stripped);
+      };
+      const titleKey = keyForTitle(title);
+      const exact = (song: Song) => song.id && song.artist && titleKey && keyForTitle(song.title) === titleKey &&
         (!artist || matchesSong(song, `${song.title} - ${artist}`));
       const direct = await searchDirectJioSaavnSongs(terms[0], controller.signal).catch(() => []);
+      if (signal?.aborted) throw new Error("Request cancelled.");
       const directMatches = direct.filter(exact).sort((a, b) => (b.playCount ?? 0) - (a.playCount ?? 0));
       if (directMatches.length) {
         if (artist) return [directMatches[0]];
@@ -706,8 +839,9 @@ export async function askMavrixfyAi(params: {
   signal?: AbortSignal;
   fetchImpl?: typeof fetch;
   getGeminiKey?: () => Promise<string | null>;
-  getIdToken?: () => Promise<string>;
+  getIdToken?: () => Promise<string | null>;
   onProgress?: (stage: AiChatStage) => void;
+  onTrace?: AiTrace;
 }): Promise<AiMusicPlan> {
   const fetchFn = params.fetchImpl ?? fetch;
   const configuredBaseUrl = requireAssistantUrl(params.baseUrl);
@@ -738,10 +872,7 @@ export async function askMavrixfyAi(params: {
       ...(params.currentSongTitle ? { currentSong: params.currentSongTitle } : {}),
       ...(recentList.length ? { recentSongs: recentList } : {}),
       ...(params.tasteProfile ? {
-        tasteProfile: {
-          topArtists: params.tasteProfile.topArtists?.slice(0, 8),
-          dominantLanguages: params.tasteProfile.dominantLanguages?.slice(0, 5),
-        }
+        tasteProfile: tasteContext(params.tasteProfile)
       } : {}),
       ...(params.voiceMode ? { voiceMode: true } : {}),
       ...(params.history?.length ? {
@@ -764,11 +895,12 @@ export async function askMavrixfyAi(params: {
         getGeminiKey: params.getGeminiKey,
         getIdToken: params.getIdToken,
         onProgress: params.onProgress,
+        onTrace: params.onTrace,
       });
     }
 
     if (await params.getGeminiKey?.()) {
-      throw new AiChatRequestError("This Ask AI server does not support personal Gemini keys.", "AI_PERSONAL_KEY_UNSUPPORTED");
+      throw new AiChatRequestError("This Mav AI server does not support personal Gemini keys.", "AI_PERSONAL_KEY_UNSUPPORTED");
     }
     return await requestGradioSpace({
       fetchFn,
@@ -790,7 +922,7 @@ export async function askMavrixfyAi(params: {
 }
 
 function normalizeSongName(value: string): string {
-  return value.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  return value.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
 }
 
 function recordingKey(song: Song): string {
@@ -812,7 +944,7 @@ export async function resolveAiSongQueries(
   queries: readonly string[],
   preferredLanguages?: readonly string[],
   signal?: AbortSignal,
-  options?: { targetCount?: number; catalog?: readonly Song[]; live?: boolean; liveTracks?: AiMusicPlan["liveTracks"] },
+  options?: { targetCount?: number; catalog?: readonly Song[]; live?: boolean; onTrace?: AiTrace; liveTracks?: AiMusicPlan["liveTracks"] },
 ): Promise<Song[]> {
   const targetCount = options?.targetCount ?? 25;
   const picks = new Map<string, Song>();
@@ -834,13 +966,19 @@ export async function resolveAiSongQueries(
         const titleOnly = stripOfficialTitleNoise(title) || title;
         const search = `${titleOnly} ${artist.split(/\s*[,&]\s*/u)[0]}`;
         const lookupSignal = signal ?? new AbortController().signal;
-        const direct = await searchDirectJioSaavnSongs(search, lookupSignal).catch(() => []);
+        const lookup = async (term: string) => {
+          const hits = await searchDirectJioSaavnSongs(term, lookupSignal).catch(() => null);
+          options.onTrace?.("JioSaavn", term + " · " + (hits ? hits.length + " hits" : "lookup failed"));
+          return hits ?? [];
+        };
+        const direct = await lookup(search);
         const match = direct.find(isMatch);
         if (match || lookupSignal.aborted) return match;
-        const byTitle = await searchDirectJioSaavnSongs(titleOnly, lookupSignal).catch(() => []);
+        const byTitle = await lookup(titleOnly);
         const titleMatch = byTitle.find(isMatch);
         if (titleMatch || lookupSignal.aborted) return titleMatch;
         const result = await searchRepository(search, "songs", lookupSignal);
+        options.onTrace?.("Catalog fallback", search + " · " + result.songs.length + " hits");
         return result.songs.find(isMatch);
       }
       if (typeof query !== "string") return undefined;
@@ -850,7 +988,14 @@ export async function resolveAiSongQueries(
         preferredLanguages?.length ? { preferredLanguages } : undefined);
       return result.songs.find(song => song.id && matchesSong(song, query));
     }));
-    for (const result of results) {
+    for (const [index, result] of results.entries()) {
+      if (options?.onTrace) {
+        const input = batch[index];
+        const name = typeof input === "string" ? input : input.title + " — " + input.artist;
+        const song = result.status === "fulfilled" ? result.value : undefined;
+        options.onTrace(result.status === "rejected" ? "Lookup failed" : song ? "Matched" : "No match",
+          name + (song ? " → " + song.title + " · " + song.artist : ""));
+      }
       if (result.status === "fulfilled" && result.value) {
         const key = recordingKey(result.value);
         if (!picks.has(key)) picks.set(key, result.value);
@@ -860,26 +1005,62 @@ export async function resolveAiSongQueries(
   return [...picks.values()].slice(0, targetCount);
 }
 
+function namedResult(request: NonNullable<ReturnType<typeof namedRequest>>, matches: Song[], ready?: (plan: AiMusicPlan) => void) {
+  const first = matches[0];
+  const action = !first ? "chat" : !request.artist && matches.length > 1 ? "suggest_songs" : request.action;
+  const songs = action === "suggest_songs" ? matches : matches.slice(0, 1);
+  const reply = !first ? "I could not verify that track. Please check the title and artist."
+    : action === "play_song" ? "Playing " + first.title + " by " + first.artist + "."
+    : action === "queue_song" ? "Adding " + first.title + " to Up Next."
+    : matches.length > 1 ? "Which version of " + first.title + " would you like?"
+    : "I found " + first.title + " by " + first.artist + ".";
+  const plan: AiMusicPlan = { action, reply, queries: [] };
+  ready?.(plan);
+  return { plan, songs };
+}
+
 export async function askMavrixfyMusic(
-  params: Parameters<typeof askMavrixfyAi>[0] & { onPlanReady?: (plan: AiMusicPlan) => void }
+  params: Parameters<typeof askMavrixfyAi>[0] & { localChartUrl?: string; onPlanReady?: (plan: AiMusicPlan) => void }
 ) {
+  const trace = __DEV__ ? params.onTrace : undefined;
+  const help = appHelp(params.prompt.trim());
+  if (help) {
+    trace?.("App help", "Verified local guide");
+    params.onPlanReady?.(help);
+    return { plan: help, songs: [] as Song[] };
+  }
+  const named = namedRequest(params.prompt);
   const fact = songFactRequest(params.prompt);
   const bareTitle = bareSongTitle(params.prompt);
-  const titleLookup = fact ?? (bareTitle ? { title: bareTitle, artist: undefined } : undefined);
+  const titleLookup = fact ?? named ?? (bareTitle ? { title: bareTitle, artist: undefined } : undefined);
   const baseUrl = titleLookup ? params.baseUrl : requireAssistantUrl(params.baseUrl);
   params.onProgress?.("checking-catalog");
-  const catalog = await retrieveCatalog(
-    titleLookup ? [[titleLookup.title, titleLookup.artist].filter(Boolean).join(" ")] :
+  const terms = __DEV__ && params.localChartUrl ? [] : titleLookup ? [[titleLookup.title, titleLookup.artist].filter(Boolean).join(" ")] :
       catalogSearchTerms(redactContactDetails(params.prompt), params.languages, params.history?.map(turn => ({
         ...turn, content: redactContactDetails(turn.content),
-      })), params.currentSongTitle, params.tasteProfile),
+      })), params.currentSongTitle, params.tasteProfile);
+  trace?.("Catalog queries", terms.join(" · ") || "No initial terms");
+  const catalog = await retrieveCatalog(terms,
     titleLookup ? undefined : params.languages,
     params.signal,
     titleLookup,
   );
   if (params.signal?.aborted) throw new Error("Request cancelled.");
+  trace?.("Catalog results", catalog.length + " candidates");
+  if (params.tasteProfile && personalMixRequest(params.prompt)) {
+    const songs = personalMix(catalog, params.tasteProfile, params.voiceMode ? 8 : 12);
+    if (songs.length >= 3) {
+      const plan: AiMusicPlan = { action: "suggest_songs", playlistTitle: "Your Mav mix",
+        reply: "I picked " + songs.length + " songs using your music preferences.", queries: [] };
+      trace?.("Personal mix", songs.length + " catalog matches · no model request");
+      params.onPlanReady?.(plan);
+      return { plan, songs };
+    }
+  }
   if (titleLookup && catalog.length > 0) {
+    trace?.("Direct match", "No model request");
     const song = catalog[0];
+    if (named) return namedResult(named, catalog, params.onPlanReady);
     const reply = fact
       ? answerSongFact(song, fact.fact)
       : catalog.length > 1
@@ -902,19 +1083,65 @@ export async function askMavrixfyMusic(
     params.onPlanReady?.(plan);
     return { plan, songs: catalog };
   }
+  if (named?.artist) return namedResult(named, [], params.onPlanReady);
   if (fact) {
     const plan: AiMusicPlan = { action: "chat", reply: `I couldn't verify ${fact.title} in the catalog. Try the exact title and artist.`, queries: [] };
     params.onPlanReady?.(plan);
     return { plan, songs: [] as Song[] };
   }
-  const modelPlan = await askMavrixfyAi({ ...params, baseUrl, appContext: true, catalog });
+  let modelPlan: AiMusicPlan;
+  if (__DEV__ && params.localChartUrl) {
+    trace?.("Local browser backend", params.localChartUrl);
+    params.onProgress?.("checking-chart");
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    params.signal?.addEventListener("abort", abort, { once: true });
+    const timer = setTimeout(abort, 25000);
+    try {
+      const request = params.fetchImpl ?? (await import("expo/fetch")).fetch;
+      const response = await request(params.localChartUrl, {
+        method: "POST", headers: { Accept: "application/x-ndjson" }, signal: controller.signal,
+      });
+      if (!response.ok || !response.headers.get("content-type")?.includes("ndjson")) {
+        trace?.("Local search offline", "Restart Expo after installing the browser backend.");
+        throw new Error("Restart Expo to load local browser search.");
+      }
+      modelPlan = await readChatStream(response, params.onProgress, trace);
+      if (!modelPlan.liveProvider || !modelPlan.sources?.length) throw new Error("Missing chart sources");
+    } catch (err) {
+      if (params.signal?.aborted) throw err;
+      trace?.("Browser search unavailable", "No verified chart response");
+      if (!await params.getGeminiKey?.()) {
+        throw new AiChatRequestError("Could not reach the local charts. Check the Expo connection and try again.", "LOCAL_CHART_OFFLINE");
+      }
+      trace?.("Gemini fallback", "Requesting a sourced web search using your saved key");
+      modelPlan = await askMavrixfyAi({ ...params, baseUrl, appContext: true,
+        history: undefined, currentSongTitle: undefined, tasteProfile: undefined,
+        prompt: "Search Google for current India music charts: " + params.prompt });
+      if (!modelPlan.liveProvider || !modelPlan.sources?.length) {
+        modelPlan = { action: "chat", reply: "I couldn't verify a current India chart. Try again later.", queries: [] };
+      }
+    } finally {
+      clearTimeout(timer);
+      params.signal?.removeEventListener("abort", abort);
+    }
+  } else {
+    modelPlan = await askMavrixfyAi({ ...params, baseUrl, appContext: true, catalog });
+  }
+  if (trace) {
+    trace("Response", [modelPlan.action, modelPlan.liveProvider, modelPlan.searchDurationMs != null ? modelPlan.searchDurationMs + "ms search" : ""].filter(Boolean).join(" · "));
+    for (const query of modelPlan.searchQueries ?? []) trace("Google query", query);
+    for (const source of modelPlan.sources ?? []) trace("Source · " + source.title, source.url.split(/[?#]/)[0]);
+    if (modelPlan.liveProvider) trace("Returned text", modelPlan.reply);
+    if (modelPlan.queries.length) trace("Parsed tracks", modelPlan.queries.join("\n"));
+  }
   if (modelPlan.liveProvider && modelPlan.sources?.length) {
     const livePlan = { ...modelPlan, action: "suggest_songs" as const };
     params.onPlanReady?.(livePlan);
     params.onProgress?.("matching-tracks");
     const songs = await resolveAiSongQueries(modelPlan.queries, undefined, params.signal, {
       targetCount: Math.min(params.voiceMode ? 8 : 20, requestedSongCount(params.prompt, "suggest_songs")),
-      live: true, liveTracks: modelPlan.liveTracks,
+      live: true, onTrace: trace, liveTracks: modelPlan.liveTracks,
     });
     return { plan: livePlan, songs };
   }
@@ -938,13 +1165,13 @@ export async function askMavrixfyMusic(
   }
   if (selected.size < targetCount) {
     if (modelPlan.queries.length) params.onProgress?.("matching-tracks");
-    const matches = await resolveAiSongQueries(modelPlan.queries, params.languages, params.signal, { targetCount, catalog });
+    const matches = await resolveAiSongQueries(modelPlan.queries, params.languages, params.signal, { targetCount, catalog, onTrace: trace });
     for (const song of matches) {
       const key = recordingKey(song);
       if (!selected.has(key)) selected.set(key, song);
     }
   }
-  if (action !== "play_song" && action !== "queue_song" && selected.size === 0) {
+  if (action !== "play_song" && action !== "queue_song" && selected.size === 0 && !modelPlan.queries.length && !modelPlan.songIds?.length) {
     for (const song of catalog) {
       if (selected.size >= targetCount) break;
       const key = recordingKey(song);
@@ -952,6 +1179,9 @@ export async function askMavrixfyMusic(
     }
   }
   const songs = [...selected.values()].slice(0, targetCount);
+  if (named && songs.length && !matchesSong(songs[0], named.title)) {
+    return { plan: { ...plan, action: "suggest_songs" as const, reply: "Did you mean " + songs[0].title + " by " + songs[0].artist + "?" }, songs };
+  }
   if (!songs.length) {
     return {
       plan: {
@@ -1042,23 +1272,26 @@ async function postWithTimeoutAndRetry(
   timeoutMessage: string,
   fallbackError: string
 ): Promise<Response> {
+  if ((headers["X-Gemini-API-Key"] || headers.Authorization) && !url.startsWith("https://")) {
+    throw new AiChatRequestError("Voice credentials require HTTPS.", "AI_PERSONAL_KEY_UNSUPPORTED");
+  }
   let response: Response | null = null;
   let lastError: unknown;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       response = await fetchWithTimeout(
         url,
-        { method: "POST", headers, body },
+        { method: "POST", headers, body, redirect: "error" },
         signal,
         timeoutMs,
         timeoutMessage
       );
-      if (response.ok || (response.status < 500 && response.status !== 429) || attempt === 1) {
+      if (response.ok || response.status < 500 || attempt === 1 || response.status === 503) {
         return response;
       }
     } catch (err) {
       lastError = err;
-      if (signal?.aborted || !isTransientFetchError(err) || attempt === 1) {
+      if (signal?.aborted || err instanceof AiChatRequestError || !isTransientFetchError(err) || attempt === 1) {
         throw err;
       }
     }
@@ -1170,6 +1403,7 @@ export async function askMavrixfyVoiceAudio(params: {
   signal?: AbortSignal;
   getGeminiKey?: () => Promise<string | null>;
   getIdToken?: () => Promise<string | null>;
+  localChartUrlFor?: (prompt: string) => string | undefined;
   onPlanReady?: (transcript: string, plan: AiMusicPlan) => void;
 }): Promise<{ transcript: string; plan: AiMusicPlan; songs: Song[] }> {
   const baseUrl = requireAssistantUrl(params.baseUrl);
@@ -1185,12 +1419,10 @@ export async function askMavrixfyVoiceAudio(params: {
       languages: (params.languages?.length ? params.languages : ["Hindi", "English"]).slice(0, 6).join(", "),
       context: {
         voiceMode: true,
+        app: APP_GUIDE,
         ...(params.currentSongTitle ? { currentSong: params.currentSongTitle.slice(0, 240) } : {}),
         ...(params.tasteProfile ? {
-          tasteProfile: {
-            topArtists: params.tasteProfile.topArtists?.slice(0, 8),
-            dominantLanguages: params.tasteProfile.dominantLanguages?.slice(0, 5),
-          },
+          tasteProfile: tasteContext(params.tasteProfile),
         } : {}),
         ...(params.history?.length ? {
           history: params.history.slice(-4).map(turn => ({
@@ -1215,6 +1447,9 @@ export async function askMavrixfyVoiceAudio(params: {
       ? errPayload.error.trim()
       : "Mavrixfy AI could not complete the request.";
     const code = typeof errPayload.code === "string" ? errPayload.code : undefined;
+    if (!code && response.status >= 500) {
+      throw new AiChatRequestError("Voice service could not process the audio. Try typing the song title.", "VOICE_SERVICE_ERROR");
+    }
     throw new AiChatRequestError(message, code);
   }
 
@@ -1228,25 +1463,177 @@ export async function askMavrixfyVoiceAudio(params: {
     };
   }
 
+  return resolveVoiceTurn(transcript, raw, params);
+}
+
+export async function resolveVoiceTurn(transcript: string, raw: Record<string, unknown>,
+  params: Parameters<typeof askMavrixfyVoiceAudio>[0]) {
+  const finish = (plan: AiMusicPlan, songs: Song[]) => {
+    if (params.signal?.aborted) throw new Error("Request cancelled.");
+    params.onPlanReady?.(transcript, plan);
+    return { transcript, plan, songs };
+  };
+  const help = appHelp(transcript);
+  if (help) return finish(help, []);
+  const localChartUrl = __DEV__ ? params.localChartUrlFor?.(transcript) : undefined;
+  if (localChartUrl || (raw.liveSearch && typeof raw.liveSearch === "object")) {
+    const result = await askMavrixfyMusic({ prompt: transcript, localChartUrl, voiceMode: true,
+      signal: params.signal, getGeminiKey: params.getGeminiKey, getIdToken: params.getIdToken,
+      history: params.history, languages: params.languages, baseUrl: params.baseUrl });
+    if (!result.plan.liveProvider || !result.plan.sources?.length) {
+      return finish({ action: "chat", reply: "I couldn't verify current results for that search.", queries: [] }, []);
+    }
+    return finish(result.plan, result.songs);
+  }
+  const named = namedRequest(transcript);
+  if (named) {
+    const matches = await retrieveCatalog([[named.title, named.artist].filter(Boolean).join(" ")], undefined, params.signal, named);
+    if (matches.length || named.artist) {
+      const result = namedResult(named, matches);
+      return finish(result.plan, result.songs);
+    }
+  }
   const modelPlan = normalizeAiPlanObject(raw);
   const requestedAction = requestedPlaybackAction(transcript);
+  if (named && !modelPlan.queries.length) return finish(namedResult(named, []).plan, []);
   const action = (modelPlan.action === "play_song" || modelPlan.action === "queue_song") && modelPlan.action !== requestedAction
     ? "suggest_songs"
     : modelPlan.action;
   const plan: AiMusicPlan = { ...modelPlan, action };
 
-  params.onPlanReady?.(transcript, plan);
-
-  if (action === "chat" || !plan.queries.length) {
-    return { transcript, plan, songs: [] };
-  }
-
+  if (action === "chat" && !named) return finish(plan, []);
   const targetCount = Math.min(requestedSongCount(transcript, action), 8);
-  try {
-    const songs = await resolveAiSongQueries(plan.queries, params.languages, params.signal, { targetCount });
-    return { transcript, plan, songs };
-  } catch (err) {
-    if (params.signal?.aborted || isAbortLikeError(err)) throw err;
-    return { transcript, plan, songs: [] };
+  const songs = await resolveAiSongQueries(plan.queries, params.languages, params.signal, { targetCount });
+  if (!songs.length) {
+    return finish({ action: "chat", reply: "I couldn't match that song. Can you say the title and artist?", queries: [] }, []);
   }
+  if (named && !matchesSong(songs[0], named.title)) {
+    return finish({ action: "suggest_songs", reply: "Did you mean " + songs[0].title + " by " + songs[0].artist + "?", queries: plan.queries }, songs);
+  }
+  if (named) {
+    const result = namedResult(named, songs);
+    return finish(result.plan, result.songs);
+  }
+  return finish(plan, songs);
+}
+
+export async function askMavrixfyLocalSearch(params: {
+  prompt: string;
+  languages?: readonly string[];
+  currentSongTitle?: string;
+  history?: readonly AiChatTurn[];
+  tasteProfile?: AiUserTasteProfile;
+  excludeSongs?: readonly Song[];
+  limit?: number;
+  signal?: AbortSignal;
+  onProgress?: (stage: AiChatStage) => void;
+}): Promise<{ plan: AiMusicPlan; songs: Song[] }> {
+  const prompt = params.prompt.trim();
+  const help = appHelp(prompt);
+  if (help) return { plan: help, songs: [] };
+
+  const named = namedRequest(prompt);
+  const fact = songFactRequest(prompt);
+  const bareTitle = bareSongTitle(prompt);
+  const titleLookup = fact ?? named ?? (bareTitle ? { title: bareTitle, artist: undefined } : undefined);
+  const isPlaylist = /\b(playlist|mix)\b/i.test(prompt);
+  const targetCount = params.limit ?? requestedSongCount(prompt, isPlaylist ? "create_playlist" : "suggest_songs");
+
+  params.onProgress?.("checking-catalog");
+  const terms = titleLookup
+    ? [[titleLookup.title, titleLookup.artist].filter(Boolean).join(" ")]
+    : catalogSearchTerms(
+      redactContactDetails(prompt),
+      params.languages,
+      params.history?.map(turn => ({ ...turn, content: redactContactDetails(turn.content) })),
+      params.currentSongTitle,
+      params.tasteProfile
+    );
+
+  let catalog = await retrieveCatalog(
+    terms.length ? terms : [prompt],
+    titleLookup ? undefined : params.languages,
+    params.signal,
+    titleLookup
+  );
+  if (params.signal?.aborted) throw new Error("Request cancelled.");
+
+  if (!catalog.length && prompt && !titleLookup) {
+    const fallback = await searchRepository(
+      prompt,
+      "songs",
+      params.signal,
+      undefined,
+      params.languages?.length ? { preferredLanguages: [...params.languages] } : undefined
+    ).catch(() => ({ songs: [] as Song[] }));
+    catalog = fallback.songs;
+  }
+
+  if (params.excludeSongs?.length) {
+    const excludeIds = new Set(params.excludeSongs.map(s => s.id));
+    const excludeKeys = new Set(params.excludeSongs.map(recordingKey));
+    catalog = catalog.filter(s => !excludeIds.has(s.id) && !excludeKeys.has(recordingKey(s)));
+  }
+
+  if (params.tasteProfile && personalMixRequest(prompt) && catalog.length) {
+    const picked = personalMix(catalog, params.tasteProfile, Math.min(targetCount || 12, 30));
+    if (picked.length >= 1) {
+      return {
+        plan: {
+          action: "suggest_songs",
+          playlistTitle: "Your Mav mix",
+          reply: `Picked ${picked.length} ${picked.length === 1 ? "song" : "songs"} from your music preferences.`,
+          queries: [],
+        },
+        songs: picked,
+      };
+    }
+  }
+
+  if (titleLookup) {
+    if (named) return namedResult(named, catalog);
+    if (fact) {
+      if (catalog.length) {
+        return {
+          plan: { action: "suggest_songs", reply: answerSongFact(catalog[0], fact.fact), queries: [] },
+          songs: catalog.slice(0, 1),
+        };
+      }
+      return {
+        plan: { action: "chat", reply: `I couldn't verify ${fact.title} in the catalog. Try the exact title and artist.`, queries: [] },
+        songs: [],
+      };
+    }
+    if (catalog.length) {
+      const first = catalog[0];
+      return {
+        plan: {
+          action: "suggest_songs",
+          playlistTitle: catalog.length > 1 ? "Song matches" : "Song match",
+          reply: catalog.length > 1 ? `I found ${catalog.length} songs titled ${first.title}.` : `I found ${first.title} by ${first.artist}.`,
+          queries: [],
+        },
+        songs: catalog.slice(0, Math.max(1, targetCount || 10)),
+      };
+    }
+  }
+
+  const finalSongs = catalog.slice(0, Math.min(Math.max(1, targetCount || 12), 30));
+  if (!finalSongs.length) {
+    return {
+      plan: { action: "chat", reply: `No songs found for "${prompt}". Try a song title, artist, or mood.`, queries: [] },
+      songs: [],
+    };
+  }
+
+  const cleanTitle = prompt.length > 36 ? prompt.slice(0, 36).trim() : prompt;
+  return {
+    plan: {
+      action: isPlaylist ? "create_playlist" : "suggest_songs",
+      playlistTitle: cleanTitle.charAt(0).toUpperCase() + cleanTitle.slice(1),
+      reply: `Found ${finalSongs.length} ${finalSongs.length === 1 ? "song" : "songs"} for "${prompt}".`,
+      queries: [],
+    },
+    songs: finalSongs,
+  };
 }
