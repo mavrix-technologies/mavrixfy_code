@@ -620,6 +620,7 @@ function resolveMediaStream(videoId: string, quality: string, id: string, video 
       const failures: string[] = [];
       let lastFailure: YouTubeExtractionError | undefined;
       let recoveryUsed = false;
+      const forbiddenRefreshUsed = new Set<StreamClient>();
       const lane = video ? "video" : "audio";
       // Direct clients already supply usable URLs. Only ciphered formats need
       // player preparation; don't rewrite the signed direct URL on Hermes.
@@ -796,7 +797,21 @@ function resolveMediaStream(videoId: string, quality: string, id: string, video 
               throw failure;
             }
             if (failure.code === "RATE_LIMITED") throw failure;
-            if (["MEDIA_FORBIDDEN", "NETWORK_TIMEOUT", "NETWORK_ERROR"].includes(failure.code)) {
+            if (failure.code === "MEDIA_FORBIDDEN") {
+              if (forbiddenRefreshUsed.has(client)) {
+                // This client has already received one fresh signed URL. Keep
+                // moving through the compatible clients instead of failing the
+                // song before an alternate YouTube profile can play it.
+                lastFailure = failure;
+                failures.push(`${client}: ${safeError(failure)}`);
+                continue;
+              }
+              forbiddenRefreshUsed.add(client);
+              await recoveryDelay(signal); check();
+              attempt--;
+              continue;
+            }
+            if (["NETWORK_TIMEOUT", "NETWORK_ERROR"].includes(failure.code)) {
               if (recoveryUsed) { failure.retryExhausted = true; throw failure; }
               recoveryUsed = true;
               await recoveryDelay(signal); check();
@@ -809,7 +824,9 @@ function resolveMediaStream(videoId: string, quality: string, id: string, video 
           }
         }
       }
-      throw new YouTubeExtractionError(lastFailure?.code || "UNAVAILABLE", lastFailure?.stage || "player",
-        `${video ? "Video" : "Audio"} unavailable. ${failures.join("; ")}`);
+      const finalFailure = new YouTubeExtractionError(lastFailure?.code || "UNAVAILABLE", lastFailure?.stage || "player",
+        `${video ? "Video" : "Audio"} unavailable. ${failures.join("; ")}`, lastFailure?.httpStatus);
+      if (lastFailure?.code === "MEDIA_FORBIDDEN") finalFailure.retryExhausted = true;
+      throw finalFailure;
     });
 }

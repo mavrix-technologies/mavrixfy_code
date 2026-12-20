@@ -382,6 +382,16 @@ test("media 403 resolves one fresh URL on the same session and client", async ()
   assert.deepEqual(f.cancelledBodies, [403, 200]);
 });
 
+test("a persistent 403 on one YouTube profile continues to the next compatible profile", async () => {
+  const f = fixture({ platform: "ios", info: async videoId => ({ playability_status: { status: "OK" }, streaming_data: {
+    adaptive_formats: [{ has_audio: true, has_video: false, mime_type: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 128000,
+      url: `https://rr1.googlevideo.com/videoplayback?expire=2000&id=${videoId}` }],
+  } }), fetchStatus: options => options.headers["User-Agent"] === "VISIONOS" ? 403 : 200 });
+  const stream = await f.api.resolveStream("abcdefghijk", "medium", "stream");
+  assert.equal(stream.clientProfile, "ANDROID_VR");
+  assert.deepEqual(f.cancelledBodies, [403, 403, 200]);
+});
+
 test("a non-audio response tries the next compatible format before another client", async () => {
   const formats = [256000, 128000].map(bitrate => ({ has_audio: true, has_video: false,
     mime_type: "audio/mp4", bitrate, url: `https://rr1.googlevideo.com/videoplayback?expire=2000&bitrate=${bitrate}` }));
@@ -415,8 +425,8 @@ test("persistent access rejection stays bounded and leaves no retry loop", async
   await assert.rejects(f.api.resolveStream("abcdefghijk", "medium", "stream"), error =>
     error.code === "MEDIA_FORBIDDEN" && error.stage === "media" && error.httpStatus === 403 && error.retryExhausted);
   assert.equal(f.sessionOptions.length, 1);
-  assert.equal(f.requests.length, 2);
-  assert.deepEqual(f.clients, ["VISIONOS", "VISIONOS"]);
+  assert.equal(f.requests.length, 8);
+  assert.deepEqual(f.clients, ["VISIONOS", "VISIONOS", "ANDROID_VR", "ANDROID_VR", "TV", "TV", "WEB", "WEB"]);
 });
 
 test("hung media validation aborts and retries once on the same initialized client", async () => {
