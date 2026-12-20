@@ -6,7 +6,6 @@ export const QUALITY_OPTIONS: { label: string; value: AppSettings["streamingQual
   { label: "Low", value: "low" },
   { label: "Medium", value: "medium" },
   { label: "High", value: "high" },
-  { label: "Lossless", value: "lossless" },
 ];
 
 export const SMART_AUTOPLAY_OPTIONS: { label: string; value: AppSettings["smartAutoplayMode"] }[] = [
@@ -44,7 +43,6 @@ export const DOWNLOAD_QUALITY_OPTIONS: {
   { label: "Low", value: "low" },
   { label: "Medium", value: "medium" },
   { label: "High", value: "high" },
-  { label: "Lossless", value: "lossless" },
 ];
 
 export const CROSSFADE_OPTIONS: {

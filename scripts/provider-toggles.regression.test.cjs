@@ -33,7 +33,7 @@ test('removed provider switches cannot survive settings migration or a subsequen
   keys.forEach(key => assert.equal(key in JSON.parse(stored), false));
 });
 
-test('YouTube catalog tracks prefer YouTube and retain JioSaavn recovery for stream failures', async () => {
+test('YouTube catalog tracks prefer a matched JioSaavn source at every quality and fall back to YouTube when missing', async () => {
   const calls = [];
   const resolver = load('src/services/audio/PlayerPlaybackResolver.ts', {
     'react-native': { Platform: { OS: 'ios' } },
@@ -46,12 +46,12 @@ test('YouTube catalog tracks prefer YouTube and retain JioSaavn recovery for str
     '@/utils/timeFormatters': { toDurationSeconds: Number }, 'expo-network': {}, 'expo-file-system/legacy': {},
     './NativePlaybackPlayer': {},
   });
-  assert.equal((await resolver.getRequestedQualityPreference()).preferJioSaavn, false);
+  assert.equal((await resolver.getRequestedQualityPreference()).preferJioSaavn, true);
   const song = { id: 'youtube_abcdefghijk', source: 'youtube', title: 'Song', artist: 'Artist', duration: 180 };
   await resolver.resolvePlaybackUrlWithDetails(song, 'high');
   await resolver.resolvePlaybackUrlWithDetails(song, 'low');
-  assert.equal(calls[0][2], false);
-  assert.equal(calls[1][2], false);
+  assert.equal(calls[0][2], true);
+  assert.equal(calls[1][2], true);
 });
 
 test('profile removes only the provider/preference switches and keeps unrelated playback controls', () => {

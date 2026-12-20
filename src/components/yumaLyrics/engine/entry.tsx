@@ -46,6 +46,7 @@ function App() {
 }
 
 window.addEventListener('message', event => {
+  if (event.source !== window.parent) return;
   try {
     const message = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
     if (message?.type === 'frame') window.yumaLyricsUpdate?.(message.frame);

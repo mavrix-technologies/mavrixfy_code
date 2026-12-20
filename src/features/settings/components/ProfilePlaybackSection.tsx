@@ -85,11 +85,6 @@ export function ProfilePlaybackSection({
             loadingValue={loadingQuality}
             onChange={onQualityChange}
           />
-          {settings.streamingQuality === "lossless" && (
-            <Text style={styles.rowSubtitle}>
-              {settings.dataSaverEnabled ? "Data Saver is using Low for streaming." : "Streams FLAC when available and uses a compatible format for other tracks."}
-            </Text>
-          )}
         </View>
 
         {/* Download Quality */}
@@ -105,9 +100,6 @@ export function ProfilePlaybackSection({
             value={settings.downloadQuality}
             onChange={(val) => updateSettings({ downloadQuality: val })}
           />
-          {settings.downloadQuality === "lossless" && (
-            <Text style={styles.rowSubtitle}>Downloads FLAC when the track allows it.</Text>
-          )}
         </View>
 
         {/* Download on Wi-Fi Only */}

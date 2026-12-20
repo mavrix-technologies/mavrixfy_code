@@ -502,14 +502,14 @@ export async function getSettings(): Promise<AppSettings> {
     equalizer: normalizeEqualizer(saved.equalizer),
     hapticsEnabled: Boolean(saved.hapticsEnabled),
     streamingQuality: saved.streamingQuality === "auto" || saved.streamingQuality === "low" || saved.streamingQuality === "medium" ||
-      saved.streamingQuality === "high" || saved.streamingQuality === "lossless" ? saved.streamingQuality : DEFAULT_SETTINGS.streamingQuality,
+      saved.streamingQuality === "high" ? saved.streamingQuality : DEFAULT_SETTINGS.streamingQuality,
 
     highQualityUnlocked: saved.highQualityUnlocked !== undefined ? Boolean(saved.highQualityUnlocked) : DEFAULT_SETTINGS.highQualityUnlocked,
     videoBackgroundQuality: normalizeYouTubeVideoQuality(saved.videoBackgroundQuality),
     smartAutoplayEnabled: saved.smartAutoplayEnabled !== undefined ? Boolean(saved.smartAutoplayEnabled) : DEFAULT_SETTINGS.smartAutoplayEnabled,
     smartAutoplayMode: normalizeSmartAutoplayMode(saved.smartAutoplayMode),
     miniPlayerSecondaryControl: normalizeMiniPlayerSecondaryControl(saved.miniPlayerSecondaryControl),
-    downloadQuality: (saved.downloadQuality === "low" || saved.downloadQuality === "medium" || saved.downloadQuality === "high" || saved.downloadQuality === "lossless") ? saved.downloadQuality : DEFAULT_SETTINGS.downloadQuality,
+    downloadQuality: (saved.downloadQuality === "low" || saved.downloadQuality === "medium" || saved.downloadQuality === "high") ? saved.downloadQuality : DEFAULT_SETTINGS.downloadQuality,
     downloadWifiOnly: saved.downloadWifiOnly !== undefined ? Boolean(saved.downloadWifiOnly) : DEFAULT_SETTINGS.downloadWifiOnly,
     dataSaverEnabled: Boolean(saved.dataSaverEnabled),
     crossfade: typeof saved.crossfade === "number" ? Math.max(0, Math.min(12, saved.crossfade)) : DEFAULT_SETTINGS.crossfade,

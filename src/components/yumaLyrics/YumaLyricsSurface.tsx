@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { StyleSheet } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import type { ParsedTtmlLyrics } from './engine/lyricsTypes';
@@ -20,7 +20,7 @@ export const YumaLyricsSurface = memo(function YumaLyricsSurface(props: YumaLyri
   const ready = useRef(false);
   const sentDocument = useRef<ParsedTtmlLyrics | null>(null);
   const latest = useRef(props);
-  latest.current = props;
+  useLayoutEffect(() => { latest.current = props; }, [props]);
   const send = useCallback((full = false) => {
     if (!ready.current) return;
     const p = latest.current;

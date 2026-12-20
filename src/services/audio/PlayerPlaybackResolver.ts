@@ -177,9 +177,9 @@ export async function getRequestedQualityPreference(override?: StreamingQuality)
         unlocked: Storage.isHighQualityEntitled(settings),
         dataSaver: settings.dataSaverEnabled,
         cachedAt: now,
-        // YouTube catalog tracks should play their YouTube stream first.
-        // JioSaavn remains an explicit recovery source when YouTube fails.
-        preferJioSaavn: false,
+        // Prefer a matched JioSaavn recording for quality; YouTube remains the
+        // fallback when no verified JioSaavn recording is available.
+        preferJioSaavn: true,
       };
       cachedQualityPreference = preference;
     }
@@ -193,7 +193,7 @@ export async function getRequestedQualityPreference(override?: StreamingQuality)
   } catch (e) {
     logger.error("[Player] Failed to determine streaming quality preference", e);
     const effective = override === "low" ? "low" : "medium";
-    return { requested: override ?? "auto", effective, lossyQuality: effective, unlocked: false, preferJioSaavn: false };
+    return { requested: override ?? "auto", effective, lossyQuality: effective, unlocked: false, preferJioSaavn: true };
   }
 }
 
@@ -286,7 +286,7 @@ async function resolvePlaybackRendition(
   // An opt-in recording match may supply the audio; song identity stays unchanged.
   if (isYouTubeSong(song)) {
     if (forcedQuality) invalidateYouTubeStream(song);
-    const stream = await resolveYouTubeStream(song, lossyQuality, lossyQuality !== "low" && preferJioSaavn, signal);
+    const stream = await resolveYouTubeStream(song, lossyQuality, preferJioSaavn, signal);
     const playableUrl = readAudioCandidate(stream.url);
     if (!playableUrl || isAudioPreviewUrl(playableUrl)) throw new Error("The music provider returned an invalid audio source.");
     const bitrate = Number.isFinite(stream.bitrate) && stream.bitrate > 0 ? Math.round(stream.bitrate / 1000) : 0;

@@ -63,7 +63,7 @@ export function useSearchEngine(params: { q?: string | string[]; name?: string |
     submittedQuery,
   } = state;
   const [recentSearches, setRecentSearches] = useState<RecentSearchItem[]>([]);
-  const [suggestions, setSuggestions] = useState<string[]>([]);
+  const [suggestionResult, setSuggestionResult] = useState<{ query: string; items: string[] } | null>(null);
   const historyRevision = useRef(0);
 
   const {
@@ -126,7 +126,6 @@ export function useSearchEngine(params: { q?: string | string[]; name?: string |
     if (!isSearchMode || submittedQuery || !trimmed || !isOnline) {
       activeSuggestionAbortRef.current?.abort();
       activeSuggestionAbortRef.current = null;
-      setSuggestions([]);
       return;
     }
 
@@ -139,11 +138,11 @@ export function useSearchEngine(params: { q?: string | string[]; name?: string |
         try {
           const next = await searchYouTubeSuggestions?.(trimmed, controller.signal);
           if (!controller.signal.aborted && Array.isArray(next)) {
-            setSuggestions(next);
+            setSuggestionResult({ query: trimmed, items: next });
           }
         } catch {
           if (!controller.signal.aborted) {
-            setSuggestions([]);
+            setSuggestionResult({ query: trimmed, items: [] });
           }
         } finally {
           if (activeSuggestionAbortRef.current === controller) {
@@ -161,6 +160,11 @@ export function useSearchEngine(params: { q?: string | string[]; name?: string |
       }
     };
   }, [isOnline, isSearchMode, query, submittedQuery]);
+
+  const suggestionQuery = query.trim();
+  const suggestions = isSearchMode && !submittedQuery && isOnline && suggestionQuery && suggestionResult?.query === suggestionQuery
+    ? suggestionResult.items
+    : [];
 
   useFocusEffect(
     useCallback(() => {

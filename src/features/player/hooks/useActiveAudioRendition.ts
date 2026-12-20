@@ -11,24 +11,26 @@ export function useActiveAudioRendition(enabled: boolean, trackId?: string, expe
   const key = enabled && hasNativeAudioDiagnostics && focused && foreground && trackId ? JSON.stringify([trackId, expectedUrl, status]) : null;
 
   useEffect(() => {
-    if (!key) {
-      setSample(null);
-      return;
-    }
     let disposed = false;
-    let timer: ReturnType<typeof setTimeout>;
-    const refresh = async () => {
-      try {
-        const audio = await getActiveAudioRendition();
-        if (!disposed) setSample(audio && audio.trackId === trackId ? { key, audio } : null);
-      } catch {
-        if (!disposed) setSample(null);
-      } finally {
-        if (!disposed) timer = setTimeout(refresh, 2000);
-      }
-    };
-    void refresh();
-    return () => { disposed = true; clearTimeout(timer); };
+    let interval: ReturnType<typeof setInterval> | undefined;
+    if (key) {
+      let requestActive = false;
+      const refresh = async () => {
+        if (requestActive) return;
+        requestActive = true;
+        try {
+          const audio = await getActiveAudioRendition();
+          if (!disposed) setSample(audio && audio.trackId === trackId ? { key, audio } : null);
+        } catch {
+          if (!disposed) setSample(null);
+        } finally {
+          requestActive = false;
+        }
+      };
+      void refresh();
+      interval = setInterval(() => { void refresh(); }, 2000);
+    }
+    return () => { disposed = true; if (interval !== undefined) clearInterval(interval); };
   }, [key, trackId]);
 
   return sample?.key === key ? sample.audio : null;

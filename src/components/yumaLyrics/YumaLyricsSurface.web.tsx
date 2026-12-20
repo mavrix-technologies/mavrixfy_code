@@ -1,4 +1,4 @@
-import { createElement, memo, useCallback, useEffect, useRef } from 'react';
+import { createElement, memo, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import type { YumaLyricsSurfaceProps } from './YumaLyricsSurface';
 import { YUMA_LYRICS_HTML } from './renderer.generated';
 
@@ -8,7 +8,7 @@ export const YumaLyricsSurface = memo(function YumaLyricsSurface(props: YumaLyri
   const ready = useRef(false);
   const sentDocument = useRef<YumaLyricsSurfaceProps['document'] | null>(null);
   const latest = useRef(props);
-  latest.current = props;
+  useLayoutEffect(() => { latest.current = props; }, [props]);
   const send = useCallback((full = false) => {
     if (!ready.current) return;
     const p = latest.current;

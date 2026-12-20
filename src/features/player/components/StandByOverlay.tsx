@@ -90,14 +90,14 @@ export const StandByOverlay = memo(function StandByOverlay(props: StandByOverlay
           <IconButton icon={props.transportActive ? "pause" : "play"} label={props.transportActive ? "Pause" : "Play"} size={42} onPress={() => run(props.onTogglePlay)} />
           <IconButton icon="play-forward" label="Next track" size={34} onPress={() => run(props.onSkipNext)} />
         </View>
-        {props.onChangeVolume && <View style={styles.volume}>
+        {props.onChangeVolume ? <View style={styles.volume}>
           <Ionicons name="volume-low" size={17} color={MUTED} />
           <View style={styles.volumeSlider}><PlayerSlider onDarkBackground capsuleOnly minimumValue={0} maximumValue={1} value={volume}
             fillColor="#FFFFFF" trackColor="rgba(255,255,255,0.25)" accessibilityLabel="Volume"
             onSlidingStart={props.onTouchActivity} onValueChange={value => { props.onTouchActivity(); if (Number.isFinite(value)) props.onChangeVolume?.(Math.max(0, Math.min(1, value))); }}
             onSlidingComplete={value => { if (Number.isFinite(value)) props.onChangeVolume?.(Math.max(0, Math.min(1, value))); }} /></View>
           <Ionicons name="volume-high" size={18} color={MUTED} />
-        </View>}
+        </View> : null}
         <View style={styles.footer}>
           <IconButton icon="chatbox-ellipses-outline" label="Show lyrics" onPress={() => choose("lyrics")} />
           <AudioOutputPicker color={MUTED} compact onTouchActivity={props.onTouchActivity} />
