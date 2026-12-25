@@ -149,20 +149,22 @@ const QueueHeader = React.memo(({ upcomingQueueLength, isShuffled, sleepTimer, o
           <Pressable
             style={({ pressed }) => [s.headerButton, isShuffled && s.headerButtonActive, pressed && s.rowPressed]}
             onPress={onShuffle}
+            hitSlop={6}
             accessibilityRole="button"
             accessibilityLabel="Shuffle queue"
             accessibilityState={{ selected: isShuffled }}
           >
-            <Ionicons name="shuffle" size={22} color={isShuffled ? Colors.primary : Colors.text} />
+            <Ionicons name="shuffle" size={16} color={isShuffled ? Colors.primary : Colors.text} />
             <Text style={[s.headerButtonLabel, isShuffled && s.headerButtonLabelActive]} numberOfLines={1}>Shuffle</Text>
           </Pressable>
           <Pressable
             style={({ pressed }) => [s.headerButton, sleepTimer && s.headerButtonActive, pressed && s.rowPressed]}
             onPress={onTimer}
+            hitSlop={6}
             accessibilityRole="button"
             accessibilityLabel={sleepTimer ? `Sleep timer: ${sleepTimer.label}` : "Sleep timer"}
           >
-            <Ionicons name="timer-outline" size={22} color={sleepTimer ? Colors.primary : Colors.text} />
+            <Ionicons name="timer-outline" size={16} color={sleepTimer ? Colors.primary : Colors.text} />
             <Text style={[s.headerButtonLabel, sleepTimer && s.headerButtonLabelActive]} numberOfLines={1}>
               {sleepTimer?.label ?? "Timer"}
             </Text>
@@ -183,7 +185,6 @@ const QueueNowPlaying = React.memo(
     nowPlaying,
     onPress,
   }: QueueNowPlayingProps) => {
-  const Colors = useAppColors();
   const s = useS();
     const { isPlaying } = usePlaybackPlayState();
     const { togglePlay } = usePlayerActions();
@@ -216,8 +217,8 @@ const QueueNowPlaying = React.memo(
           <PlayerPlayButton
             active={isPlaying}
             buttonSize={44}
-            iconSize={24}
-            onAccentColor={Colors.primary}
+            iconSize={22}
+            onAccentColor="#000000"
             style={s.playBtn}
             onPress={togglePlay}
             accessibilityLabel={isPlaying ? "Pause" : "Play"}

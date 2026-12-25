@@ -483,6 +483,9 @@ export function ImportSongsFileScreen() {
         style={styles.list}
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
+        initialNumToRender={12}
+        maxToRenderPerBatch={10}
+        windowSize={5}
         ListHeaderComponent={
           <>
             <LiquidGlassView borderRadius={14} glassStyle="clear" intensity={35} style={styles.fileInfoCard}>

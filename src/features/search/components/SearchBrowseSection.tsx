@@ -51,15 +51,36 @@ export function BrowseCategoryCard({
       onPress={handlePress}
     >
       <Text style={styles.browseCardTitle}>{category.title}</Text>
-      <Image
-        source={{ uri: category.imageUrl }}
-        style={[
-          styles.browseCardImage,
-          { transform: [{ rotate: `${CARD_ROTATION_PATTERN[index % CARD_ROTATION_PATTERN.length]}deg` }] },
-        ]}
-        contentFit="cover"
-        transition={100}
-      />
+      {category.imageUrl ? (
+        <Image
+          source={{ uri: category.imageUrl }}
+          style={[
+            styles.browseCardImage,
+            { transform: [{ rotate: `${CARD_ROTATION_PATTERN[index % CARD_ROTATION_PATTERN.length]}deg` }] },
+          ]}
+          contentFit="cover"
+          transition={100}
+        />
+      ) : (
+        <View
+          style={[
+            styles.browseCardImage,
+            {
+              alignItems: "center",
+              justifyContent: "center",
+              backgroundColor: "rgba(255,255,255,0.16)",
+              borderRadius: 12,
+              transform: [{ rotate: `${CARD_ROTATION_PATTERN[index % CARD_ROTATION_PATTERN.length]}deg` }],
+            },
+          ]}
+        >
+          <Ionicons
+            name={category.icon || "musical-notes-outline"}
+            size={34}
+            color="rgba(255,255,255,0.9)"
+          />
+        </View>
+      )}
     </Pressable>
   );
 }
@@ -184,6 +205,9 @@ export const SearchRecentSection = React.memo(function SearchRecentSection({
       scrollEventThrottle={16}
       data={recentSearches}
       keyExtractor={(item) => item.id}
+      initialNumToRender={12}
+      maxToRenderPerBatch={10}
+      windowSize={5}
       ListHeaderComponent={<Text style={styles.recentTitle}>Recent searches</Text>}
       ListFooterComponent={recentSearches.length ? (
         <Pressable accessibilityRole="button" accessibilityLabel="Clear recent searches" style={styles.recentRow} onPress={onClearRecentSearches}>
@@ -266,6 +290,9 @@ export const SearchSuggestionsSection = React.memo(function SearchSuggestionsSec
       scrollEventThrottle={16}
       data={suggestions}
       keyExtractor={(item) => item}
+      initialNumToRender={12}
+      maxToRenderPerBatch={10}
+      windowSize={5}
       renderItem={renderItem}
     />
   );

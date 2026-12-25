@@ -15,7 +15,8 @@
  */
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { normalizeApiUrl } from "./apiUrlPolicy";
+import { createListenerSet } from "@/utils/listenerSet";
+import { DEFAULT_API_URL, normalizeApiUrl } from "./apiUrlPolicy";
 import { firebaseConfig } from "./firebase";
 import { logger } from "./logger";
 
@@ -27,7 +28,7 @@ const STORAGE_KEY_LAST_FETCH = "@remote_config_last_fetch_ts";
 const FETCH_TTL_MS = __DEV__ ? 0 : 15 * 60 * 1000;
 
 // Built-in default — always resolves immediately so home content loads with zero delay.
-const BUILT_IN_DEFAULT_API_URL = "https://mavrixfy-song-api.vercel.app";
+const BUILT_IN_DEFAULT_API_URL = DEFAULT_API_URL;
 
 // In-memory resolved URLs — initialized synchronously so first API call is instant
 let resolvedMusicApiUrl: string =
@@ -44,7 +45,7 @@ type RemoteConfigListener = (config: {
   musicApiUrl: string;
   appApiUrl: string;
 }) => void;
-const listeners = new Set<RemoteConfigListener>();
+const listeners = createListenerSet<{ musicApiUrl: string; appApiUrl: string }>("RemoteConfig");
 
 // Hydrate cached values from AsyncStorage as early as possible
 void hydrateFromStorage();
@@ -77,16 +78,9 @@ function normalizeUrl(url: string): string {
 }
 
 function notifyListeners(): void {
-  const payload = {
+  listeners.notify({
     musicApiUrl: resolvedMusicApiUrl,
     appApiUrl: resolvedAppApiUrl,
-  };
-  listeners.forEach((listener) => {
-    try {
-      listener(payload);
-    } catch (e) {
-      logger.warn("[RemoteConfig] Listener error:", e);
-    }
   });
 }
 
@@ -94,9 +88,9 @@ function notifyListeners(): void {
  * Perform the official Firebase Remote Config client fetch.
  */
 async function performFetch(): Promise<boolean> {
-  const projectId = process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID || firebaseConfig?.projectId || "spotify-8fefc";
+  const projectId = process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID || firebaseConfig?.projectId;
   const apiKey = process.env.EXPO_PUBLIC_FIREBASE_API_KEY || firebaseConfig?.apiKey;
-  const appId = process.env.EXPO_PUBLIC_FIREBASE_APP_ID || firebaseConfig?.appId || "1:816396705670:web:005e724df7139772521607";
+  const appId = process.env.EXPO_PUBLIC_FIREBASE_APP_ID || firebaseConfig?.appId;
 
   if (!projectId || !apiKey) {
     logger.warn("[RemoteConfig] Missing Firebase projectId or apiKey, cannot fetch Remote Config.");
@@ -250,8 +244,5 @@ export function getRemoteConfigAppApiUrl(): string {
  * Subscribe to Remote Config updates.
  */
 export function addRemoteConfigListener(listener: RemoteConfigListener): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
+  return listeners.subscribe(listener);
 }

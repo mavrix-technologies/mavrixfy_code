@@ -1,5 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { doc, onSnapshot, setDoc } from "firebase/firestore";
+import { createListenerSet } from "@/utils/listenerSet";
 import { db } from "./firebase";
 import { logger } from "./logger";
 
@@ -39,7 +40,7 @@ let currentConfig: AppShowcaseConfig = { ...DEFAULT_SHOWCASE_CONFIG };
 let isInitialized = false;
 
 type ConfigListener = (config: AppShowcaseConfig) => void;
-const listeners = new Set<ConfigListener>();
+const listeners = createListenerSet<AppShowcaseConfig>("ShowcaseConfig");
 
 // Initial hydration from AsyncStorage
 void (async () => {
@@ -55,13 +56,7 @@ void (async () => {
 })();
 
 function notifyListeners(): void {
-  listeners.forEach((listener) => {
-    try {
-      listener(currentConfig);
-    } catch (e) {
-      logger.warn("[ShowcaseConfig] Listener error:", e);
-    }
-  });
+  listeners.notify(currentConfig);
 }
 
 function normalizeConfig(data: Record<string, unknown>): AppShowcaseConfig {
@@ -161,13 +156,11 @@ export function isAppShowcaseDevEnabled(): boolean {
 }
 
 export function subscribeAppShowcaseConfig(listener: ConfigListener): () => void {
-  listeners.add(listener);
+  const unsubscribe = listeners.subscribe(listener);
   try {
     listener(currentConfig);
   } catch (e) {
     logger.warn("[ShowcaseConfig] Initial listener error:", e);
   }
-  return () => {
-    listeners.delete(listener);
-  };
+  return unsubscribe;
 }

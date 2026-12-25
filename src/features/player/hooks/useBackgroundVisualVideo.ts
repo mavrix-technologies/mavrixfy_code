@@ -3,7 +3,8 @@ import { useAppIsActive } from "@/lib/appActivity";
 import type { Song } from "@/lib/musicData";
 import { playerUIStateStore } from "@/lib/playerUIState";
 import { getSettings, subscribeSettings, type AppSettings } from "@/lib/storage";
-import { useEffect,useState } from "react";
+import { useIsFocused } from "expo-router";
+import { useEffect, useState } from "react";
 
 export interface UseBackgroundVisualVideoParams {
   screenSong: Song | null;
@@ -23,7 +24,7 @@ export function useBackgroundVisualVideo({
 }: UseBackgroundVisualVideoParams) {
   const [ambientBackdropEnabled, setAmbientBackdropEnabled] = useState(false);
   const [videoBackgroundQuality, setVideoBackgroundQuality] = useState<AppSettings["videoBackgroundQuality"]>("auto");
-  const [isNavigationFocused, setIsNavigationFocused] = useState(() => navigation.isFocused());
+  const isNavigationFocused = useIsFocused();
   const isAppActive = useAppIsActive();
   const [isPlayerExpanded, setIsPlayerExpanded] = useState(
     () => playerUIStateStore.current === "expanded" || playerUIStateStore.current === "collapsing"
@@ -53,10 +54,9 @@ export function useBackgroundVisualVideo({
     const refresh = () => { void getSettings().then(applySettings); };
     refresh();
     const unsubscribeSettings = subscribeSettings(applySettings);
-    const focus = navigation.addListener("focus", () => { setIsNavigationFocused(true); refresh(); });
-    const blur = navigation.addListener("blur", () => setIsNavigationFocused(false));
+    const focus = navigation.addListener("focus", refresh);
     const unsubscribePlayer = playerUIStateStore.subscribe(state => setIsPlayerExpanded(state === "expanded" || state === "collapsing"));
-    return () => { active = false; unsubscribeSettings(); focus(); blur(); unsubscribePlayer(); };
+    return () => { active = false; unsubscribeSettings(); focus(); unsubscribePlayer(); };
   }, [navigation]);
 
   const backgroundVideoId = getBackgroundSongVideoId(screenSong);

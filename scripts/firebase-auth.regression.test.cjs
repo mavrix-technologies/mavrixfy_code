@@ -1,3 +1,4 @@
+const { countryPreferencesStub } = require('./helpers/load-ts-module.cjs');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -43,7 +44,12 @@ function profileFixture(options = {}) {
     },
   };
   const firebase = { auth, db: {} };
-  const service = load('src/services/auth/userProfile.ts', { '@/lib/firebase': firebase, 'firebase/firestore': firestore });
+  const deps = {
+    '@/lib/firebase': firebase,
+    'firebase/firestore': firestore,
+    '@/lib/countryPreferences': { ...countryPreferencesStub, getDeviceCountryCode: () => 'US' },
+  };
+  const service = load('src/services/auth/userProfile.ts', deps);
   return {
     ...service, user, auth, firebase, listeners, writes, options,
     get transactions() { return transactions; },

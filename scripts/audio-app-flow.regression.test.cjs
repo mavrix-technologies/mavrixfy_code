@@ -3,6 +3,7 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 const test = require("node:test");
 const ts = require("typescript");
+const { loadAudioPlaybackPolicy } = require("./helpers/load-ts-module.cjs");
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const ref = current => ({ current });
 const noop = () => {};
@@ -88,6 +89,7 @@ function fixture({ ready = true, initialization, queueIds = ["a", "b", "c"], nat
       songToTrack: (song, url) => ({ ...song, url: url || song.audioUrl }),
     },
     "@/services/audio/audioNativeQueueLane": { isSameQueueContent: (a, b) => a.length === b.length && a.every((song, index) => song.id === b[index].id) },
+    "@/services/audio/audioPlaybackPolicy": loadAudioPlaybackPolicy(() => youtube, String),
     "@/services/player/playerPersistenceService": { playerPersistenceService: storage },
     "@/services/youtube/YouTubeMusic": { isYouTubeSong: () => youtube,
       peekYouTubeStream: () => preferredSource ? { clientProfile: 'JIOSAAVN' } : undefined,

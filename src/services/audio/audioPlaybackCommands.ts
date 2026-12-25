@@ -7,6 +7,12 @@ import * as ExpoAvPlayer from "@/services/audio/ExpoAvAdapter";
 import { updatePlaybackEngineSnapshot } from "@/services/audio/PlaybackEngine";
 import { resolveAudioUrl,songToTrack,withResolvedPlaybackUrl } from "@/services/audio/PlayerPlaybackResolver";
 import { isSameQueueContent } from "@/services/audio/audioNativeQueueLane";
+import {
+  areHeaderMapsEqual,
+  getNextSkipIndex,
+  isRetryableResolutionError,
+  shouldSkipUnplayableTrack,
+} from "@/services/audio/audioPlaybackPolicy";
 import type { SeekOverride } from "@/services/audio/audioProgressTracking";
 import type { PendingPlayRequest } from "@/services/audio/usePlayerCoreState";
 import { playerPersistenceService } from "@/services/player/playerPersistenceService";
@@ -310,13 +316,7 @@ export function useAudioPlaybackCommands({
           audioUrl = await resolveWithTimeout(initialBudgetMs);
         } catch (initialResolutionError) {
           if (resolutionController.signal.aborted && reqId !== playRequestIdRef.current) return;
-          const detail = youTubePlaybackErrorDetails(initialResolutionError);
-          const extractionFailure = initialResolutionError as { retryExhausted?: boolean; code?: string } | null;
-          const extractionStopsRecovery = (isYouTubeSong(targetSong) || targetSong.source === "spotify") &&
-            (extractionFailure?.retryExhausted || extractionFailure?.code === "RATE_LIMITED");
-          const retryable = !extractionStopsRecovery && !/LOGIN_REQUIRED|SIGN_IN_REQUIRED|confirm.*not a bot|private|removed|restricted/i.test(detail) &&
-            /network request failed|failed to fetch|timed out|timeout|ECONNRESET|ETIMEDOUT|HTTP (?:408|429|5\d\d)/i.test(detail);
-          if (!retryable) throw initialResolutionError;
+          if (!isRetryableResolutionError(targetSong, initialResolutionError)) throw initialResolutionError;
           if (reqId !== playRequestIdRef.current || !isCurrentAccount(scope) || !desiredPlayStateRef.current) return;
           updatePlaybackEngineSnapshot({ isReconnecting: true });
           await new Promise<void>(resolve => setTimeout(resolve, 1200));
@@ -385,12 +385,7 @@ export function useAudioPlaybackCommands({
                 const nativeTrack = nativeQueue[targetIndex];
                 // Resolution may replace an expired URL or revoke a managed
                 // local file. Only reuse the native item if it still matches.
-                const sameHeaders = (left: unknown, right: unknown) => {
-                  const entries = (headers: unknown) => Object.entries((headers ?? {}) as Record<string, unknown>)
-                    .map(([key, value]) => [key.toLowerCase(), String(value)]).sort(([a], [b]) => a.localeCompare(b));
-                  return JSON.stringify(entries(left)) === JSON.stringify(entries(right));
-                };
-                if (nativeTrack?.id === targetSong.id && nativeTrack.url === audioUrl && sameHeaders(nativeTrack.headers, targetTrack.headers) && typeof TrackPlayer!.skip === "function") {
+                if (nativeTrack?.id === targetSong.id && nativeTrack.url === audioUrl && areHeaderMapsEqual(nativeTrack.headers, targetTrack.headers) && typeof TrackPlayer!.skip === "function") {
                   await TrackPlayer!.skip(targetIndex, initialPos);
                   if (reqId !== playRequestIdRef.current) return;
                   if (desiredPlayStateRef.current === false) {
@@ -519,31 +514,22 @@ export function useAudioPlaybackCommands({
         }
         const nativeStartupTimedOut = error instanceof Error && /^Audio (?:loading|start) timed out\.$/.test(error.message);
         const failureDetail = youTubePlaybackErrorDetails(error);
-        const extractionFailure = error as { retryExhausted?: boolean; code?: string } | null;
-        const isRateLimited = extractionFailure?.code === "RATE_LIMITED" || /RATE_LIMITED|HTTP 429/i.test(failureDetail);
-        const isRetryExhausted = Boolean(extractionFailure?.retryExhausted);
         const upstreamRequiresSignIn = isYouTubeSong(targetSong) && /LOGIN_REQUIRED|SIGN_IN_REQUIRED/.test(failureDetail);
 
-        const canSkipUnplayableTrack =
-          Boolean(TrackPlayer) &&
-          isCurrentAccount(scope) &&
-          desiredPlayStateRef.current !== false &&
-          q.length > 1 &&
-          (isYouTubeSong(targetSong) ||
-            targetSong.source === "spotify" ||
-            jioSaavnStartupFallbackSongIdRef.current === targetSong.id ||
-            youtubeStartupFallbackSongIdRef.current === targetSong.id) &&
-          !nativeStartupTimedOut &&
-          !upstreamRequiresSignIn &&
-          !isRateLimited &&
-          !isRetryExhausted;
+        const canSkipUnplayableTrack = shouldSkipUnplayableTrack({
+          hasTrackPlayer: Boolean(TrackPlayer),
+          isCurrentAccount: isCurrentAccount(scope),
+          desiredPlayState: desiredPlayStateRef.current,
+          queueLength: q.length,
+          song: targetSong,
+          jioSaavnFallbackAttempted: jioSaavnStartupFallbackSongIdRef.current === targetSong.id,
+          youtubeFallbackAttempted: youtubeStartupFallbackSongIdRef.current === targetSong.id,
+          failureDetail,
+          nativeStartupTimedOut,
+          error,
+        });
 
-        const nextSkipIndex =
-          targetIndex + 1 < q.length
-            ? targetIndex + 1
-            : repeatModeRef.current === "all"
-              ? 0
-              : -1;
+        const nextSkipIndex = getNextSkipIndex(targetIndex, q.length, repeatModeRef.current);
 
         if (
           canSkipUnplayableTrack &&
@@ -580,8 +566,9 @@ export function useAudioPlaybackCommands({
         } else {
           // Release logging retains the first string only; include sanitized
           // extraction diagnostics there so physical-device failures are traceable.
+          const extractionDiagnostics = (error as { diagnostics?: unknown } | null)?.diagnostics;
           logger.error(isYouTubeSong(targetSong)
-            ? `[Player] playSong failed ${JSON.stringify({ songId: targetSong.id, message: notice, cause: youTubePlaybackErrorDetails(error) })}`
+            ? `[Player] playSong failed ${JSON.stringify({ songId: targetSong.id, message: notice, cause: youTubePlaybackErrorDetails(error), ...(extractionDiagnostics ? { diagnostics: extractionDiagnostics } : {}) })}`
             : "[Player] playSong failed", error);
         }
         if (pendingPlayRequestRef.current?.id === reqId) {

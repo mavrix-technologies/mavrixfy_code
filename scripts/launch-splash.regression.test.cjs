@@ -108,6 +108,14 @@ function fixture(options = {}) {
         current.effects.push(() => { previous?.cleanup?.(); current.slots[i].cleanup = fn(); });
       }
     },
+    useSyncExternalStore(subscribe, getSnapshot) {
+      const i = owner.cursor++;
+      if (!owner.slots[i]) {
+        const unsub = subscribe(() => {});
+        owner.slots[i] = { cleanup: unsub };
+      }
+      return getSnapshot();
+    },
   };
   react.useCallback = (fn, deps) => react.useMemo(() => fn, deps);
   function reactOnUI() {
@@ -143,6 +151,7 @@ function fixture(options = {}) {
   const jsx = (type, props) => ({ type, props });
   const easing = {
     linear: t => t, cubic: t => t ** 3,
+    out: fn => t => 1 - fn(1 - t),
     inOut: fn => t => t < .5 ? fn(t * 2) / 2 : 1 - fn((1 - t) * 2) / 2,
   };
   const motion = load("src/features/launch/launchMotion.ts", {
@@ -154,7 +163,7 @@ function fixture(options = {}) {
     "../../../assets/branding/mavrixfy-bars.json": require("../assets/branding/mavrixfy-bars.json"),
     "../../../assets/branding/launch-motion.json": require("../assets/branding/launch-motion.json"),
     "./launchMotion": motion,
-    "react-native-svg": { __esModule: true, default: "Svg", Defs: "Defs", LinearGradient: "LinearGradient", Rect: "Rect", Stop: "Stop" },
+    "react-native-svg": { __esModule: true, default: "Svg", Circle: "Circle", Defs: "Defs", LinearGradient: "LinearGradient", RadialGradient: "RadialGradient", Rect: "Rect", Stop: "Stop" },
     "./nativeSplash": { hideNativeSplash: () => { hides++; return options.hidden || Promise.resolve(); } },
     "react-native-worklets": { scheduleOnRN: fn => pendingRN.push(fn) },
     "react-native": { View: "View", StyleSheet: { create: value => value, absoluteFillObject: { position: "absolute" } } },
@@ -243,9 +252,12 @@ test("all bars share one UI clock and native launch has no orphan first stroke",
   const native = PNG.sync.read(fs.readFileSync(config.image));
   for (let i=3; i<native.data.length; i+=4) assert.equal(native.data[i], 0);
   const f = fixture(); const tree = f.instance.render(), logo = tree.props.children;
-  assert.equal(logo.props.style.width, config.imageWidth);
+  assert.equal(logo.props.style[0].width, config.imageWidth);
   assert.equal(tree.props.style[0].backgroundColor, config.backgroundColor);
-  const lines = logo.props.children; assert.equal(lines.length, 10);
+  const allChildren = logo.props.children.flat(Infinity).filter(Boolean);
+  const lines = allChildren.filter(node => node.type?.name === "LaunchBar");
+  assert.equal(lines.length, 10);
+  assert(allChildren.some(node => node.type?.name === "LaunchGlow"), "ambient radial halo renders in normal motion mode");
   assert(lines.every(line => line.props.clock === lines[0].props.clock));
   for (const line of lines) {
     const bar = f.mount(line.type, line.props);
@@ -262,9 +274,12 @@ test("fast startup fades on the UI thread without an intermediate JS callback or
   assert.equal(f.starts.length, 1); assert.equal(f.pendingRN.length, 0);
   f.advanceUI(f.motion.LAUNCH_REVEAL_MS - 8);
   assert.equal(f.values[1].get(), 1); assert.equal(f.starts.length, 1);
-  f.advanceUI(8); assert.equal(f.starts.length, 2, "fade starts directly when the shared clock finishes");
-  const fade = f.starts[1]; assert.equal(fade.to, 0); assert.equal(fade.config.duration, 180);
-  f.advanceUI(180);
+  f.advanceUI(8); assert.equal(f.starts.length, 3, "exit scale and fade start directly when the shared clock finishes");
+  const fade = f.starts.find(a => a.to === 0);
+  const scaleOut = f.starts.find(a => a.to > 1 && a.to < 1.2);
+  assert.equal(fade.config.duration, 224);
+  assert.ok(scaleOut && scaleOut.to === 1.06, "scale-through exit expands logo softly");
+  f.advanceUI(224);
   assert.equal(f.values[1].get(), 0, "UI completes even while RN callbacks are deliberately not serviced");
   assert.equal(f.completed, 0); assert.equal(f.pendingRN.length, 1);
   const notify = f.pendingRN[0]; f.flushRN(); notify(); assert.equal(f.completed, 1);
@@ -279,8 +294,8 @@ test("slow startup holds the completed logo and fades immediately when the scree
   assert.equal(f.values[1].get(), 1); assert.equal(f.completed, 0);
   assert.equal(f.starts.length, 1);
   f.props.ready = true; f.instance.render();
-  assert.equal(f.starts.length, 2);
-  f.advanceUI(180); f.flushRN(); assert.equal(f.completed, 1);
+  assert.equal(f.starts.length, 3);
+  f.advanceUI(224); f.flushRN(); assert.equal(f.completed, 1);
   assert.equal(f.hides, 1); f.instance.unmount();
 });
 
@@ -301,7 +316,7 @@ test("unmount cancels pending handoff and active motion, and ignores a queued RN
   running.advanceUI(100); running.instance.unmount();
   assert.equal(running.animations.size, 0); assert.equal(running.completed, 0);
   const ending = fixture(); ending.logoLaidOut(); await flush();
-  ending.advanceUI(ending.motion.LAUNCH_REVEAL_MS + 180);
+  ending.advanceUI(ending.motion.LAUNCH_REVEAL_MS + 224);
   ending.instance.unmount(); ending.flushRN(); assert.equal(ending.completed, 0);
 });
 
@@ -311,13 +326,13 @@ test("native hide acknowledgement cannot stall the reveal or hold an invisible t
   const tree = f.logoLaidOut();
   assert.equal(f.starts.length, 1);
   assert.equal(tree.props.animatedProps.snapshot().pointerEvents, 'auto');
-  f.advanceUI(f.motion.LAUNCH_REVEAL_MS + 180);
+  f.advanceUI(f.motion.LAUNCH_REVEAL_MS + 224);
   assert.equal(tree.props.animatedProps.snapshot().pointerEvents, 'none');
   assert.equal(f.completed, 0, 'RN completion can remain busy while native touches are released');
   f.flushRN();
   assert.equal(f.completed, 1);
   hidden.resolve(); await flush();
-  assert.equal(f.starts.length, 2, 'late native acknowledgement cannot replay the reveal');
+  assert.equal(f.starts.length, 3, 'late native acknowledgement cannot replay the reveal');
   f.instance.unmount();
 });
 
@@ -327,7 +342,7 @@ test("a cancelled fade or lost RN completion recovers once, only after the desti
   f.advanceUI(f.motion.LAUNCH_REVEAL_MS);
   f.props.ready = true; f.instance.render();
   const timer = [...f.timers.values()][0];
-  assert.ok(timer.ms > f.motion.LAUNCH_REVEAL_MS + 180);
+  assert.ok(timer.ms > f.motion.LAUNCH_REVEAL_MS + 224);
   f.animations.clear();
   timer.fn(); timer.fn(); f.flushRN();
   assert.equal(f.completed, 1);
@@ -335,15 +350,18 @@ test("a cancelled fade or lost RN completion recovers once, only after the desti
   assert.equal(f.timers.size, 0);
 });
 
-test("bar geometry is continuous, bounded and reaches the same final logo at different frame rates", () => {
+test("bar geometry is continuous, symmetric center-out, bounded and reaches the same final logo at different frame rates", () => {
   const f = fixture(), end = f.motion.LAUNCH_REVEAL_MS;
+  assert.deepEqual(f.motion.getLaunchBarFrame(120, 4), f.motion.getLaunchBarFrame(120, 5), "center bars ignite together");
+  assert.deepEqual(f.motion.getLaunchBarFrame(200, 0), f.motion.getLaunchBarFrame(200, 9), "outer bars finish together");
+  assert(f.motion.getLaunchBarFrame(120, 4).opacity > f.motion.getLaunchBarFrame(120, 0).opacity, "center leads outer wave");
   for (const step of [1000/120, 1000/60, 1000/30]) for (let index=0; index<10; index++) {
     let previousOpacity = 0, previousY = Infinity;
     for (let t=0; t<=end; t+=step) {
       const frame = f.motion.getLaunchBarFrame(t, index);
       assert(frame.opacity >= previousOpacity && frame.opacity >= 0 && frame.opacity <= 1);
       assert(frame.translateY <= previousY && frame.translateY >= 0);
-      assert(frame.scaleY >= .12 && frame.scaleY <= 1.02);
+      assert(frame.scaleY >= .12 && frame.scaleY <= 1.045);
       previousOpacity = frame.opacity; previousY = frame.translateY;
     }
     const final = f.motion.getLaunchBarFrame(end, index);
@@ -375,7 +393,7 @@ test(`startup survives ${fontOutcome} fonts and auth remounts without launch ads
   let segments = ["(tabs)"];
   Object.assign(imports, {
     react: f.imports.react, "react/jsx-runtime": f.imports["react/jsx-runtime"],
-    "react-native": { ...f.imports["react-native"], Platform: { OS: "ios" }, View: "View", LogBox: { ignoreLogs: noop } },
+    "react-native": { ...f.imports["react-native"], Platform: { OS: "ios" }, View: "View", LogBox: { ignoreLogs: noop }, AppState: { addEventListener: () => ({ remove: noop }) } },
     "@/components/QueueBottomSheet": { __esModule: true, default: "QueueBottomSheet" },
     "@/components/AddSongsModal": { __esModule: true, default: "AddSongsBottomSheet" },
     "@/services/youtube/YouTubePoTokenHost": { YouTubePoTokenHost: "YouTubePoTokenHost" },
@@ -390,7 +408,23 @@ test(`startup survives ${fontOutcome} fonts and auth remounts without launch ads
       useRouter: () => ({ replace: () => { replacements++; } }), useSegments: () => segments },
     "@/contexts/AuthContext": { AuthProvider: "AuthProvider", useAuth: () => ({ loading: false, isAuthenticated: authenticated, isGuest: false }) },
     "@/features/launch/LaunchSplash": { LaunchSplash: "LaunchSplash" },
+    "@/features/launch/launchReadiness": (() => {
+      let snap = { ready: false, allowLaunchAd: false };
+      const subs = new Set();
+      return {
+        getLaunchReadySnapshot: () => snap,
+        subscribeLaunchReady: fn => { subs.add(fn); return () => subs.delete(fn); },
+        publishLaunchReady: allowLaunchAd => { snap = { ready: true, allowLaunchAd }; subs.forEach(fn => fn()); },
+      };
+    })(),
     "@/features/launch/nativeSplash": { hideNativeSplash: async () => {} },
+    "@/services/ads/appOpenAdService": { preloadAppOpenAd: async () => {}, maybeShowAppOpenAdOnResume: async () => false, showAppOpenAdOnColdStart: async () => { ads++; return false; } },
+    "@/lib/countryPreferences": { syncProfileCountryToLocal: async () => {}, useContentCountry: () => ({ preference: null }) },
+    "@/lib/languagePreferences": { syncProfileLanguagesToLocal: async () => {} },
+    "@/services/auth/userProfile": { userNeedsOnboarding: () => false },
+    "@/lib/googleMobileAds": { initializeMobileAds: async () => {}, isFullScreenAdShowing: () => false },
+    "@/services/ads/interstitialAdService": { preloadInterstitialAd: async () => {} },
+    "@/services/ads/rewardedAdService": { preloadRewardedAd: async () => {} },
     "@/services/ads/appLaunchAdService": { showAppLaunchAd: () => { ads++; } },
   });
   const rootModule = load("app/_layout.tsx", imports, { ...f.globals, AbortController, __DEV__: false });

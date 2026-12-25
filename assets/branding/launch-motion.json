@@ -1,12 +1,13 @@
 {
-  "staggerMs": 36,
-  "barDurationMs": 340,
+  "staggerMs": 48,
+  "barDurationMs": 384,
   "settleMs": 0,
-  "fadeMs": 180,
+  "fadeMs": 224,
   "reducedFadeMs": 120,
-  "rise": 14,
+  "rise": 18,
   "initialScaleY": 0.12,
-  "overshootScaleY": 1.02,
-  "overshootAt": 0.82,
-  "opacityAt": 0.2
+  "overshootScaleY": 1.045,
+  "overshootAt": 0.72,
+  "opacityAt": 0.22,
+  "exitScale": 1.06
 }

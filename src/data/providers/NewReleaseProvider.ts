@@ -1,3 +1,4 @@
+import { decodeHtmlEntities } from "@/utils/stringUtils";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { buildAppApiUrl } from "@/lib/api-config";
@@ -151,11 +152,7 @@ function getTodayKey(): string {
 }
 
 function cleanText(value: unknown): string {
-  return String(value || "")
-    .replace(/&quot;/g, '"')
-    .replace(/&#039;/g, "'")
-    .replace(/&amp;/g, "&")
-    .trim();
+  return decodeHtmlEntities(String(value || "")).trim();
 }
 
 function normalizeKey(value: string): string {
@@ -166,36 +163,50 @@ function normalizeKey(value: string): string {
     .trim();
 }
 
-function unwrapSongResults(payload: any): any[] {
+type RawRecord = Record<string, unknown>;
+
+function asRecord(value: unknown): RawRecord | null {
+  return value && typeof value === "object" ? (value as RawRecord) : null;
+}
+
+function unwrapSongResults(payload: unknown): RawRecord[] {
+  const root = asRecord(payload);
+  const data = asRecord(root?.data);
+  const dataSongs = asRecord(data?.songs);
+  const rootSongs = asRecord(root?.songs);
   const candidates = [
-    payload?.data?.results,
-    payload?.data?.songs?.results,
-    payload?.data?.songs,
-    payload?.results,
-    payload?.songs?.results,
-    payload?.songs,
-    payload?.data,
+    data?.results,
+    dataSongs?.results,
+    data?.songs,
+    root?.results,
+    rootSongs?.results,
+    root?.songs,
+    root?.data,
   ];
 
   for (const candidate of candidates) {
-    if (Array.isArray(candidate)) return candidate;
+    if (Array.isArray(candidate)) return candidate as RawRecord[];
   }
   return [];
 }
 
-function unwrapAlbumResults(payload: any): any[] {
+function unwrapAlbumResults(payload: unknown): RawRecord[] {
+  const root = asRecord(payload);
+  const data = asRecord(root?.data);
+  const dataAlbums = asRecord(data?.albums);
+  const rootAlbums = asRecord(root?.albums);
   const candidates = [
-    payload?.data?.results,
-    payload?.data?.albums?.results,
-    payload?.data?.albums,
-    payload?.results,
-    payload?.albums?.results,
-    payload?.albums,
-    payload?.data,
+    data?.results,
+    dataAlbums?.results,
+    data?.albums,
+    root?.results,
+    rootAlbums?.results,
+    root?.albums,
+    root?.data,
   ];
 
   for (const candidate of candidates) {
-    if (Array.isArray(candidate)) return candidate;
+    if (Array.isArray(candidate)) return candidate as RawRecord[];
   }
   return [];
 }
@@ -217,20 +228,21 @@ function getImageList(value: unknown): JioSaavnImage[] {
 }
 
 
-function getArtistName(raw: any): string {
+function getArtistName(raw: RawRecord | null | undefined): string {
   const primaryArtists = cleanText(raw?.primaryArtists || raw?.primary_artists);
   if (primaryArtists) return primaryArtists;
 
-  const primary = Array.isArray(raw?.artists?.primary) ? raw.artists.primary : [];
-  const primaryNames = primary.flatMap((artist: any) => {
-    const name = cleanText(artist?.name);
+  const artistsObj = asRecord(raw?.artists);
+  const primary = Array.isArray(artistsObj?.primary) ? artistsObj.primary : [];
+  const primaryNames = primary.flatMap((artist) => {
+    const name = cleanText(asRecord(artist)?.name);
     return name ? [name] : [];
   });
   if (primaryNames.length > 0) return primaryNames.join(", ");
 
-  const all = Array.isArray(raw?.artists?.all) ? raw.artists.all : [];
-  const allNames = all.flatMap((artist: any) => {
-    const name = cleanText(artist?.name);
+  const all = Array.isArray(artistsObj?.all) ? artistsObj.all : [];
+  const allNames = all.flatMap((artist) => {
+    const name = cleanText(asRecord(artist)?.name);
     return name ? [name] : [];
   });
   return allNames.length > 0 ? Array.from(new Set(allNames)).slice(0, 3).join(", ") : "Unknown Artist";
@@ -261,7 +273,7 @@ function getMovieScore(title: string, album: string): number {
 }
 
 function normalizeAlbumCandidate(
-  raw: any,
+  raw: RawRecord | null | undefined,
   resultRank: number,
   allowedLanguages: ReadonlySet<string>
 ): NewReleaseAlbumCandidate | null {
@@ -286,7 +298,7 @@ function normalizeAlbumCandidate(
 }
 
 function normalizeNewReleaseCandidate(
-  raw: any,
+  raw: RawRecord | null | undefined,
   resultRank: number,
   allowedLanguages: ReadonlySet<string>
 ): NewReleaseSongCandidate | null {
@@ -302,14 +314,16 @@ function normalizeNewReleaseCandidate(
   if (!audioUrl) return null;
 
   const images = getImageList(raw?.image || raw?.images);
+  const albumObj = asRecord(raw?.album);
+  const moreInfo = asRecord(raw?.more_info);
   const album = typeof raw?.album === "string"
     ? cleanText(raw.album)
-    : cleanText(raw?.album?.name || raw?.more_info?.album);
+    : cleanText(albumObj?.name || moreInfo?.album);
   const language = cleanText(raw?.language || raw?.lang).toLowerCase();
   if (language && !allowedLanguages.has(language)) return null;
 
-  const label = cleanText(raw?.label || raw?.more_info?.label);
-  const copyright = cleanText(raw?.copyright || raw?.more_info?.copyright);
+  const label = cleanText(raw?.label || moreInfo?.label);
+  const copyright = cleanText(raw?.copyright || moreInfo?.copyright);
   const officialScore = getOfficialScore(label, copyright);
   const movieScore = getMovieScore(title, album);
 
@@ -318,7 +332,7 @@ function normalizeNewReleaseCandidate(
     title,
     artist: getArtistName(raw),
     album,
-    duration: Number(raw?.duration || raw?.more_info?.duration || 0) || 0,
+    duration: Number(raw?.duration || moreInfo?.duration || 0) || 0,
     coverUrl: images.length > 0 ? getBestImageUrl(images) : cleanText(raw?.imageUrl || raw?.image_url),
     genre: language,
     audioUrl,

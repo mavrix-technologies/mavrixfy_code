@@ -4,6 +4,7 @@
  */
 
 import { convertJioSaavnSong, type JioSaavnSong, type Song } from "@/lib/musicData";
+import { DEFAULT_API_BASE_URL } from "@/lib/apiUrlPolicy";
 import { fetchWithTimeout } from "@/utils/asyncUtils";
 import { getCatalogSearchBaseUrls, mapHomepageItemToPlaylistResult } from "./MusicCatalogNormalizers";
 import type { CatalogCategoryData, CatalogPlaylistResult } from "./MusicCatalogTypes";
@@ -170,7 +171,7 @@ export const getOfficialJioSaavnHome = getOfficialHomeFeed;
 export async function getOfficialHomeSongs(refsOrIds: (string | OfficialSongRef)[]): Promise<Song[]> {
   if (!refsOrIds || refsOrIds.length === 0) return [];
   const baseUrls = getCatalogSearchBaseUrls();
-  const base = baseUrls[0]?.replace(/\/+$/, "") || "https://mavrixfy-song-api.vercel.app/api";
+  const base = baseUrls[0]?.replace(/\/+$/, "") || DEFAULT_API_BASE_URL;
 
   const targets = refsOrIds.slice(0, 16).map((item) => (typeof item === "string" ? { id: item } : item));
 

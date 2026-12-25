@@ -109,7 +109,10 @@ function engineFixture() {
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0 }) }, '@/components/AppTopHeader': { useAppTopHeaderScrollElevation: () => scroll },
     '@/contexts/NetworkContext': { useNetwork: () => ({ isOnline: true }), useOnReconnect: noop }, '@/contexts/PlayerContext': { usePlayerRowActions: () => ({ playSong: play }) },
     '@/lib/musicData': {}, '@/lib/searchUtils': { normalizeText: s => s.toLowerCase() }, '@/services/youtube/YouTubeMusic': { clearYouTubeSearchCache: noop },
-    '@/lib/storage': { addSearchHistoryItem: async () => [], subscribeHistoryClear: () => noop }, '../types': { getRouteSearchQuery: () => '', normalizeRecentSearchLabel: s => s.trim(), normalizeSearchSuggestionList: s => s, STITCH_BROWSE_CATEGORIES: [], toRecentSearchItems: s => s },
+    '@/lib/countryPreferences': { FALLBACK_CONTENT_COUNTRY: 'US', getCountryDisplayName: c => c || 'United States', useContentCountry: () => ({ country: 'IN' }) },
+    '@/lib/logger': { logger: { warn: noop, error: noop, info: noop } },
+    '@/lib/searchRepository': { searchRepository: async () => empty },
+    '@/lib/storage': { addSearchHistoryItem: async () => [], subscribeHistoryClear: () => noop }, '../types': { getRouteSearchQuery: () => '', normalizeRecentSearchLabel: s => s.trim(), normalizeSearchSuggestionList: s => s, getBrowseCategoriesForCountry: () => [], STITCH_BROWSE_CATEGORIES: [], toRecentSearchItems: s => s },
     './searchEngineReducer': reducer, '@/services/youtube/YouTubeMusic': {
       searchYouTubeMusic: (q, filter, signal) => new Promise(resolve => requests.push({ q, filter, signal, resolve })),
       searchYouTubeSuggestions: (q, signal) => new Promise(resolve => suggestionRequests.push({ q, signal, resolve })),
@@ -182,6 +185,7 @@ test('search suggestions appear while typing, abort stale lookups, and submit on
 test('search tab pager utilities map filters cleanly, clamp swipe bounds, and build accessible labels', () => {
   const u = load('src/features/search/components/searchTabPagerUtils.ts', {
     '../types': { RESULT_FILTERS: [{ key: 'songs', label: 'Songs' }, { key: 'artists', label: 'Artists' }, { key: 'playlists', label: 'Playlists' }] },
+    '@/utils/horizontalPagerUtils': load('src/utils/horizontalPagerUtils.ts'),
   });
   assert.deepEqual(u.SEARCH_TAB_FILTERS, ['songs', 'artists', 'playlists']);
   assert.equal(u.getSearchTabIndex('songs'), 0);
@@ -275,7 +279,14 @@ test('cancelled API calls never retry or leak attempt timers', async () => {
   let calls = 0; const timers = new Set();
   const api = load('src/lib/api-config.ts', {
     'expo-constants': { expoConfig: {} }, 'react-native': { Platform: { OS: 'ios' } }, '@/lib/logger': { logger: { warn() { } } },
-    './apiUrlPolicy': { normalizeApiUrl: s => s },
+    './apiUrlPolicy': {
+      DEFAULT_API_URL: 'https://primary.example',
+      DEFAULT_API_BASE_URL: 'https://primary.example/api',
+      DEFAULT_API_HOST: 'primary.example',
+      getApiCandidateBaseUrls: configured => [configured ? `${configured.replace(/\/+$/, '')}/api` : 'https://primary.example/api'],
+      isPrivateHost: () => false,
+      normalizeApiUrl: s => s,
+    },
   }, {
     __DEV__: true, process: { env: { EXPO_PUBLIC_APP_API_URL: 'https://primary.example' } }, URL,
     setTimeout: fn => { timers.add(fn); return fn; }, clearTimeout: id => timers.delete(id),
@@ -334,10 +345,10 @@ test('music language ranking applies India bias and user-selected languages acro
   assert.equal(cachedSongs.songs[0].id, 'sp_ta');
   assert.equal(cachedSongs.artists.length, 0);
 
-  // buildHomeSections allows selected regional sections while excluding unselected ones
+  // buildHomeSections renders playlist shelves directly from the country's chart feed
   const tamilSection = { id: 'youtube-regional-tamil', title: 'Tamil Trending', songs: [], playlists: [{ id: 'p1', name: 'Tamil Hits', coverUrl: '', songCount: 10, url: '', description: '', source: 'youtube' }] };
   const bhojpuriSection = { id: 'youtube-regional-bhojpuri', title: 'Bhojpuri Hits', songs: [], playlists: [{ id: 'p2', name: 'Bhojpuri', coverUrl: '', songCount: 10, url: '', description: '', source: 'youtube' }] };
-  const rows = buildHomeSections('All', true, [], [], [tamilSection, bhojpuriSection], ['hindi', 'tamil']);
+  const rows = buildHomeSections('All', true, [tamilSection], [], [bhojpuriSection], ['hindi', 'tamil']);
   assert.ok(rows.some((r) => r.id === `playlists-${tamilSection.id}`));
   assert.ok(!rows.some((r) => r.id === `playlists-${bhojpuriSection.id}`));
 });

@@ -1,10 +1,12 @@
+import { ContentCountryPicker } from "@/components/ContentCountryPicker";
 import { NativeStackHeader } from "@/components/NativeStackHeader";
-import { createThemedStyles, useAppAppearance } from "@/contexts/AppearanceContext";
+import { useAppAppearance, useAppColors, createThemedStyles } from "@/contexts/AppearanceContext";
 import type { AppearancePreference } from "@/constants/colors";
 import { useAuth } from "@/contexts/AuthContext";
 import { useDownloads } from "@/contexts/DownloadContext";
 import { usePlayerActions } from "@/contexts/PlayerContext";
 import { clearCatalogPlaylistCache } from "@/data/providers/MusicCatalogProvider";
+import { userNeedsOnboarding } from "@/services/auth/userProfile";
 import { clearDailyNewReleaseSongCache } from "@/data/providers/NewReleaseProvider";
 import { clearFeaturedArtistsCache } from "@/data/providers/ArtistProvider";
 import { clearQuickPicksCache } from "@/data/providers/QuickPicksProvider";
@@ -26,8 +28,6 @@ type AppSettings,
 } from "@/lib/storage";
 import { requestHighQualityUnlockWithRewardedAd } from "@/services/ads/highQualityEntitlementService";
 import { checkAppVersion,getInstalledAppVersion,getInstalledBuildNumber } from "@/services/notificationService";
-import { markRatingCompleted, openPlayStoreForRating } from "@/services/rating/ratingPromptService";
-import { showGlobalToast } from "@/utils/globalToast";
 import { clearYouTubeConnectionStreams, clearYouTubeHomeCache, clearYouTubeSearchCache } from "@/services/youtube/YouTubeMusic";
 import { NativePlaybackPlayer } from "@/services/audio/NativePlaybackPlayer";
 import { clearUnusedPreparedAudio } from "@/services/audio/nextTrackPreload";
@@ -43,6 +43,7 @@ StyleSheet,
 Text,
 View,
 } from "react-native";
+import { Avatar, Banner } from "react-native-paper";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ProfileAboutSection } from "../components/ProfileAboutSection";
 import { ProfileAccountHeader } from "../components/ProfileAccountHeader";
@@ -56,7 +57,7 @@ const PROFILE_SECTIONS = {
   playback: "Playback",
   controls: "Controls",
   library: "Library & Data",
-  account: "Account & Security",
+  account: "Account",
   about: "About",
 } as const;
 
@@ -126,6 +127,7 @@ function useProfileSettingsController() {
     normalizeVolume: false,
     ambientBackdropEnabled: false,
     preferredLanguages: ["hindi", "punjabi"],
+    contentCountry: "",
   });
 
   useEffect(() => {
@@ -157,6 +159,23 @@ function useProfileSettingsController() {
     }
   }, [user?.preferredLanguages]);
 
+  useEffect(() => {
+    if (typeof user?.country === "string" && user.country.trim()) {
+      const controller = new AbortController();
+      void import("@/lib/countryPreferences")
+        .then(({ syncProfileCountryToLocal }) => syncProfileCountryToLocal(user.country))
+        .then((synced) => {
+          if (!controller.signal.aborted && synced) {
+            setSettings((current) =>
+              current.contentCountry ? current : { ...current, contentCountry: synced }
+            );
+          }
+        })
+        .catch(() => {});
+      return () => controller.abort();
+    }
+  }, [user?.country]);
+
   useFocusEffect(
     useCallback(() => {
       const controller = new AbortController();
@@ -168,8 +187,17 @@ function useProfileSettingsController() {
   );
 
   const updateSettings = useCallback(async (partial: Partial<AppSettings>) => {
-    await saveSettings(partial);
-    setSettings((current) => ({ ...current, ...partial }));
+    if (typeof partial.contentCountry === "string") {
+      setSettings((current) => ({ ...current, ...partial }));
+      const { saveContentCountry } = await import("@/lib/countryPreferences");
+      await saveContentCountry(partial.contentCountry, user?.id);
+      const { contentCountry: _ignored, ...rest } = partial;
+      if (Object.keys(rest).length === 0) return;
+      await saveSettings(rest);
+    } else {
+      await saveSettings(partial);
+      setSettings((current) => ({ ...current, ...partial }));
+    }
 
     if (typeof partial.hapticsEnabled === "boolean") {
       setHapticsPreference(partial.hapticsEnabled);
@@ -183,11 +211,6 @@ function useProfileSettingsController() {
       void import("@/lib/languagePreferences")
         .then(({ savePreferredLanguages }) => savePreferredLanguages(partial.preferredLanguages!, user?.id))
         .catch(() => {});
-    }
-    if (typeof partial.originalSoundEnabled === "boolean") {
-      void import("@/services/audio/audioEqualizer")
-        .then(({ previewOriginalSound }) => previewOriginalSound(Boolean(partial.originalSoundEnabled)))
-        .catch(() => Alert.alert("Playback mode unavailable", "Rebuild or update the installed app to use Original sound."));
     }
     if (partial.miniPlayerSecondaryControl) {
       setMiniPlayerSecondaryControlPreference(partial.miniPlayerSecondaryControl);
@@ -319,6 +342,7 @@ function useProfileSettingsController() {
 }
 
 export function ProfileScreen() {
+  const Colors = useAppColors();
   const styles = useStyles();
   const { preference, setPreference } = useAppAppearance();
   const insets = useSafeAreaInsets();
@@ -345,6 +369,8 @@ export function ProfileScreen() {
 
   const bottomInset = Platform.OS === "web" ? 20 : insets.bottom;
   const openSection = (target: ProfileSection) => routerPush(`/profile/${target}` as any);
+  const hasCountrySet = Boolean(user?.country || settings.contentCountry);
+  const hasPendingSetup = isAuthenticated && userNeedsOnboarding(user);
 
   return (
     <View style={styles.screen}>
@@ -365,25 +391,58 @@ export function ProfileScreen() {
               isAuthenticated={isAuthenticated}
               onSignInPress={() => routerReplace("/login")}
             />
+            <Banner
+              visible={hasPendingSetup}
+              elevation={0}
+              style={styles.setupBanner}
+              contentStyle={styles.setupBannerContent}
+              icon={({ size }) => (
+                <Avatar.Icon
+                  size={size + 10}
+                  icon={!hasCountrySet ? "account-cog-outline" : "tune-variant"}
+                  color={Colors.primary}
+                  style={styles.setupAvatar}
+                />
+              )}
+              actions={[
+                {
+                  label: "Continue",
+                  onPress: () => routerPush("/onboarding"),
+                },
+              ]}
+            >
+              {!hasCountrySet
+                ? "Finish your music setup by choosing your country and favorite music."
+                : "Almost done — finish your music preferences for better recommendations."}
+            </Banner>
             <Text style={styles.sectionLabel}>PREFERENCES</Text>
             <View style={styles.sectionGroup}>
-              <SimpleRow icon="contrast-outline" title="Appearance"
+              <View style={styles.regionRow}>
+                <ContentCountryPicker
+                  value={settings.contentCountry || user?.country || ""}
+                  subtitle=""
+                  onChange={(contentCountry) => void updateSettings({ contentCountry })}
+                />
+              </View>
+              <SimpleRow
+                icon="contrast-outline"
+                title="Appearance"
                 value={APPEARANCE_OPTIONS.find(option => option.value === preference)?.label}
-                onPress={() => openSection("appearance")} />
+                onPress={() => openSection("appearance")}
+              />
               <SimpleRow icon="cloud-download-outline" title="Streaming & Downloads" onPress={() => openSection("streaming-downloads")} />
-              <SimpleRow icon="options-outline" title="Equalizer" onPress={() => routerPush("/equalizer" as any)} />
               <SimpleRow icon="play-circle-outline" title="Playback" onPress={() => openSection("playback")} />
               <SimpleRow icon="hand-left-outline" title="Controls" onPress={() => openSection("controls")} />
-              <SimpleRow icon="mic-outline" title="Mav AI" onPress={() => routerPush("/assistant" as any)} isLast />
+              <SimpleRow icon="options-outline" title="Equalizer" onPress={() => routerPush("/equalizer" as any)} isLast />
             </View>
-            <Text style={styles.sectionLabel}>LIBRARY & DATA</Text>
+
+            <Text style={styles.sectionLabel}>LIBRARY</Text>
             <ProfileLibrarySection
               onDownloadedSongs={() => routerPush("/downloaded-songs" as any)}
-              onImportSongs={() => routerPush("/import-songs" as any)}
               onClearCache={handleClearCache}
             />
 
-            <Text style={styles.sectionLabel}>ACCOUNT & SECURITY</Text>
+            <Text style={styles.sectionLabel}>ACCOUNT</Text>
             <ProfileAccountSecurityGroup
               isAuthenticated={isAuthenticated}
               email={user?.email}
@@ -391,22 +450,7 @@ export function ProfileScreen() {
               onDeleteAccount={() => routerPush("/delete-account")}
               onSignIn={() => routerReplace("/login")}
             />
-
-            <Text style={styles.sectionLabel}>ABOUT</Text>
-            <View style={styles.sectionGroup}>
-              <SimpleRow
-                icon="star-outline"
-                title="Rate Mavrixfy"
-                onPress={() => {
-                  void openPlayStoreForRating().then((opened) => {
-                    if (opened) {
-                      void markRatingCompleted();
-                    } else {
-                      showGlobalToast("Could not open the store right now.");
-                    }
-                  });
-                }}
-              />
+            <View style={[styles.sectionGroup, { marginTop: 12 }]}>
               <SimpleRow icon="information-circle-outline" title="About" onPress={() => openSection("about")} isLast />
             </View>
           </>
@@ -432,7 +476,6 @@ export function ProfileScreen() {
         {section === "library" && (
           <ProfileLibrarySection
             onDownloadedSongs={() => routerPush("/downloaded-songs" as any)}
-            onImportSongs={() => routerPush("/import-songs" as any)}
             onClearCache={handleClearCache}
           />
         )}
@@ -487,6 +530,24 @@ const useStyles = createThemedStyles(Colors => StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: Colors.darkMode ? "rgba(255, 255, 255, 0.08)" : Colors.cardBorder,
     overflow: "hidden",
+  },
+  setupBanner: {
+    marginTop: 16,
+    borderRadius: 16,
+    backgroundColor: Colors.primarySoft,
+    overflow: "hidden",
+  },
+  setupBannerContent: {
+    backgroundColor: Colors.primarySoft,
+  },
+  setupAvatar: {
+    backgroundColor: Colors.darkMode ? "rgba(38, 225, 154, 0.14)" : Colors.surface,
+  },
+  regionRow: {
+    paddingHorizontal: 18,
+    paddingVertical: 15,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Colors.darkMode ? "rgba(255, 255, 255, 0.07)" : Colors.cardBorder,
   },
 }));
 

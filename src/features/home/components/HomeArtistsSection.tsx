@@ -1,11 +1,10 @@
-import { displayArtworkUrl } from "@/lib/artworkDisplay";
+import { MusicArtwork } from "@/components/MusicArtwork";
 import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import type { ArtistCard } from "@/data/providers/ArtistProvider";
 import { triggerImpact } from "@/lib/haptics";
 import { getBestImageUrl } from "@/lib/musicData";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import * as Haptics from "expo-haptics";
-import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { memo,useCallback } from "react";
 import {
@@ -31,7 +30,7 @@ const ArtistItem = memo(function ArtistItem({
     onPress(artist);
   }, [artist, onPress]);
 
-  const imageUrl = displayArtworkUrl(getBestImageUrl(artist.image), ARTIST_CARD_WIDTH);
+  const imageUrl = getBestImageUrl(artist.image);
 
   return (
     <Pressable
@@ -43,8 +42,9 @@ const ArtistItem = memo(function ArtistItem({
       accessibilityRole="button"
       accessibilityLabel={`Open ${artist.name} artist profile`}
     >
-      <Image
-        source={{ uri: imageUrl || undefined }}
+      <MusicArtwork
+        uri={imageUrl}
+        size={ARTIST_CARD_WIDTH}
         style={styles.artistImage}
         contentFit="cover"
         cachePolicy="memory-disk"

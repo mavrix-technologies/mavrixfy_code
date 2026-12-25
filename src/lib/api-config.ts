@@ -2,7 +2,7 @@ import Constants from "expo-constants";
 import { Platform } from "react-native";
 
 import { logger } from "@/lib/logger";
-import { normalizeApiUrl } from "./apiUrlPolicy";
+import { DEFAULT_API_URL, isPrivateHost, normalizeApiUrl } from "./apiUrlPolicy";
 
 // All API URLs are configured via .env (EXPO_PUBLIC_MUSIC_API_URL / EXPO_PUBLIC_APP_API_URL).
 // Do NOT hardcode URLs here — change them in .env only.
@@ -76,27 +76,14 @@ const SONG_API_BASE_URL = getConfiguredApiBaseUrl(
     process.env.EXPO_PUBLIC_APP_API_URL ||
     toUrlFromDomain(process.env.EXPO_PUBLIC_DOMAIN) ||
     toUrlFromDomain(process.env.EXPO_PUBLIC_MUSIC_API_DOMAIN),
-  toUrlFromDomain(Constants.expoConfig?.extra?.musicApiDomain as string | undefined) || "https://mavrixfy-song-api.vercel.app"
+  toUrlFromDomain(Constants.expoConfig?.extra?.musicApiDomain as string | undefined) || DEFAULT_API_URL
 );
 const APP_API_BASE_URL = getConfiguredApiBaseUrl(
   "App API",
   process.env.EXPO_PUBLIC_APP_API_URL ||
     process.env.EXPO_PUBLIC_MUSIC_API_URL,
-  toUrlFromDomain(Constants.expoConfig?.extra?.musicApiDomain as string | undefined) || "https://mavrixfy-song-api.vercel.app"
+  toUrlFromDomain(Constants.expoConfig?.extra?.musicApiDomain as string | undefined) || DEFAULT_API_URL
 );
-
-function isPrivateHost(hostname: string): boolean {
-  const host = hostname.toLowerCase();
-  return (
-    host === "localhost" ||
-    host === "127.0.0.1" ||
-    host === "0.0.0.0" ||
-    host === "10.0.2.2" ||
-    host.startsWith("192.168.") ||
-    host.startsWith("10.") ||
-    /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
-  );
-}
 
 function isPrivateDevelopmentApiUrl(value: string): boolean {
   try {
@@ -125,7 +112,7 @@ export function getMusicApiUrl(): string {
   } catch {
     // remoteConfig not yet initialized — fall through to env
   }
-  return SONG_API_BASE_URL || "https://mavrixfy-song-api.vercel.app";
+  return SONG_API_BASE_URL || DEFAULT_API_URL;
 }
 
 export function getApiUrl(): string {
@@ -170,7 +157,7 @@ export async function fetchAppApi(path: string, init?: RequestInit): Promise<Res
   const primaryUrl = buildAppApiUrl(path);
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
   const apiPath = normalizedPath.startsWith("/api/") ? normalizedPath : `/api${normalizedPath}`;
-  const fallbackUrl = `https://mavrixfy-song-api.vercel.app${apiPath}`;
+  const fallbackUrl = `${DEFAULT_API_URL}${apiPath}`;
 
   async function attempt(url: string, timeoutMs: number): Promise<Response> {
     if (init?.signal?.aborted) throw new Error("Request cancelled");

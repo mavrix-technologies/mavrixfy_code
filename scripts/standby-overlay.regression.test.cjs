@@ -49,6 +49,11 @@ function fixture({ nativeArtwork = false, renderArtwork = async () => null } = {
       const root = owner, index = root.index++, previous = root.slots[index];
       if (!same(previous?.deps, deps)) root.pending.push(() => { previous?.cleanup?.(); root.slots[index] = { deps, cleanup: fn() }; });
     },
+    useEffectEvent(fn) {
+      const slot = owner.slots[owner.index++] ||= { current: fn };
+      slot.current = fn;
+      return (...args) => slot.current(...args);
+    },
     useSyncExternalStore(subscribe, get) { react.useEffect(() => subscribe(() => {}), [subscribe]); return get(); },
   };
   const jsx = (type, props) => type?.name === 'IconButton' ? type(props) : ({ type, props: props || {} });
@@ -68,8 +73,12 @@ function fixture({ nativeArtwork = false, renderArtwork = async () => null } = {
     'expo-image': { Image: 'Image' }, 'expo-linear-gradient': { LinearGradient: 'Gradient' },
     'react-native-svg': { __esModule: true, default: 'Svg', Defs: 'Defs', Image: 'ArtworkImage', LinearGradient: 'Fade', Mask: 'Mask', Rect: 'Rect', Stop: 'Stop' },
     '@/components/PlayerSlider': { PlayerSlider: 'Slider' },
+    '@/components/MusicArtwork': { MusicArtwork: 'MusicArtwork' },
+    '@/services/youtube/YouTubeArtwork': { youTubeDisplayArtworkUrl: (uri, px) => `${uri}?px=${px}` },
     '@/lib/musicData': { formatDuration: seconds => Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0') },
     '@/lib/appActivity': { useAppIsActive: () => active },
+    '@/lib/colorExtractor': { useArtworkPalette: () => ({ background: '#1A2B3C', accent: '#26E19A', secondaryAccent: '#148A62', muted: '#102018', text: '#FFFFFF', secondaryText: '#CCCCCC', isDark: true, primary: '#26E19A' }) },
+    '@/lib/colorMath': { blendHexColors: (a, b) => b || a, colorWithAlpha: (hex, alpha) => `${hex}@${alpha}` },
     '@/utils/stringUtils': { unescapeHtml: value => value },
     '@/services/audio/playbackProgressStore': { getPlaybackProgressSnapshot: () => snapshot,
       subscribePlaybackProgress: () => { subscriptions++; return () => { subscriptions--; }; } },
@@ -120,51 +129,40 @@ test('compatibility geometry stays bounded and preserves natural artwork proport
   }
 });
 
-test('artwork keeps its native proportions without zoom, frames or outer safe-area padding', () => {
+test('artwork uses a floating rounded card with song-matched ambient gradient (not edge-clamped)', () => {
   const f = fixture();
-  const art = f.mount(f.StandByArtwork, { uri: 'cover', width: 844, height: 390, night: false });
-  let tree = art.render();
-  let image = tagged(tree, 'Image');
-  assert.equal(image.props.style.width, 390); assert.equal(image.props.style.height, 390);
-  assert.equal(image.props.style.top, 0); assert.equal(image.props.contentFit, 'contain');
-  assert.equal(tree.props.style.top, 0); assert.equal(tree.props.style.bottom, 0);
-  assert.equal(tree.props.style.paddingTop, undefined); assert.equal(image.props.transform, undefined);
-  tagged(tree, 'Image').props.onLoad({ source: { width: 1920, height: 1080 } });
-  tree = art.render(); image = tagged(tree, 'Image');
-  assert.equal(image.props.style.height, 390); assert.equal(image.props.style.width / image.props.style.height, 1920 / 1080);
-  assert.equal(image.props.source, tagged(tree, 'ArtworkImage').props.href);
-  assert.equal(tagged(tree, 'Image').props.style.transform, undefined);
-  assert.equal(tagged(tree, 'standby-clamp-fallback').props.viewBox, '1919 0 1 1080', 'fallback samples exactly the final source column');
-  const outgoingLoad = image.props.onLoad;
-  tree = art.render({ uri: 'another-cover', width: 844, height: 390, night: false });
-  assert.equal(tagged(tree, 'Image').props.style.width, 390, 'old aspect ratios cannot distort the next song');
-  outgoingLoad({ source: { width: 1920, height: 1080 } });
-  assert.equal(tagged(art.render(), 'Image').props.style.width, 390, 'late image events cannot overwrite current dimensions');
+  const art = f.mount(f.StandByArtwork, { uri: 'cover', width: 844, height: 390, night: false, cardSize: 300, cardLeft: 80, cardTop: 45 });
+  const tree = art.render();
+  assert.equal(tagged(tree, 'standby-clamp-fallback'), undefined, 'no Apple Music edge-clamp stretch');
+  const card = tagged(tree, 'standby-artwork-card');
+  assert.equal(card.props.style[1].width, 300);
+  assert.equal(card.props.style[1].height, 300);
+  assert.equal(card.props.style[1].left, 80);
+  assert.equal(card.props.style[1].top, 45);
+  assert.equal(card.props.style[1].opacity, 1);
+  const wash = tagged(tree, 'standby-ambient-wash');
+  assert.equal(wash.props.blurRadius, 75);
+  const nightTree = art.render({ uri: 'cover', width: 844, height: 390, night: true, cardSize: 300, cardLeft: 80, cardTop: 45 });
+  assert.ok(tagged(nightTree, 'standby-artwork-card').props.style[1].opacity < 1, 'night mode softly dims the card');
+  assert.ok(tagged(nightTree, 'standby-ambient-wash').props.style[1].opacity < wash.props.style[1].opacity, 'night mode dims ambient wash');
+  const heroArt = tagged(tree, 'MusicArtwork');
+  assert.equal(heroArt.props.uri, 'cover');
+  assert.equal(heroArt.props.size, 300);
+  assert.equal(wash.props.source.uri, 'cover?px=320');
+  const brand = tagged(tree, 'standby-brand-label');
+  assert.ok(brand, 'MAVRIXFY MUSIC caption renders under artwork');
+  assert.equal(brand.props.style[1].top, 355);
+  assert.equal(brand.props.style[1].width, 300);
 });
 
-test('native results ignore outgoing requests and preserve the fallback until the current image loads', async () => {
-  const pending = [];
-  const f = fixture({ nativeArtwork: true, renderArtwork: (...args) => new Promise(resolve => pending.push({ args, resolve })) });
-  const art = f.mount(f.StandByArtwork, { uri: 'first', width: 844, height: 390, night: false });
-  art.render(); art.render({ uri: 'second', width: 844, height: 390, night: false });
-  assert.equal(pending[0].args[4], 14);
-  pending[0].resolve('file:///old.png'); await Promise.resolve();
-  assert.equal(tagged(art.render(), 'standby-native-composite'), undefined);
-  pending[1].resolve('file:///new.png'); await Promise.resolve();
-  let tree = art.render();
-  const native = tagged(tree, 'standby-native-composite');
-  assert.equal(native.props.source.uri, 'file:///new.png');
-  assert.ok(tagged(tree, 'standby-clamp-fallback'));
-  native.props.onLoad(); tree = art.render();
-  assert.equal(tagged(tree, 'standby-clamp-fallback'), undefined);
-  art.render({ uri: 'third', width: 844, height: 390, night: false });
-  pending[2].resolve('file:///third.png'); await Promise.resolve();
-  native.props.onError();
-  tree = art.render();
-  assert.equal(tagged(tree, 'standby-native-composite').props.source.uri, 'file:///third.png', 'late errors must not remove a newer native result');
-  tagged(tree, 'standby-native-composite').props.onError();
-  assert.ok(tagged(art.render(), 'standby-clamp-fallback'));
-  art.unmount();
+test('standby metrics compute a balanced square artwork card inside the left column', () => {
+  for (const [width, height] of [[568, 320], [844, 390], [932, 430], [1366, 1024]]) {
+    const m = metrics(width, height, { left: 44, right: 44 });
+    assert.ok(m.cardSize >= 120 && m.cardSize <= 420);
+    assert.ok(m.cardLeft >= 44);
+    assert.ok(m.cardLeft + m.cardSize <= m.left);
+    assert.ok(m.cardTop >= 0 && m.cardTop + m.cardSize <= height);
+  }
 });
 
 test('buffering preserves the transport button while the lyrics clock stays paused', () => {
@@ -196,29 +194,44 @@ test('minimal controls keep playback, liking, volume and native audio routing fu
   overlay.unmount(); assert.equal(f.backs.size, 0);
 });
 
-test('lyrics occupy the whole right pane and Back returns to playback before closing', () => {
+test('lyrics, queue, and timer show an in-pane Back button and return to controls before closing', () => {
   const f = fixture(); const overlay = f.mount(f.StandByOverlay, f.props);
+  for (const [openLabel, expectedView] of [['Show lyrics', 'lyrics'], ['Show playback queue', 'queue'], ['Sleep timer', 'timer']]) {
+    label(overlay.render(), openLabel).props.onPress();
+    let tree = overlay.render();
+    assert.equal(tagged(tree, 'Content').props.view, expectedView);
+    assert.ok(tagged(tree, 'standby-subview-back'), expectedView + ' shows explicit Back button');
+    assert.equal(tagged(tree, 'standby-playback-controls'), undefined);
+    tagged(tree, 'standby-subview-back').props.onPress();
+    tree = overlay.render();
+    assert.ok(tagged(tree, 'standby-playback-controls'), expectedView + ' returns to controls');
+  }
   label(overlay.render(), 'Show lyrics').props.onPress();
-  let tree = overlay.render();
-  assert.equal(tagged(tree, 'Content').props.view, 'lyrics');
-  assert.ok(label(tree, 'Back to playback controls'));
-  assert.equal(tagged(tree, 'standby-playback-controls'), undefined);
-  assert.ok(label(tree, 'Player options'));
-  [...f.backs][0](); tree = overlay.render();
-  assert.ok(tagged(tree, 'standby-playback-controls'));
-  label(tree, 'Close StandBy').props.onPress(); assert.equal(f.calls.at(-1)[0], 'onExitStandBy');
+  assert.equal(tagged(overlay.render(), 'Content').props.view, 'lyrics');
+  [...f.backs][0]();
+  assert.ok(tagged(overlay.render(), 'standby-playback-controls'));
+  label(overlay.render(), 'Close StandBy').props.onPress();
+  assert.equal(f.calls.at(-1)[0], 'onExitStandBy');
   overlay.unmount();
 });
 
-test('native options expose shuffle, repeat, timer, appearance and exit without filling the screen with buttons', () => {
+test('inline options expose shuffle, repeat, timer, appearance, lyrics, queue and audio output directly without popups', () => {
   const f = fixture(); const overlay = f.mount(f.StandByOverlay, f.props);
-  label(overlay.render(), 'Player options').props.onPress();
-  const menu = f.menus[0];
-  assert.equal(menu.options.cancelButtonIndex, 0);
-  menu.choose(2); menu.choose(3); menu.choose(4);
+  let tree = overlay.render();
+  assert.equal(label(tree, 'Player options'), undefined, 'no ellipsis popup button');
+  label(tree, 'Turn shuffle on').props.onPress();
+  label(tree, 'Repeat off').props.onPress();
+  label(tree, 'Sleep timer').props.onPress();
   assert.equal(tagged(overlay.render(), 'Content').props.view, 'timer');
-  menu.choose(5); menu.choose(6);
+  tagged(overlay.render(), 'standby-subview-back').props.onPress();
+  label(overlay.render(), 'Dim appearance').props.onPress();
+  label(overlay.render(), 'Close StandBy').props.onPress();
+  assert.equal(f.menus.length, 0, 'never opens ActionSheetIOS popup');
   assert.deepEqual(f.calls.filter(([name]) => name !== 'onTouchActivity').map(([name]) => name), ['onToggleShuffle', 'onToggleRepeat', 'onSelectStyle', 'onExitStandBy']);
+  const topActions = tagged(tree, 'standby-top-actions');
+  assert.ok(topActions, 'top-right action bar contains appearance toggle and close button');
+  assert.equal(topActions.props.style[1].top, 14);
+  assert.equal(topActions.props.style[1].right, 56);
   overlay.unmount();
 });
 
@@ -260,6 +273,8 @@ test('queue only contains upcoming occurrences and plays the exact selected song
   const wrapper = f.mount(f.StandByContent, props); const child = wrapper.render(); const panel = f.mount(child.type, child.props);
   const list = tagged(panel.render(), 'FlatList');
   assert.equal(list.props.data[0], queue[3]); assert.equal(list.props.windowSize, 5);
-  list.props.renderItem({ item: queue[4] }).props.onPress();
-  assert.equal(f.calls.at(-1)[1], queue[4]); panel.unmount();
+  const rowEl = list.props.renderItem({ item: queue[4] });
+  const row = f.mount(rowEl.type, rowEl.props);
+  row.render().props.onPress();
+  assert.equal(f.calls.at(-1)[1], queue[4]); row.unmount(); panel.unmount();
 });

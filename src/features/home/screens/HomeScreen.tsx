@@ -1,9 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
-import { clearFeaturedArtistsCache, getCachedFeaturedArtists, getFeaturedArtists, type ArtistCard } from "@/data/providers/ArtistProvider";
-import React,{ useCallback,useEffect,useMemo,useRef,useState } from "react";
+import { type ArtistCard } from "@/data/providers/ArtistProvider";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { createThemedStyles } from "@/contexts/AppearanceContext";
 import AdMobBanner from "@/components/AdMobBanner";
+import AdMobNativeVideo from "@/components/AdMobNativeVideo";
 import OfflineBanner from "@/components/OfflineBanner";
 import OfflineScreen from "@/components/OfflineScreen";
 import { useNetwork } from "@/contexts/NetworkContext";
@@ -55,9 +55,8 @@ import { AppShowcaseModal } from "@/components/AppShowcaseModal";
 import { useFestivalTheme } from "../hooks/useFestivalTheme";
 import { useHomeFeedData } from "../hooks/useHomeFeedData";
 import { useYouTubeHomeFeed } from "../hooks/useYouTubeHomeFeed";
-import { HomePlaylistRegion, HomeYouTubeContent, HomeYouTubeStatus } from "../components/HomeYouTubeContent";
-import { useRegionalPlaylists } from "../hooks/useRegionalPlaylists";
-import { clearYouTubeHomeCache, loadYouTubeHindiEditorial } from "@/services/youtube/YouTubeMusic";
+import { HomeYouTubeContent, HomeYouTubeStatus } from "../components/HomeYouTubeContent";
+import { clearYouTubeHomeCache, clearYouTubeSearchCache } from "@/services/youtube/YouTubeMusic";
 import { useAppShowcasePrompt } from "../hooks/useAppShowcasePrompt";
 import { useHomeAnnouncement } from "../hooks/useHomeAnnouncement";
 import {
@@ -75,12 +74,9 @@ const ANDROID_HIDDEN_REFRESH_OFFSET = -128;
 
 interface HomeFeedItemProps {
   item: HomeListItem;
-  explore: any;
   hasReleases: boolean;
   isOnline: boolean;
-  retryExplore: () => void;
   retryYouTube: () => void;
-  retryPlaylists: () => void;
   youtube: any;
   playSong: (song: any, queue?: any[]) => void;
   displayedQuickPicks: any[];
@@ -88,17 +84,13 @@ interface HomeFeedItemProps {
   loadingMainContent: boolean;
   publicPlaylists: any[];
   featuredArtists: ArtistCard[];
-  playlistRegion: ReturnType<typeof useRegionalPlaylists>;
 }
 
 const HomeFeedSectionRow = React.memo(function HomeFeedSectionRow({
   item,
-  explore,
   hasReleases,
   isOnline,
-  retryExplore,
   retryYouTube,
-  retryPlaylists,
   youtube,
   playSong,
   displayedQuickPicks,
@@ -106,40 +98,28 @@ const HomeFeedSectionRow = React.memo(function HomeFeedSectionRow({
   loadingMainContent,
   publicPlaylists,
   featuredArtists,
-  playlistRegion,
 }: HomeFeedItemProps) {
   switch (item.type) {
-    case "playlist-region":
-      return <HomePlaylistRegion
-        country={playlistRegion.country}
-        hasPlaylists={item.hasPlaylists}
-        message={playlistRegion.message}
-        locating={playlistRegion.locating}
-        loading={isOnline && (playlistRegion.loading || Boolean(!item.hasPlaylists && (youtube.isPending || youtube.isFetching)))}
-        online={isOnline}
-        onLocate={playlistRegion.requestLocation}
-        onRetry={retryPlaylists}
-      />;
     case "trending-status":
       return (
         <HomeYouTubeStatus
-          hasFeed={Boolean(explore.data || youtube.data)}
-          loading={explore.isFetching || youtube.isFetching || (explore.isPending && isOnline)}
-          failed={explore.isError || youtube.isError}
+          hasFeed={Boolean(youtube.data)}
+          loading={youtube.isFetching || (youtube.isPending && isOnline)}
+          failed={Boolean(youtube.isError)}
           online={isOnline}
-          onRetry={() => { retryExplore(); retryYouTube(); }}
+          onRetry={retryYouTube}
           emptyMessage="No charts available right now. Pull to refresh."
         />
       );
     case "releases-status":
       return (
         <HomeYouTubeStatus
-          hasFeed={Boolean(explore.data)}
-          loading={explore.isFetching || (explore.isPending && isOnline)}
-          failed={explore.isError}
+          hasFeed={Boolean(youtube.data)}
+          loading={youtube.isFetching || (youtube.isPending && isOnline)}
+          failed={Boolean(youtube.isError)}
           online={isOnline}
-          onRetry={retryExplore}
-          emptyMessage={explore.data && !hasReleases ? "Nothing to show yet. Pull to refresh." : undefined}
+          onRetry={retryYouTube}
+          emptyMessage={youtube.data && !hasReleases ? "Nothing to show yet. Pull to refresh." : undefined}
         />
       );
     case "youtube-quick-picks": {
@@ -155,11 +135,11 @@ const HomeFeedSectionRow = React.memo(function HomeFeedSectionRow({
     case "youtube-status":
       return (
         <HomeYouTubeStatus
-          hasFeed={Boolean(youtube.data || explore.data)}
-          loading={youtube.isFetching || explore.isFetching || ((youtube.isPending || explore.isPending) && isOnline)}
-          failed={Boolean(youtube.isError && (explore.isError || !explore.data))}
+          hasFeed={Boolean(youtube.data)}
+          loading={youtube.isFetching || (youtube.isPending && isOnline)}
+          failed={Boolean(youtube.isError)}
           online={isOnline}
-          onRetry={() => { retryYouTube(); retryExplore(); }}
+          onRetry={retryYouTube}
           emptyMessage={item.emptyMessage}
         />
       );
@@ -171,6 +151,10 @@ const HomeFeedSectionRow = React.memo(function HomeFeedSectionRow({
       return <HomeRecentlyPlayed items={recentlyPlayed} playSong={playSong} />;
     case "artists":
       return <HomeArtistsSection artists={featuredArtists} />;
+    case "ad-native":
+      return !loadingMainContent ? <AdMobNativeVideo loadDelayMs={1000} /> : null;
+    case "ad-banner":
+      return !loadingMainContent ? <AdMobBanner variant="inline" loadDelayMs={1400} /> : null;
     case "category":
       return (
         <View>
@@ -216,50 +200,25 @@ function useHomeScreenData({
   const refreshProgress = useSharedValue(1);
   const refreshInFlightRef = useRef(false);
   const youtube = useYouTubeHomeFeed();
-  const { refetch: refetchYouTube, explore } = youtube;
-  const hasHomePlaylists = [...(youtube.data?.sections ?? []), ...(explore.data?.sections ?? [])]
-    .some(section => section.playlists.some(item => item.kind !== "album"));
-  const needDefaultPlaylists = !hasHomePlaylists && !youtube.isFetching && Boolean(youtube.data || youtube.isError);
-  const playlistRegion = useRegionalPlaylists(isNativeHome, isOnline, needDefaultPlaylists);
-  const { sections: playlistSuggestions, refetch: refetchPlaylistSuggestions } = playlistRegion;
-  const { refetch: refetchExplore } = explore;
+  const { refetch: refetchYouTube } = youtube;
 
   const {
     categories,
     publicPlaylists,
     recentlyPlayed,
-    featuredArtists: cachedArtists,
     quickPickSongs,
     quickPicksPool,
-    preferredLanguages,
     loading,
     loadingMainContent,
     refreshing,
     hasContent,
     handleRefresh,
   } = useHomeFeedData({ compact: isNativeHome });
-  const showHindi = isNativeHome && (preferredLanguages?.includes("hindi") ?? true);
-  const { data: hindiEditorial, refetch: refetchHindiEditorial } = useQuery({
-    queryKey: ["youtube-explore", "hindi-editorial-v2"],
-    queryFn: ({ signal }) => loadYouTubeHindiEditorial(signal),
-    enabled: showHindi && isOnline,
-    staleTime: 20 * 60 * 1000,
-    retry: 1,
-  });
-  const artistsQuery = useQuery({ queryKey: ["home", "youtube-artists-v1", ...(preferredLanguages || [])], queryFn: () => getFeaturedArtists({ preferredLanguages }),
-    enabled: isOnline && isNativeHome, staleTime: 2 * 60 * 60 * 1000,
-    refetchOnMount: false, refetchOnWindowFocus: false, refetchOnReconnect: false });
-  const { refetch: refetchArtists } = artistsQuery;
-  const [storedArtists, setStoredArtists] = useState<ArtistCard[]>([]);
-  useEffect(() => {
-    if (!isNativeHome) return;
-    let active = true;
-    void getCachedFeaturedArtists().then(artists => { if (active) setStoredArtists(artists); });
-    return () => { active = false; };
-  }, []);
-  const featuredArtists = useMemo(() => artistsQuery.data?.length ? artistsQuery.data :
-    storedArtists.length ? storedArtists : cachedArtists || [], [artistsQuery.data, storedArtists, cachedArtists]);
-  const hasVisibleContent = hasContent || featuredArtists.length > 0 || Boolean(youtube.data) || Boolean(explore.data);
+  const youtubeArtists = youtube.data?.artists;
+  const featuredArtists = useMemo(() =>
+    youtubeArtists?.length ? youtubeArtists : [],
+  [youtubeArtists]);
+  const hasVisibleContent = hasContent || featuredArtists.length > 0 || Boolean(youtube.data);
   useAppShowcasePrompt(hasVisibleContent && !loadingMainContent && !refreshing && isOnline && !isChecking);
 
   const scrollY = useSharedValue(0);
@@ -298,8 +257,7 @@ function useHomeScreenData({
   });
   const homeContent = useMemo(() => {
     const youtubeFeed = youtube.data;
-    const rows = buildHomeSections(selectedCategory, isNativeHome, youtubeFeed?.sections || [],
-      catalogSections, explore.data?.sections || [], preferredLanguages, playlistSuggestions, showHindi ? hindiEditorial : undefined);
+    const rows = buildHomeSections(selectedCategory, isNativeHome, youtubeFeed?.sections || [], catalogSections);
     const youtubePicks = rows.some(row => row.type === "youtube-quick-picks") ? youtubeFeed?.songs : undefined;
     return {
       rows,
@@ -307,17 +265,15 @@ function useHomeScreenData({
       artists: featuredArtists,
       publicPlaylists,
     };
-  }, [catalogSections, selectedCategory, youtube.data, explore.data?.sections,
-    preferredLanguages, displayedQuickPicks, featuredArtists, publicPlaylists, playlistSuggestions, showHindi, hindiEditorial]);
+  }, [catalogSections, selectedCategory, youtube.data, displayedQuickPicks, featuredArtists, publicPlaylists]);
   const sectionData = homeContent.rows;
   const refreshMotion = useMemo(() => ({ progress: refreshProgress }), [refreshProgress]);
   const hasReleases = sectionData.some(row => row.type === "youtube-section" && row.section.category === "new-releases");
-  const retryYouTube = useCallback(() => { clearYouTubeHomeCache("home"); void refetchYouTube(); }, [refetchYouTube]);
-  const retryExplore = useCallback(() => { clearYouTubeHomeCache("explore"); void refetchExplore(); }, [refetchExplore]);
-  const retryPlaylists = useCallback(() => {
-    if (refetchPlaylistSuggestions) void refetchPlaylistSuggestions();
-    else retryYouTube();
-  }, [refetchPlaylistSuggestions, retryYouTube]);
+  const retryYouTube = useCallback(() => {
+    clearYouTubeHomeCache("home");
+    clearYouTubeSearchCache();
+    void refetchYouTube();
+  }, [refetchYouTube]);
   const refreshHome = useCallback(async () => {
     if (!isOnline || refreshInFlightRef.current) return;
     refreshInFlightRef.current = true;
@@ -326,19 +282,13 @@ function useHomeScreenData({
     if (isNativeHome) AccessibilityInfo.announceForAccessibility("Refreshing Home");
     try {
       const refreshCatalog = isNativeHome && selectedCategory !== "Spotify" && selectedCategory !== "Recently Played";
-      if (refreshCatalog) clearYouTubeHomeCache();
-      const feedRefresh = refreshCatalog
-        ? Promise.allSettled([
-          refetchYouTube(), refetchExplore(),
-          ...((selectedCategory === "All" || selectedCategory === "Playlists") && refetchPlaylistSuggestions
-            ? [refetchPlaylistSuggestions()] : []),
-          ...(showHindi && selectedCategory !== "Playlists" && selectedCategory !== "Albums" ? [refetchHindiEditorial()] : []),
-        ])
-        : Promise.allSettled([handleRefresh()]);
-      const artistRefresh = refreshCatalog && selectedCategory === "All"
-        ? Promise.allSettled([clearFeaturedArtistsCache().then(() => refetchArtists())])
-        : undefined;
-      const [results] = await Promise.all([feedRefresh, artistRefresh]);
+      if (refreshCatalog) {
+        clearYouTubeHomeCache();
+        clearYouTubeSearchCache();
+      }
+      const results = await (refreshCatalog
+        ? Promise.allSettled([refetchYouTube()])
+        : Promise.allSettled([handleRefresh()]));
       const completed = results.some(result => result.status === "fulfilled" && !result.value?.isError);
       if (completed) {
         setRefreshRevision(value => value + 1);
@@ -349,19 +299,15 @@ function useHomeScreenData({
       refreshInFlightRef.current = false;
       setPullRefreshing(false);
     }
-  }, [handleRefresh, isOnline, selectedCategory, refetchYouTube, refetchExplore, refetchArtists, refetchPlaylistSuggestions,
-    showHindi, refetchHindiEditorial]);
+  }, [handleRefresh, isOnline, selectedCategory, refetchYouTube]);
 
   const renderSectionItem = useCallback(
     ({ item }: ListRenderItemInfo<HomeListItem>) => (
       <HomeFeedSectionRow
         item={item}
-        explore={explore}
         hasReleases={hasReleases}
         isOnline={isOnline}
-        retryExplore={retryExplore}
         retryYouTube={retryYouTube}
-        retryPlaylists={retryPlaylists}
         youtube={youtube}
         playSong={playSong}
         displayedQuickPicks={homeContent.quickPicks}
@@ -369,22 +315,17 @@ function useHomeScreenData({
         loadingMainContent={loadingMainContent}
         publicPlaylists={homeContent.publicPlaylists}
         featuredArtists={homeContent.artists}
-        playlistRegion={playlistRegion}
       />
     ),
     [
-      explore,
       hasReleases,
       isOnline,
-      retryExplore,
       retryYouTube,
-      retryPlaylists,
       youtube,
       playSong,
       homeContent,
       recentlyPlayed,
       loadingMainContent,
-      playlistRegion,
     ]
   );
 

@@ -3,17 +3,30 @@
  * Consolidated to eliminate exact duplicate logic across screens and providers.
  */
 
-export function unescapeHtml(str: string | undefined | null): string {
+export function decodeHtmlEntities(str: string | undefined | null): string {
   if (!str) return "";
   return str
-    .replace(/&quot;/g, '"')
-    .replace(/&#039;/g, "'")
-    .replace(/&apos;/g, "'")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&nbsp;/g, " ")
-    .replace(/\s+/g, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#0*39;|&#x0*27;|&apos;/gi, "'")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&nbsp;/gi, " ");
+}
+
+export function unescapeHtml(str: string | undefined | null): string {
+  if (!str) return "";
+  return decodeHtmlEntities(str).replace(/\s+/g, " ").trim();
+}
+
+/** Lowercases, folds Unicode accents, decodes entities, and strips punctuation. */
+export function normalizePlainText(value: string | undefined | null): string {
+  if (!value) return "";
+  return decodeHtmlEntities(value)
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
 }
 

@@ -1,9 +1,9 @@
 import * as WebBrowser from "expo-web-browser";
 import { Linking, Platform } from "react-native";
 
-const PRIVACY_POLICY_URL = "https://mavrixfy.site/privacy";
-const TERMS_OF_SERVICE_URL = "https://mavrixfy.site/terms";
-const PRIVACY_SUPPORT_EMAIL = "privacy@mavrixfy.site";
+const PRIVACY_POLICY_URL = "https://mavrixtechnologies.online/privacy";
+const TERMS_OF_SERVICE_URL = "https://mavrixtechnologies.online/terms";
+const PRIVACY_SUPPORT_EMAIL = "privacy@mavrixtechnologies.online";
 
 async function openExternalUrl(url: string): Promise<void> {
   if (Platform.OS === "web") {

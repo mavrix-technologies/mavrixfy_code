@@ -81,6 +81,9 @@ export function ListeningHistoryScreen() {
     <FlatList data={filtered} keyExtractor={historyKeyExtractor} keyboardShouldPersistTaps="handled"
       contentContainerStyle={contentContainerStyle}
       renderItem={renderHistoryItem}
+      initialNumToRender={14}
+      maxToRenderPerBatch={12}
+      windowSize={5}
       ListEmptyComponent={<Text style={styles.empty}>{error ? "History could not be loaded. Reopen this screen to retry." : !data ? "Loading history…" : query || days ? "No songs match these filters." : "Your recently played songs will appear here."}</Text>} />
   </View>;
 }

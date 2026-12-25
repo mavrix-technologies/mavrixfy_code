@@ -64,6 +64,9 @@ export const useStyles = createThemedStyles(Colors => {
       fontFamily: "Inter_400Regular",
       marginLeft: 8,
     },
+    heroWrap: {
+      paddingHorizontal: 14,
+    },
     songListSpacer: {
       height: 8,
     },

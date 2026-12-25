@@ -10,6 +10,7 @@ songToTrack,
 withResolvedPlaybackUrl,
 } from "@/services/audio/PlayerPlaybackResolver";
 import { playerPersistenceService } from "@/services/player/playerPersistenceService";
+import { clearUnusedPreparedAudio } from "./nextTrackPreload";
 import type { PlaybackQualityState } from "@/types/playbackTypes";
 import { useCallback,useRef,type MutableRefObject } from "react";
 import type { NativePlaybackPlayer } from "./NativePlaybackPlayer";
@@ -71,6 +72,7 @@ export function useAudioQualityControl({
 
       streamUrlCache.current.clear();
       streamResolveCache.current.clear();
+      void clearUnusedPreparedAudio().catch(() => {});
       if (requestId !== playRequestIdRef?.current) return;
 
       const activeSong = currentSongRef.current;

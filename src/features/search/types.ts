@@ -1,3 +1,4 @@
+import { getCountryDisplayName, normalizeIsoCountryCode } from "@/lib/countryPreferences";
 import type { Song } from "@/lib/musicData";
 import type { ResultFilter } from "@/lib/searchResults";
 import type { SearchHistoryItem } from "@/lib/storage";
@@ -18,6 +19,7 @@ export interface BrowseCategory {
   title: string;
   color: string;
   imageUrl: string;
+  icon?: keyof typeof Ionicons.glyphMap;
   isHero?: boolean;
 }
 
@@ -64,79 +66,70 @@ export function toRecentSearchItems(items: SearchHistoryItem[]): RecentSearchIte
   return items.map(toRecentSearchItem);
 }
 
-export const STITCH_BROWSE_CATEGORIES: BrowseCategory[] = [
-  {
-    id: "bollywood",
-    title: "Bollywood",
-    color: "#8400e7",
-    isHero: true,
-    imageUrl:
-      "https://is1-ssl.mzstatic.com/image/thumb/Music112/v4/9f/13/ca/9f13ca3b-e533-03e0-f19a-f0aaa774581d/196589311191.jpg/600x600bb.jpg",
-  },
-  {
-    id: "punjabi",
-    title: "Punjabi",
-    color: "#e91429",
-    imageUrl:
-      "https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/d3/08/bc/d308bc6a-20e1-6532-d933-35d1b429210e/5054197755538.jpg/600x600bb.jpg",
-  },
-  {
-    id: "podcasts",
-    title: "Podcasts",
-    color: "#006450",
-    imageUrl:
-      "https://is1-ssl.mzstatic.com/image/thumb/Podcasts116/v4/58/6e/a9/586ea984-3bf8-302e-a8fd-2e7b002044d2/mza_2944927475341717105.jpg/600x600bb.jpg",
-  },
-  {
-    id: "indian_pop",
-    title: "Indian Pop",
-    color: "#148a08",
-    imageUrl:
-      "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/8a/89/e4/8a89e445-d2c6-f8ac-a828-27818b0c1afe/859749638209_cover.jpg/600x600bb.jpg",
-  },
-  {
-    id: "south_cinema",
-    title: "South Cinema",
-    color: "#bc5900",
-    imageUrl:
-      "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/db/ad/5e/dbad5e8b-0bee-d962-92d4-021c90e375ac/8902894362092_cover.jpg/600x600bb.jpg",
-  },
-  {
-    id: "desi_hiphop",
-    title: "Desi Hip-Hop",
-    color: "#e1118c",
-    imageUrl:
-      "https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/d3/08/bc/d308bc6a-20e1-6532-d933-35d1b429210e/5054197755538.jpg/600x600bb.jpg",
-  },
-  {
-    id: "romance",
-    title: "Romance",
-    color: "#dc148c",
-    imageUrl:
-      "https://is1-ssl.mzstatic.com/image/thumb/Music112/v4/9f/13/ca/9f13ca3b-e533-03e0-f19a-f0aaa774581d/196589311191.jpg/600x600bb.jpg",
-  },
-  {
-    id: "lofi_chill",
-    title: "Lo-Fi Chill",
-    color: "#503750",
-    imageUrl:
-      "https://is1-ssl.mzstatic.com/image/thumb/Music122/v4/2e/0b/c0/2e0bc070-112f-a827-6ad8-6bc64f7caaff/840214460180.png/600x600bb.jpg",
-  },
-  {
-    id: "devotional",
-    title: "Devotional",
-    color: "#27856a",
-    imageUrl:
-      "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/ca/8f/1a/ca8f1a18-5a41-325f-2fc1-460395ee58fb/8902894356459_cover.jpg/600x600bb.jpg",
-  },
-  {
-    id: "workout",
-    title: "Workout",
-    color: "#777777",
-    imageUrl:
-      "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/db/ad/5e/dbad5e8b-0bee-d962-92d4-021c90e375ac/8902894362092_cover.jpg/600x600bb.jpg",
-  },
+const CARD_COLORS = [
+  "#8400e7",
+  "#e91429",
+  "#006450",
+  "#148a08",
+  "#bc5900",
+  "#e1118c",
+  "#dc148c",
+  "#503750",
+  "#27856a",
+  "#777777",
+] as const;
+
+const COUNTRY_BROWSE_TITLES: Record<string, readonly string[]> = {
+  IN: ["Bollywood", "Punjabi", "Indian Pop", "South Cinema", "Desi Hip-Hop", "Romance", "Lo-Fi Chill", "Devotional", "Workout"],
+  US: ["Pop Hits", "Hip-Hop & Rap", "Country", "R&B & Soul", "Rock", "Dance & Electronic", "Latin", "Lo-Fi Chill", "Workout"],
+  GB: ["UK Charts", "Grime & Rap", "Indie Rock", "Pop Hits", "Dance & Electronic", "R&B & Soul", "Acoustic", "Lo-Fi Chill", "Workout"],
+  JP: ["J-Pop", "Anime", "City Pop", "J-Rock", "Hip-Hop", "Electronic", "Ballads", "Lo-Fi Chill", "Workout"],
+  KR: ["K-Pop", "K-Hip-Hop", "K-R&B", "K-Indie", "OST & Ballads", "Dance", "Pop", "Lo-Fi Chill", "Workout"],
+  BR: ["Sertanejo", "Funk Brasil", "MPB", "Pop Brasil", "Pagode & Samba", "Rap Nacional", "Rock", "Lo-Fi Chill", "Workout"],
+  MX: ["Regional Mexicano", "Reggaeton", "Latin Pop", "Corridos", "Rock en Español", "Cumbia", "Trap Latino", "Lo-Fi Chill", "Workout"],
+  ES: ["Latin Pop", "Reggaeton", "Flamenco Pop", "Urbano", "Rock en Español", "Indie", "Dance", "Lo-Fi Chill", "Workout"],
+  DE: ["Deutschrap", "Schlager", "Pop", "Techno & House", "Rock", "Indie", "Hip-Hop", "Lo-Fi Chill", "Workout"],
+  FR: ["French Pop", "Rap Français", "Chanson", "Electro", "R&B", "Afrobeats", "Rock", "Lo-Fi Chill", "Workout"],
+  PK: ["Coke Studio", "Punjabi", "Urdu Pop", "Qawwali", "Ghazals", "Hip-Hop", "Romance", "Lo-Fi Chill", "Workout"],
+};
+
+const CARD_ICONS: readonly (keyof typeof Ionicons.glyphMap)[] = [
+  "flame-outline",
+  "musical-notes-outline",
+  "radio-outline",
+  "disc-outline",
+  "headset-outline",
+  "sparkles-outline",
+  "heart-outline",
+  "pulse-outline",
+  "barbell-outline",
 ];
+
+export function getBrowseCategoriesForCountry(country?: string | null): BrowseCategory[] {
+  const code = normalizeIsoCountryCode(country) ?? "US";
+  const countryName = getCountryDisplayName(code);
+  const titles = COUNTRY_BROWSE_TITLES[code] ?? [
+    `Top Hits ${countryName}`,
+    "Pop",
+    "Hip-Hop",
+    "Dance & Electronic",
+    "Rock",
+    "R&B & Soul",
+    "Indie",
+    "Chill Vibes",
+    "Workout",
+  ];
+  return titles.map((title, index) => ({
+    id: `${code.toLowerCase()}_${title.toLowerCase().replace(/[^a-z0-9]+/g, "_")}`,
+    title,
+    color: CARD_COLORS[index % CARD_COLORS.length],
+    isHero: index === 0,
+    imageUrl: "",
+    icon: CARD_ICONS[index % CARD_ICONS.length],
+  }));
+}
+
+export const STITCH_BROWSE_CATEGORIES: BrowseCategory[] = getBrowseCategoriesForCountry("US");
 
 export function stableHash(input: string): number {
   let hash = 0;

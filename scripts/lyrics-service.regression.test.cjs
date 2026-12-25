@@ -4,11 +4,14 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 const ts = require("typescript");
 
+const { loadLyricsParser } = require("./helpers/load-ts-module.cjs");
+
 function loadLyricsService(fetchImpl = async () => { throw new Error("Unexpected fetch"); }, storageOverrides = {}) {
   const module = { exports: {} };
   const storage = { getItem: async () => null, setItem: async () => {}, ...storageOverrides };
   const dependencies = {
     "@react-native-async-storage/async-storage": storage,
+    "./lyricsParser": loadLyricsParser(),
     "@/utils/stringUtils": {
       unescapeHtml: value => String(value || "")
         .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
@@ -17,7 +20,7 @@ function loadLyricsService(fetchImpl = async () => { throw new Error("Unexpected
   };
   const compiled = ts.transpileModule(fs.readFileSync("src/services/lyricsService.ts", "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
-  }).outputText + "\nmodule.exports.__parseTtml = parseTtml;";
+  }).outputText + "\nmodule.exports.__parseTtml = require('./lyricsParser').parseTtml;";
   vm.runInNewContext(compiled, {
     module,
     exports: module.exports,

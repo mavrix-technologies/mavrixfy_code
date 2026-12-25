@@ -175,6 +175,9 @@ export const RelatedSongsSection = memo(({
         decelerationRate="fast"
         snapToInterval={RELATED_CARD_SNAP_INTERVAL}
         snapToAlignment="start"
+        initialNumToRender={5}
+        maxToRenderPerBatch={5}
+        windowSize={3}
       />
     </View>
   );

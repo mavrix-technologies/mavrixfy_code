@@ -1,3 +1,4 @@
+const { countryPreferencesStub } = require("./helpers/load-ts-module.cjs");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -29,7 +30,7 @@ test("refresh fetches Home again and displays the provider's current catalog ord
 
 test("regional playlist suggestions forward the country and contain no songs or albums", async () => {
   const requests = [];
-  const f = fixture({ home: async (_id, _onPage, country) => {
+  const f = fixture({ playlistCharts: async (country) => {
     requests.push(country);
     const playlists = [{ id: "PLmix", name: "Local mix" }, { id: "MPREalbum", name: "New album", kind: "album" }];
     return { songs: [track], playlists, sections: [{ id: "mixed", title: "Mix", songs: [track], playlists }] };
@@ -43,10 +44,6 @@ test("regional playlist suggestions forward the country and contain no songs or 
 test("an empty or album-only regional Home falls back to its country charts", async () => {
   const events = [];
   const f = fixture({
-    home: async (_id, _onPage, country) => {
-      events.push(`home-${country}`);
-      return { sections: [{ id: "albums", title: "Albums", songs: [track], playlists: [{ id: "MPREalbum", kind: "album" }] }] };
-    },
     playlistCharts: async country => {
       events.push(`charts-${country}`);
       return { sections: [{ id: "video-charts", title: "Video charts", songs: [], playlists: [{ id: "PLchart" }] }] };
@@ -54,22 +51,22 @@ test("an empty or album-only regional Home falls back to its country charts", as
   });
   assert.equal((await f.loadYouTubePlaylistSuggestions("JP"))[0].playlists[0].id, "youtube_playlist_PLchart");
   await f.loadYouTubePlaylistSuggestions("IN", undefined, true);
-  assert.deepEqual(events, ["home-JP", "charts-JP", "charts-IN"]);
+  assert.deepEqual(events, ["charts-JP", "charts-IN"]);
 });
 
-test('Alfaaz with missing home-card duration keeps the original full source before optional catalog matching', async () => {
+test('Alfaaz with missing home-card duration falls back to the original full source when catalog rejects the short clip', async () => {
   let alternateLookups = 0;
   const f = fixture({ resolveStream: async videoId => ({ videoId, url: 'https://media.example/full-alfaaz',
     expiresAt: 1300000, bitrate: 128000, mimeType: 'audio/mp4', codec: 'aac', clientProfile: 'WEB', durationSeconds: 184 }) },
-  'android', true, async videoId => {
+  'android', true, async () => {
     alternateLookups++;
-    return { videoId, url: 'https://aac.saavncdn.com/short-alfaaz.mp4', expiresAt: 1300000,
-      headers: {}, bitrate: 320000, clientProfile: 'JIOSAAVN', durationSeconds: 83 };
+    // Real verifyJioSaavnCandidate rejects unmeasured <120s clips (covered in youtube-jiosaavn-fallback).
+    return null;
   });
   const song = { id: 'youtube_Vug4YLiIsaU', source: 'youtube', title: 'Alfaaz', artist: 'Hamza Malik, Zain Zohaib', duration: 0 };
   const stream = await f.resolveYouTubeStream(song, 'high', true);
   assert.equal(stream.durationSeconds, 184);
-  assert.equal(alternateLookups, 0);
+  assert.equal(alternateLookups, 1);
   assert.equal(f.youTubeSongWithStream(song).duration, 184);
 });
 
@@ -192,6 +189,7 @@ function fixture(overrides = {}, platform = "android", installed = true, preferr
   vm.runInNewContext(code, { module, exports: module.exports, setTimeout, clearTimeout, Date: { now: () => now },
     require: name => {
       if (name === "react-native") return { Platform: { OS: platform } };
+      if (name === "@/lib/countryPreferences") return countryPreferencesStub;
       if (name === "./YouTubeArtists") return require("./helpers/youtube-artists-fixture.cjs");
       if (name === "./YouTubeArtwork") return require("./helpers/youtube-artwork-fixture.cjs");
       if (name === "../audio/audioTimeline") return require("./helpers/audio-timeline-fixture.cjs");

@@ -38,19 +38,19 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version-file: .nvmrc
           cache: 'npm'
 
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
       - name: Cache CocoaPods
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/Library/Caches/CocoaPods
           key: cocoapods-v1-${{ runner.os }}-${{ hashFiles('package-lock.json','plugins/**','modules/**/*.podspec','patches/**','app.json') }}
@@ -106,7 +106,7 @@ jobs:
 
       - name: Upload build log on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ios-build-log-${{ env.BUILD_TARGET }}
           path: ios/build.log
@@ -134,7 +134,7 @@ jobs:
 
       - name: Upload IPA artifact
         if: env.BUILD_TARGET == 'device'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Mavrixfy-iOS-IPA-Unsigned
           path: |
@@ -158,7 +158,7 @@ jobs:
 
       - name: Upload simulator artifact
         if: env.BUILD_TARGET == 'simulator'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Mavrixfy-iOS-Simulator
           path: |
@@ -170,7 +170,7 @@ jobs:
 
       - name: Create Release and Upload IPA
         if: env.BUILD_TARGET == 'device'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ios-v${{ github.run_number }}
           name: iOS Build v${{ github.run_number }} (Unsigned)

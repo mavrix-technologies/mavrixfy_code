@@ -7,7 +7,8 @@ import { Image } from 'expo-image';
 import { memo, useCallback, useMemo } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { styles } from '../styles/karaokeLyricsStyles';
 
 interface LyricsTrackHeaderProps {
@@ -38,7 +39,7 @@ export const LyricsTrackHeader = memo(function LyricsTrackHeader({ song, dismiss
         const fling = distance >= 16 && Math.abs(event.velocityX) >= 600 && Math.sign(event.velocityX) === Math.sign(event.translationX);
         const deliberate = distance >= 52 || fling;
         if (deliberate && distance > Math.abs(event.translationY)) {
-          runOnJS(skip)(event.translationX < 0 ? 'next' : 'prev');
+          scheduleOnRN(skip, event.translationX < 0 ? 'next' : 'prev');
         }
       })
       .onFinalize(() => { offsetX.value = withSpring(0, SNAP_BACK); });

@@ -8,8 +8,6 @@ import { HomeHorizontalSection, type HomeCardItem } from "./HomeHorizontalSectio
 import { homeDisplayText } from "./homeDisplayText";
 import { HomeSectionSkeleton } from "./HomeSkeletons";
 
-const regionDisplayNames = Intl.DisplayNames ? new Intl.DisplayNames(["en"], { type: "region" }) : undefined;
-
 export const HomeYouTubeContent = memo(function HomeYouTubeContent({ section }: { section: YouTubeHomeSection }) {
   const { playSong } = usePlayerRowActions();
   const songs = useMemo<HomeCardItem[]>(() => section.songs.map(song => ({
@@ -51,35 +49,6 @@ export const HomeYouTubeStatus = memo(function HomeYouTubeStatus({ hasFeed, load
   </View>;
 });
 
-export function HomePlaylistRegion({ country, hasPlaylists, message, locating, loading, online, onLocate, onRetry }: {
-  country: string;
-  hasPlaylists: boolean;
-  message?: string;
-  locating: boolean;
-  loading: boolean;
-  online: boolean;
-  onLocate: () => void;
-  onRetry: () => void;
-}) {
-  const styles = useStyles();
-  const countryName = regionDisplayNames ? regionDisplayNames.of(country) : country;
-  return <View>
-    <View style={styles.notice}>
-      {message && <Text accessibilityLiveRegion="polite" style={styles.message}>{message}</Text>}
-      {!hasPlaylists && !loading && <>
-        <Text style={styles.message}>{online ? "No playlists available right now." : "Connect to load playlists."}</Text>
-        {online && <Pressable accessibilityRole="button" onPress={onRetry} hitSlop={10}>
-          <Text style={styles.retry}>Retry playlists</Text>
-        </Pressable>}
-      </>}
-      <Pressable accessibilityRole="button" accessibilityHint={`Current playlist region is ${countryName || country}`}
-        onPress={onLocate} disabled={!online || locating} hitSlop={10}>
-        <Text style={styles.retry}>{locating ? "Finding your country…" : "Use my location"}</Text>
-      </Pressable>
-    </View>
-    {loading && !hasPlaylists && <HomeSectionSkeleton />}
-  </View>;
-}
 const useStyles = createThemedStyles(Colors => StyleSheet.create({
   notice: { paddingHorizontal: 16, paddingVertical: 14, gap: 8 },
   message: { color: Colors.darkMode ? "rgba(255,255,255,0.6)" : Colors.subtext, fontFamily: "Inter_400Regular", fontSize: 13 },

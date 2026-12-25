@@ -5,7 +5,6 @@ import { clearDailyNewReleaseSongCache } from "@/data/providers/NewReleaseProvid
 import { notifyHomeCacheInvalidated } from "@/lib/homeCache";
 import {
   DEFAULT_PREFERRED_LANGUAGES,
-  INDIA_COUNTRY_CODE,
   type MusicLanguageId,
   normalizeMusicLanguages,
 } from "@/lib/musicLanguages";
@@ -44,7 +43,6 @@ export async function savePreferredLanguages(
       doc(db, "users", uid),
       {
         preferredLanguages: normalized,
-        country: INDIA_COUNTRY_CODE,
         onboardingCompleted: true,
         updatedAt: serverTimestamp(),
       },

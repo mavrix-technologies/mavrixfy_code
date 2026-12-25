@@ -82,7 +82,7 @@ export const ShareModal = memo(function ShareModal() {
   const handleCopyLink = useCallback(async () => {
     if (!data) return;
     void triggerImpact(Haptics.ImpactFeedbackStyle.Medium);
-    const linkToCopy = data.url || "https://mavrixfy.site";
+    const linkToCopy = data.url || "https://mavrixtechnologies.online";
     await Clipboard.setStringAsync(linkToCopy);
     showGlobalToast("Link copied to clipboard!");
     closeShareSheet();
@@ -111,7 +111,7 @@ export const ShareModal = memo(function ShareModal() {
     void triggerImpact(Haptics.ImpactFeedbackStyle.Light);
     closeShareSheet();
 
-    const linkToCopy = data.url || "https://mavrixfy.site";
+    const linkToCopy = data.url || "https://mavrixtechnologies.online";
     await Clipboard.setStringAsync(linkToCopy);
     showGlobalToast("Link copied! Add Link sticker in Story");
 

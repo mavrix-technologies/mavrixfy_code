@@ -109,7 +109,7 @@ async function warmQueue(force = false) {
         const { playbackStreamMetadata } = await import("./audioTimeline");
         const { lossyQuality, preferJioSaavn } = await getRequestedQualityPreference();
         const stream = await resolveYouTubeStream({ ...track, duration: Number(track.duration) || 0, id: track.id || "", source: "youtube" } as Song,
-          lossyQuality, lossyQuality !== "low" && preferJioSaavn);
+          lossyQuality, preferJioSaavn);
         const preference = await getRequestedQualityPreference();
         if (preference.lossyQuality !== lossyQuality || Boolean(preference.preferJioSaavn) !== Boolean(preferJioSaavn)) return;
         const current = await snapshot();

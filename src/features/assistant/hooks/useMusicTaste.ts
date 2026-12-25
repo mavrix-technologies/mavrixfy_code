@@ -49,7 +49,6 @@ export function useMusicTaste(uid?: string) {
       setProfile(value);
       if (!uid) {
         setStatus("guest");
-        if (!value && !dismissed.current) setOpen(true);
         return;
       }
       if (value && cache?.pending) {
@@ -67,7 +66,6 @@ export function useMusicTaste(uid?: string) {
           void AsyncStorage.setItem(key, JSON.stringify({ value: saved, pending: false })).catch(() => {});
         } else {
           void AsyncStorage.removeItem(key).catch(() => {});
-          if (!dismissed.current) setOpen(true);
         }
       }, () => { if (!cancelled && !pending.current) setStatus("offline"); });
     };

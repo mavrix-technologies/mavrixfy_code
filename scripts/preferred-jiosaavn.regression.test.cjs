@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const ts = require('typescript');
+const { apiUrlPolicy, loadVerifyJioSaavnMatch, stringUtils } = require('./helpers/load-ts-module.cjs');
 function fixture({ results = [], searchStatus = 200, mediaStatus = 206, contentType = 'audio/mp4', fails = false } = {}) {
   const calls = [], cancelled = [];
   const module = { exports: {} };
@@ -11,6 +12,8 @@ function fixture({ results = [], searchStatus = 200, mediaStatus = 206, contentT
     { module, exports: module.exports, URL, Date, AbortController, setTimeout, clearTimeout,
       fetch: async (url, options) => { calls.push(['search', url, options]); if (fails) throw Error('offline'); return { ok: searchStatus === 200, json: async () => ({ data: { results } }) }; },
       require: name => {
+        if (name === '@/lib/apiUrlPolicy') return apiUrlPolicy;
+        if (name === './verifyJioSaavnMatch') return loadVerifyJioSaavnMatch();
         if (name === '@/lib/api-config') return { buildAppApiUrl: path => `https://catalog.example/api${path}` };
         if (name === '@/utils/timeFormatters') return { toDurationSeconds: Number };
         if (name === '@/lib/musicData') return { resolveAudioStreamWithQuality: (sources, quality) => {
@@ -47,8 +50,11 @@ test('catalog playback skips a higher-ranked remix and returns unavailable when 
     const module = { exports: {} };
     const deps = {
       '@/lib/api-config': { fetchAppApi: async () => ({ ok: false }) },
+      './spotifyPresets': { loadSpotifyPreset: async () => null },
+      './itunesCatalog': {},
       '@/services/audio/preferredJioSaavnStream': { matchesJioSaavnRecording: fixture().matchesJioSaavnRecording, fallbackToJioSaavnStream: async () => null },
       '@/utils/timeFormatters': { toDurationSeconds: Number },
+    '@/utils/stringUtils': stringUtils,
       '@/lib/musicData': { AUDIO_BITRATE_TARGETS: { low: 96, medium: 160 }, resolveAudioStreamWithQuality: () => null },
       '@/services/youtube/YouTubeMusic': { searchYouTubeMusic: async () => ({ songs: candidates }),
         resolveYouTubeStream: async candidate => { played.push(candidate.id); return { url: 'https://media.example/original', bitrate: 128000 }; } },
@@ -126,6 +132,7 @@ test('PlayerPlaybackResolver resolves failed Spotify/iTunes tracks only once wit
       isHighQualityEntitled: () => true,
     },
     '@/utils/timeFormatters': { toDurationSeconds: Number },
+    '@/utils/stringUtils': stringUtils,
     'expo-network': {},
     './NativePlaybackPlayer': {},
     'expo-file-system/legacy': { getInfoAsync: async () => ({ exists: false }) },

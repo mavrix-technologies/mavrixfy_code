@@ -164,7 +164,7 @@ export function DownloadedSongsScreen() {
           song={item}
           queue={filteredSongs}
           queueKey="downloaded-songs"
-          horizontalPadding={8}
+          horizontalPadding={16}
           showDownload={false}
           subtitle={detailsById.get(item.id)}
         />
@@ -359,28 +359,30 @@ export function DownloadedSongsScreen() {
                 </LiquidGlassView>
               </Pressable>
 
-              <CollectionHero
-                iconName="arrow-down-circle"
-                iconColor={Colors.primary}
-                title="Downloaded Songs"
-                meta={headerMeta}
-                isPlaying={isPlayingFromDownloaded && isPlaying}
-                isShuffled={isShuffled && isPlayingFromDownloaded}
-                onPlayAll={handlePlayAll}
-                onShufflePlay={handleShufflePlay}
-                leftAction={
-                  completedSongs.length > 0 ? (
-                    <ActionCircleButton
-                      iconName="trash-outline"
-                      size={44}
-                      iconSize={20}
-                      iconColor={Colors.darkMode ? "#F8FBF9" : Colors.text}
-                      accessibilityLabel="Delete all downloaded songs"
-                      onPress={handleConfirmDeleteAll}
-                    />
-                  ) : null
-                }
-              />
+              <View style={styles.heroWrap}>
+                <CollectionHero
+                  iconName="arrow-down-circle"
+                  iconColor={Colors.primary}
+                  title="Downloaded Songs"
+                  meta={headerMeta}
+                  isPlaying={isPlayingFromDownloaded && isPlaying}
+                  isShuffled={isShuffled && isPlayingFromDownloaded}
+                  onPlayAll={handlePlayAll}
+                  onShufflePlay={handleShufflePlay}
+                  leftAction={
+                    completedSongs.length > 0 ? (
+                      <ActionCircleButton
+                        iconName="trash-outline"
+                        size={44}
+                        iconSize={20}
+                        iconColor={Colors.darkMode ? "#F8FBF9" : Colors.text}
+                        accessibilityLabel="Delete all downloaded songs"
+                        onPress={handleConfirmDeleteAll}
+                      />
+                    ) : null
+                  }
+                />
+              </View>
 
                 <AdMobBanner loadDelayMs={800} />
 

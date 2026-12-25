@@ -36,6 +36,7 @@ async function fixture({ singleNativeTrack = false, fallback = false, duplicateN
     react: { useCallback: fn => fn, useRef: ref },
     '@/lib/logger': { logger: { error() {} } },
     '@/services/audio/PlaybackEngine': { updatePlaybackEngineSnapshot() {} },
+    './nextTrackPreload': { clearUnusedPreparedAudio: async () => {} },
     '@/services/audio/ExpoAvAdapter': {
       loadAndPlay: async (url, song, shouldPlay) => fallbackLoads.push({ url, song, shouldPlay: shouldPlay ? shouldPlay() : true }),
       seekTo: async () => {}, pause() {},

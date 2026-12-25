@@ -73,7 +73,7 @@ export async function shareContent(options: ShareContentOptions): Promise<boolea
   }
 }
 
-export const MAVRIXFY_WEB_BASE = "https://mavrixfy.site";
+export const MAVRIXFY_WEB_BASE = "https://mavrixtechnologies.online";
 
 /**
  * Universal builder for clean, Spotify-style canonical share links

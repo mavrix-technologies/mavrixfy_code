@@ -15,6 +15,14 @@ import {
   useWindowDimensions,
 } from "react-native";
 
+type RecentSongFallback = RecentlyPlayedItem & {
+  artist?: string;
+  audioUrl?: string;
+  duration?: number;
+  album?: string;
+  genre?: string;
+};
+
 const RECENT_CARD_WIDTH = 112;
 const RECENT_CARD_GAP = 12;
 
@@ -37,7 +45,8 @@ const RecentCard = memo(function RecentCard({
       if (item.data.channelTitle) return item.data.channelTitle;
       if (item.data.author) return item.data.author;
     }
-    if ((item as any).artist) return (item as any).artist;
+    const fallback = item as RecentSongFallback;
+    if (fallback.artist) return fallback.artist;
     return item.type === "song" ? "Song" : "Playlist";
   }, [item]);
 
@@ -88,22 +97,25 @@ export const HomeRecentlyPlayed = memo(function HomeRecentlyPlayed({
         if (item.data && typeof item.data === "object" && item.data.id) {
           song = item.data as Song;
         } else {
+          const fallback = item as RecentSongFallback;
           song = {
             id: item.id,
             title: item.name || "Unknown Song",
-            artist: (item as any).artist || "Unknown Artist",
+            artist: fallback.artist || "Unknown Artist",
             coverUrl: item.imageUrl || "",
-            audioUrl: (item as any).audioUrl || "",
-            duration: (item as any).duration || 0,
-            album: (item as any).album || "",
-            genre: (item as any).genre || "",
+            audioUrl: fallback.audioUrl || "",
+            duration: fallback.duration || 0,
+            album: fallback.album || "",
+            genre: fallback.genre || "",
           };
         }
 
         if (song?.id) {
           const songQueue = items
-            .filter((i) => i.type === "song" && i.data && typeof i.data === "object" && (i.data as any).id)
-            .map((i) => i.data as Song);
+            .filter((i): i is RecentlyPlayedItem & { data: Song } =>
+              i.type === "song" && Boolean(i.data && typeof i.data === "object" && i.data.id)
+            )
+            .map((i) => i.data);
           playSong(song, songQueue.length > 0 ? songQueue : [song]);
           return;
         }

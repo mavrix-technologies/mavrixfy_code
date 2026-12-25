@@ -14,7 +14,7 @@ import { artistPortraits } from "../artistPortraits";
 
 type Item = { value: string; artist?: ArtistCard; song?: Song };
 const lower = (value: string) => value.toLowerCase().trim();
-const seeds = artistPortraits.map(artist => ({ value: artist.name, artist }));
+const seeds = artistPortraits.map(artist => ({ value: artist.name, key: lower(artist.name), artist }));
 
 function songItems(songs: Song[], preferred?: string): Item[] {
   return songs.flatMap(song => {
@@ -39,13 +39,20 @@ export function TasteMediaPicker({ kind, values, firstArtist, onToggle }: {
   const query = term || (!artists && !input.trim() ? firstArtist || "Top songs India" : "");
   const remote = query.length >= 2;
   const loading = remote && loaded?.query !== query;
-  const local = artists ? seeds.filter(item => lower(item.value).includes(lower(term))) : [];
+  const termLower = lower(term);
+  const local = artists ? (termLower ? seeds.filter(item => item.key.indexOf(termLower) !== -1) : seeds) : [];
   const hits = remote && loaded?.query === query ? loaded.items : [];
   const unique = new Map<string, Item>();
-  for (const item of [...local, ...hits]) {
-    if (!unique.has(lower(item.value))) unique.set(lower(item.value), item);
+  for (const item of local) {
+    const key = lower(item.value);
+    if (!unique.has(key)) unique.set(key, item);
+  }
+  for (const item of hits) {
+    const key = lower(item.value);
+    if (!unique.has(key)) unique.set(key, item);
   }
   const items = [...unique.values()].slice(0, 15);
+  const selectedSet = new Set(values.map(lower));
   const columns = width >= 520 ? 4 : width < 285 ? 2 : 3;
   const cardWidth = Math.max(1, Math.floor((width - (columns - 1) * 16) / columns));
 
@@ -94,7 +101,7 @@ export function TasteMediaPicker({ kind, values, firstArtist, onToggle }: {
     }
     onToggle(existing ?? item.value, item.artist ? getBestImageUrl(item.artist.image) : item.song?.coverUrl);
   };
-  const pinned = values.filter(v => !items.some(i => lower(i.value) === lower(v)));
+  const pinned = values.filter(v => !unique.has(lower(v)));
   const label = artists ? "Search artists" : "Search songs or artists";
   const display: Item[] = !input.trim() ? [...pinned.map(value => remembered[value] ?? { value }), ...items] : items;
   return (
@@ -115,13 +122,13 @@ export function TasteMediaPicker({ kind, values, firstArtist, onToggle }: {
           {width > 0 && display.map(item => (
             <ArtistProfileCard key={lower(item.value)} picker cardWidth={cardWidth}
               artist={item.artist ?? { id: item.value, name: item.value, image: [] }}
-              isSelected={values.some(v => lower(v) === lower(item.value))} onPress={() => select(item)} />
+              isSelected={selectedSet.has(lower(item.value))} onPress={() => select(item)} />
           ))}
         </View>
       ) : (
         <View>
           {display.map(item => {
-            const selected = values.some(v => lower(v) === lower(item.value));
+            const selected = selectedSet.has(lower(item.value));
             const [name, artist] = item.value.split(" — ");
             return (
               <Pressable key={lower(item.value)} accessibilityRole="button" accessibilityState={{ selected }}
@@ -141,7 +148,7 @@ export function TasteMediaPicker({ kind, values, firstArtist, onToggle }: {
         </View>
       )}
       {!loading && !items.length && !display.length && <Text style={{ color: c.subtext }}>No matches. Try a different spelling or add a name.</Text>}
-      {!!term && !unique.has(lower(term)) && !values.some(v => lower(v) === lower(term)) && (
+      {!!term && !unique.has(lower(term)) && !selectedSet.has(lower(term)) && (
         <Pressable style={s.manual} accessibilityRole="button" onPress={() => select({ value: term })}>
           <Ionicons name="add" size={21} color={c.text} />
           <Text style={[s.name, { color: c.text, flexShrink: 1 }]}>Add “{term}”</Text>

@@ -23,6 +23,14 @@ export interface ArtistProfileCardProps {
   onLongPress?: (artist: ArtistCard) => void;
 }
 
+const selectionWaveBars = [
+  { id: "left-edge", height: 4 },
+  { id: "left-inner", height: 8 },
+  { id: "center", height: 11 },
+  { id: "right-inner", height: 6 },
+  { id: "right-edge", height: 4 },
+];
+
 export const ArtistProfileCard = memo(function ArtistProfileCard({
   artist,
   cardWidth,
@@ -121,7 +129,7 @@ export const ArtistProfileCard = memo(function ArtistProfileCard({
       {picker && <View style={{ height: 10 }}>
         {isSelected && <Animated.View style={styles.wave} entering={FadeIn.duration(180).reduceMotion(ReduceMotion.System)}
           exiting={FadeOut.duration(120).reduceMotion(ReduceMotion.System)}>
-          {[4, 8, 11, 6, 4].map((height, index) => <View key={index} style={{ width: 2, height, backgroundColor: Colors.primary, borderRadius: 1 }} />)}
+          {selectionWaveBars.map(({ id, height }) => <View key={id} style={{ width: 2, height, backgroundColor: Colors.primary, borderRadius: 1 }} />)}
         </Animated.View>}
       </View>}
       {!picker && <Text style={styles.cardSub} numberOfLines={1}>

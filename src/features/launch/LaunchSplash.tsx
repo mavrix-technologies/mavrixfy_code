@@ -1,19 +1,46 @@
-import { createThemedStyles } from "@/contexts/AppearanceContext";
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
-import { StyleSheet, View, type LayoutChangeEvent } from "react-native";
+import { StyleSheet, type LayoutChangeEvent } from "react-native";
 import Animated, {
   cancelAnimation, Easing, ReduceMotion, useAnimatedProps, useAnimatedReaction, useAnimatedStyle,
   useReducedMotion, useSharedValue, withTiming, type SharedValue,
 } from "react-native-reanimated";
-import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
+import Svg, { Circle, Defs, LinearGradient, RadialGradient, Rect, Stop } from "react-native-svg";
 import { scheduleOnRN } from "react-native-worklets";
 import bars from "../../../assets/branding/mavrixfy-bars.json";
 import motion from "../../../assets/branding/launch-motion.json";
-import { getLaunchBarFrame, LAUNCH_REVEAL_MS } from "./launchMotion";
+import { getLaunchBarFrame, getLaunchGlowFrame, LAUNCH_REVEAL_MS } from "./launchMotion";
 import { hideNativeSplash } from "./nativeSplash";
 
 const imageWidth = 224;
+const glowSize = 320;
 const unit = imageWidth / 1024;
+
+const LaunchGlow = memo(function LaunchGlow({ clock, isDark }: { clock: SharedValue<number>; isDark: boolean }) {
+  const animatedStyle = useAnimatedStyle(() => {
+    const frame = getLaunchGlowFrame(clock.get(), isDark);
+    return { opacity: frame.opacity, transform: [{ scale: frame.scale }] };
+  });
+  return (
+    <Animated.View
+      testID="launch-glow"
+      pointerEvents="none"
+      accessible={false}
+      style={[stylesStatic.glow, animatedStyle]}
+    >
+      <Svg width={glowSize} height={glowSize} viewBox={`0 0 ${glowSize} ${glowSize}`} accessible={false}>
+        <Defs>
+          <RadialGradient id="launch-ambient-halo" cx="50%" cy="50%" rx="50%" ry="50%">
+            <Stop offset="0%" stopColor="#00E1BC" stopOpacity={isDark ? 0.95 : 0.72} />
+            <Stop offset="42%" stopColor="#00B8F4" stopOpacity={isDark ? 0.42 : 0.28} />
+            <Stop offset="100%" stopColor="#0080FB" stopOpacity={0} />
+          </RadialGradient>
+        </Defs>
+        <Circle cx={glowSize / 2} cy={glowSize / 2} r={glowSize / 2} fill="url(#launch-ambient-halo)" />
+      </Svg>
+    </Animated.View>
+  );
+});
 
 const LaunchBar = memo(function LaunchBar({ index, clock }: { index: number; clock: SharedValue<number> }) {
   const bar = bars[index];
@@ -39,13 +66,16 @@ const LaunchBar = memo(function LaunchBar({ index, clock }: { index: number; clo
   );
 });
 
-/** Reveal runs during loading. Only the final fade waits for the initial screen. */
+/** Center-out reveal with ambient halo and scale-through fade into Home. */
 export function LaunchSplash({ ready, onComplete }: { ready: boolean; onComplete: () => void }) {
+  const Colors = useAppColors();
   const styles = useStyles();
+  const isDark = Boolean(Colors.darkMode);
   const [laidOut, setLaidOut] = useState(false);
   const [logoReady, setLogoReady] = useState(false);
   const clock = useSharedValue(0);
   const opacity = useSharedValue(1);
+  const exitScale = useSharedValue(1);
   const canExit = useSharedValue(false);
   const started = useSharedValue(false);
   const exiting = useSharedValue(false);
@@ -75,8 +105,9 @@ export function LaunchSplash({ ready, onComplete }: { ready: boolean; onComplete
       active.set(false);
       cancelAnimation(clock);
       cancelAnimation(opacity);
+      cancelAnimation(exitScale);
     };
-  }, [active, clock, opacity]);
+  }, [active, clock, opacity, exitScale]);
 
   useEffect(() => {
     if (!laidOut || !logoReady) return;
@@ -91,7 +122,7 @@ export function LaunchSplash({ ready, onComplete }: { ready: boolean; onComplete
   useEffect(() => {
     if (!ready || !laidOut || !logoReady) return;
     // Recover a cancelled animation or lost completion callback without waiting forever.
-    const deadline = (reduceMotion ? 0 : LAUNCH_REVEAL_MS) + motion.fadeMs + 400;
+    const deadline = (reduceMotion ? 0 : LAUNCH_REVEAL_MS) + (reduceMotion ? motion.reducedFadeMs : motion.fadeMs) + 400;
     const timer = setTimeout(finish, deadline);
     return () => clearTimeout(timer);
   }, [ready, laidOut, logoReady, reduceMotion, finish]);
@@ -101,9 +132,16 @@ export function LaunchSplash({ ready, onComplete }: { ready: boolean; onComplete
     shouldExit => {
       if (!shouldExit || exiting.get()) return;
       exiting.set(true);
+      const exitDuration = reduceMotion ? motion.reducedFadeMs : motion.fadeMs;
+      if (!reduceMotion) {
+        exitScale.set(withTiming(motion.exitScale, {
+          duration: exitDuration,
+          easing: Easing.out(Easing.cubic),
+        }));
+      }
       // This handoff stays on the UI thread, even if JS is busy mounting Home.
       opacity.set(withTiming(0, {
-        duration: reduceMotion ? motion.reducedFadeMs : motion.fadeMs,
+        duration: exitDuration,
         easing: Easing.inOut(Easing.cubic), reduceMotion: ReduceMotion.Never,
       }, finished => {
         if (finished && active.get()) scheduleOnRN(finish);
@@ -112,12 +150,14 @@ export function LaunchSplash({ ready, onComplete }: { ready: boolean; onComplete
   );
 
   const overlayStyle = useAnimatedStyle(() => ({ opacity: opacity.get() }));
+  const logoStyle = useAnimatedStyle(() => ({ transform: [{ scale: exitScale.get() }] }));
   const overlayProps = useAnimatedProps(() => ({ pointerEvents: opacity.get() <= 0.05 ? "none" as const : "auto" as const }));
   return (
     <Animated.View testID="launch-splash" onLayout={markLaidOut} animatedProps={overlayProps}
       accessible accessibilityRole="progressbar" accessibilityLabel="Mavrixfy is starting"
       style={[styles.overlay, overlayStyle]}>
-      <View style={styles.logo} onLayout={markLogoReady} testID="launch-logo" accessible={false}>
+      <Animated.View style={[styles.logo, logoStyle]} onLayout={markLogoReady} testID="launch-logo" accessible={false}>
+        {!reduceMotion && <LaunchGlow clock={clock} isDark={isDark} />}
         {bars.map((bar, index) => (
           <LaunchBar
             key={`${bar.x}-${bar.y}-${bar.width}-${bar.height}`}
@@ -125,15 +165,25 @@ export function LaunchSplash({ ready, onComplete }: { ready: boolean; onComplete
             clock={clock}
           />
         ))}
-      </View>
+      </Animated.View>
     </Animated.View>
   );
 }
+
+const stylesStatic = StyleSheet.create({
+  glow: {
+    position: "absolute",
+    left: (imageWidth - glowSize) / 2,
+    top: (imageWidth - glowSize) / 2,
+    width: glowSize,
+    height: glowSize,
+  },
+});
 
 const useStyles = createThemedStyles(Colors => StyleSheet.create({
   overlay: {
     ...StyleSheet.absoluteFillObject, zIndex: 1001, backgroundColor: Colors.darkMode ? "#10141A" : Colors.background,
     alignItems: "center", justifyContent: "center",
   },
-  logo: { width: imageWidth, height: imageWidth },
+  logo: { width: imageWidth, height: imageWidth, alignItems: "center", justifyContent: "center" },
 }));

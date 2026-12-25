@@ -1,6 +1,7 @@
 import React from "react";
 import { View } from "react-native";
 
+import AdMobNativeVideo from "@/components/AdMobNativeVideo";
 import { KaraokeLyricsView } from "@/components/KaraokeLyricsView";
 import type { Song } from "@/lib/musicData";
 import { usePlaybackProgressStore } from "@/services/audio/playbackProgressStore";
@@ -45,6 +46,8 @@ export const PlayerBottomDetailsSection = React.memo(function PlayerBottomDetail
         onSeek={onLyricSeek}
         onToggleFullScreen={onToggleFullScreenLyrics}
       />
+
+      <AdMobNativeVideo loadDelayMs={1000} horizontalMargin={16} />
 
       <AboutArtistCard
         artistDetails={artistDetails}

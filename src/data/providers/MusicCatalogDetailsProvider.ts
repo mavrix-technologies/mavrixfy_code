@@ -1,4 +1,5 @@
 import { getApiUrl } from "@/lib/api-config";
+import { getApiCandidateBaseUrls } from "@/lib/apiUrlPolicy";
 import type { JioSaavnSong } from "@/lib/musicData";
 import { fetchWithTimeout } from "@/utils/asyncUtils";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -37,15 +38,7 @@ const PLAYLIST_FETCH_LIMIT = 50;
 const PLAYLIST_DETAILS_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 
 export function getCatalogPlaylistBaseUrls(): string[] {
-  const configured = getApiUrl().replace(/\/+$/, "");
-  const urls: string[] = [];
-  if (configured) {
-    urls.push(`${configured}/api`);
-  }
-  if (!configured.includes("mavrixfy-song-api.vercel.app")) {
-    urls.push("https://mavrixfy-song-api.vercel.app/api");
-  }
-  return urls;
+  return getApiCandidateBaseUrls(getApiUrl());
 }
 
 export const getJioSaavnPlaylistBaseUrls = getCatalogPlaylistBaseUrls;

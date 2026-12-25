@@ -466,6 +466,7 @@ export function evaluateScrollTrigger(
   if (lines.length === 0) return { activeIndices: [], shouldScroll: false };
   const scrollTimeMs = positionMs + timing.scrollOffsetMs;
   const active: number[] = [];
+  const lastActiveSet = new Set(lastScrollActive);
   let newLyric = jumped || exitedUserScroll || !hasInitialScroll;
 
   for (let i = 0; i < lines.length; i++) {
@@ -476,7 +477,7 @@ export function evaluateScrollTrigger(
       (scrollTimeMs < nextStart || scrollTimeMs < line.endTimeMs)
     ) {
       active.push(i);
-      if (!lastScrollActive.includes(i) && scrollTimeMs >= line.timeMs) {
+      if (!lastActiveSet.has(i) && scrollTimeMs >= line.timeMs) {
         newLyric = true;
       }
     }

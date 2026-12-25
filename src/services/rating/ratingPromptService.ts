@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { requireOptionalNativeModule } from "expo-modules-core";
 import { Linking, Platform } from "react-native";
 
 const STORAGE_KEY = "@mavrixfy_rating_prompt_v1";
@@ -9,10 +10,20 @@ const REPROMPT_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000;
 
 type StoreReviewModule = typeof import("expo-store-review");
 
-function getOptionalStoreReview(): StoreReviewModule | null {
+let storeReviewChecked = false;
+let cachedStoreReview: StoreReviewModule | null = null;
+
+export function getOptionalStoreReview(): StoreReviewModule | null {
+  if (storeReviewChecked) return cachedStoreReview;
+  storeReviewChecked = true;
+  if (Platform.OS === "web") return null;
   try {
+    // Check before requiring expo-store-review so builds without ExpoStoreReview
+    // do not emit an unhandled requireNativeModule error in LogBox/RedBox.
+    if (!requireOptionalNativeModule("ExpoStoreReview")) return null;
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    return require("expo-store-review") as StoreReviewModule;
+    cachedStoreReview = require("expo-store-review") as StoreReviewModule;
+    return cachedStoreReview;
   } catch {
     return null;
   }

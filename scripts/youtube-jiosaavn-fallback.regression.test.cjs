@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 const ts = require("typescript");
 
+const { apiUrlPolicy, countryPreferencesStub, loadAudioPlaybackPolicy, loadVerifyJioSaavnMatch } = require("./helpers/load-ts-module.cjs");
 function loadFallbackModule({
   searchHandler,
   mediaStatus = 206,
@@ -30,6 +31,8 @@ function loadFallbackModule({
       return searchHandler ? searchHandler(url, options) : { ok: true, json: async () => ({ data: { results: [] } }) };
     },
     require: (name) => {
+      if (name === "@/lib/apiUrlPolicy") return apiUrlPolicy;
+      if (name === "./verifyJioSaavnMatch") return loadVerifyJioSaavnMatch();
       if (name === "@/lib/api-config") return { buildAppApiUrl: (path) => `${appApiBase}${path}` };
       if (name === "@/utils/timeFormatters") return { toDurationSeconds: (v) => (Number.isFinite(Number(v)) ? Number(v) : 0) };
       if (name === "@/lib/musicData") {
@@ -125,15 +128,18 @@ test("fallbackToJioSaavnStream matches exact official studio tracks despite MV n
   assert.equal(stream.bitrate, 320000);
   assert.equal(stream.durationSeconds, 268);
 
-  // MV intro/outro duration drift (~18s longer on YouTube MV) still recovers the exact official studio song
-  const mvSong = {
+  // Single-artist MV drift >10s without an album match stays strictly rejected to prevent cover swaps,
+  // while album-verified or multi-artist MV tracks still recover the exact official 320kbps master.
+  const mvSongNoAlbum = {
     id: "youtube_mv123456789",
     source: "youtube",
     title: "Kesariya feat. Amitabh Bhattacharya",
     artist: "Arijit Singh",
     duration: 286,
   };
-  const mvStream = await mod.fallbackToJioSaavnStream(mvSong, "mv123456789", "high");
+  assert.equal(await mod.fallbackToJioSaavnStream(mvSongNoAlbum, "mv123456789", "high"), null);
+  const mvSongWithAlbum = { ...mvSongNoAlbum, id: "youtube_mv987654321", album: "Brahmastra" };
+  const mvStream = await mod.fallbackToJioSaavnStream(mvSongWithAlbum, "mv987654321", "high");
   assert.ok(mvStream);
   assert.equal(mvStream.url, "https://aac.saavncdn.com/official-320.mp4");
 });
@@ -200,7 +206,8 @@ test("resolveYouTubeStream automatically rescues verification, rate-limit, forbi
       Date: { now: () => 2_000_000 },
       require: (name) => {
         if (name === "react-native") return { Platform: { OS: "android" } };
-        if (name === "./YouTubeArtists") return require("./helpers/youtube-artists-fixture.cjs");
+        if (name === "@/lib/countryPreferences") return countryPreferencesStub;
+      if (name === "./YouTubeArtists") return require("./helpers/youtube-artists-fixture.cjs");
         if (name === "./YouTubeArtwork") return require("./helpers/youtube-artwork-fixture.cjs");
         if (name === "../audio/audioTimeline") return require("./helpers/audio-timeline-fixture.cjs");
         if (name === "./SharedYouTubeTransport") {
@@ -368,6 +375,7 @@ test("native YouTube PlaybackError and startup failure trigger single recovery t
       },
       "@/utils/timeFormatters": { toDurationSeconds: Number },
       "./audioTimeline": require("./helpers/audio-timeline-fixture.cjs"),
+      "@/services/audio/audioPlaybackPolicy": loadAudioPlaybackPolicy(() => true, String),
     };
 
     const loadMod = (filePath) => {
@@ -466,6 +474,7 @@ test("JioSaavn runs as first priority before YouTube when preferJioSaavn=true, f
     Date: { now: () => 2_000_000 },
     require: (name) => {
       if (name === "react-native") return { Platform: { OS: "android" } };
+      if (name === "@/lib/countryPreferences") return countryPreferencesStub;
       if (name === "./YouTubeArtists") return require("./helpers/youtube-artists-fixture.cjs");
       if (name === "./YouTubeArtwork") return require("./helpers/youtube-artwork-fixture.cjs");
       if (name === "../audio/audioTimeline") return require("./helpers/audio-timeline-fixture.cjs");
@@ -697,6 +706,7 @@ test("resolveYouTubeStream uses single unified JioSaavn resolver when present wi
     Date: { now: () => 2_000_000 },
     require: (name) => {
       if (name === "react-native") return { Platform: { OS: "android" } };
+      if (name === "@/lib/countryPreferences") return countryPreferencesStub;
       if (name === "./YouTubeArtists") return require("./helpers/youtube-artists-fixture.cjs");
       if (name === "./YouTubeArtwork") return require("./helpers/youtube-artwork-fixture.cjs");
       if (name === "../audio/audioTimeline") return require("./helpers/audio-timeline-fixture.cjs");
@@ -772,7 +782,7 @@ test("fetchAppApi skips unreachable private dev hosts after first failure so lat
       if (name === "expo-constants") return { default: { expoConfig: {} }, expoConfig: {} };
       if (name === "react-native") return { Platform: { OS: "android" } };
       if (name === "@/lib/logger") return { logger: { warn() {} } };
-      if (name === "./apiUrlPolicy") return { normalizeApiUrl: (s) => s };
+      if (name === "./apiUrlPolicy") return apiUrlPolicy;
       throw new Error(`Unexpected import: ${name}`);
     },
   });
@@ -865,6 +875,7 @@ test("unplayable YouTube/fallback tracks skip up to 4 times then stop instead of
         };
       }
       if (name === "@/services/audio/audioNativeQueueLane") return { isSameQueueContent: () => false };
+      if (name === "@/services/audio/audioPlaybackPolicy") return loadAudioPlaybackPolicy(() => true, (e) => e.message);
       if (name === "@/services/player/playerPersistenceService") {
         return {
           playerPersistenceService: {

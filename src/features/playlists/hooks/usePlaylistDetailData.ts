@@ -15,6 +15,7 @@ getPlaylistById,
 updateFirestorePlaylist,
 } from "@/lib/firestore";
 import { getCachedHomePublicPlaylists } from "@/lib/homeCache";
+import { logger } from "@/lib/logger";
 import { convertJioSaavnSong,getBestImageUrl,type JioSaavnSong,Song } from "@/lib/musicData";
 import {
 getCachedPlaylist,
@@ -272,7 +273,7 @@ export function usePlaylistDetailData({
           return;
         }
 
-        // SPOTIFY LIVE EMBED & PRESETS (Directly from E:\ria)
+        // Spotify live embed & presets
         if (isSpotifyPlaylist) {
           try {
             const spotifyTracks = await fetchLiveSpotifyPlaylistTracks(playlistId);
@@ -293,7 +294,9 @@ export function usePlaylistDetailData({
               finishPlaylistLoad();
               return;
             }
-          } catch {}
+          } catch (error) {
+            logger.warn("[PlaylistDetail] Live Spotify fetch failed, falling back to iTunes:", error);
+          }
 
           if (!isCancelled()) {
             try {
@@ -323,7 +326,9 @@ export function usePlaylistDetailData({
                 finishPlaylistLoad();
                 return;
               }
-            } catch {}
+            } catch (error) {
+              logger.warn("[PlaylistDetail] iTunes fallback fetch failed:", error);
+            }
           }
         }
 

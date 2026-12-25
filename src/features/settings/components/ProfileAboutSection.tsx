@@ -1,5 +1,9 @@
 import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
+import { requiresAdPrivacyOptions, showAdPrivacyOptions } from "@/lib/googleMobileAds";
+import { useEffect, useState } from "react";
 import { openPrivacyPolicy,openTermsOfService } from "@/lib/legal";
+import { markRatingCompleted, openPlayStoreForRating } from "@/services/rating/ratingPromptService";
+import { showGlobalToast } from "@/utils/globalToast";
 import { ActivityIndicator,StyleSheet,Text,View } from "react-native";
 import { SimpleRow } from "./SettingsUIComponents";
 
@@ -18,6 +22,16 @@ export function ProfileAboutSection({
 }: ProfileAboutSectionProps) {
   const Colors = useAppColors();
   const styles = useStyles();
+  const [showPrivacyOptions, setShowPrivacyOptions] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void requiresAdPrivacyOptions().then((required) => {
+      if (active) setShowPrivacyOptions(required);
+    });
+    return () => { active = false; };
+  }, []);
+
   return (
     <>
       <View style={styles.sectionGroup}>
@@ -37,10 +51,32 @@ export function ProfileAboutSection({
           }
         />
         <SimpleRow
+          icon="star-outline"
+          title="Rate Mavrixfy"
+          onPress={() => {
+            void openPlayStoreForRating().then((opened) => {
+              if (opened) {
+                void markRatingCompleted();
+              } else {
+                showGlobalToast("Could not open the store right now.");
+              }
+            });
+          }}
+        />
+        <SimpleRow
           icon="shield-checkmark-outline"
           title="Privacy Policy"
           onPress={() => void openPrivacyPolicy()}
         />
+        {showPrivacyOptions && (
+          <SimpleRow
+            icon="shield-outline"
+            title="Ad Privacy Choices"
+            onPress={() => void showAdPrivacyOptions().catch(() => {
+              showGlobalToast("Could not open ad privacy choices.");
+            })}
+          />
+        )}
         <SimpleRow
           icon="document-text-outline"
           title="Terms of Service"

@@ -290,6 +290,9 @@ export function ArtistMixScreen() {
           renderItem={renderSong}
           contentContainerStyle={listContentStyle}
           showsVerticalScrollIndicator={false}
+          initialNumToRender={12}
+          maxToRenderPerBatch={10}
+          windowSize={5}
           ListHeaderComponent={
             <ArtistMixHero
               ids={ids}

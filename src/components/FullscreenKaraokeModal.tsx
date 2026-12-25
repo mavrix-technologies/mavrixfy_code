@@ -21,8 +21,8 @@ import Reanimated,{
 useAnimatedStyle,
 useSharedValue,
 withSpring,
-runOnJS,
 } from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
 import { YumaKaraokeView } from "./yumaLyrics/YumaKaraokeView";
 import { toYumaDocument } from "./yumaLyrics/lyricsDocument";
 import { useSongLyrics } from "./yumaLyrics/useSongLyrics";
@@ -159,7 +159,7 @@ export const FullscreenKaraokeModal = memo(function FullscreenKaraokeModal({
   const handleDismiss = useCallback(() => {
     translateY.value = withSpring(screenHeight, { damping: 20, stiffness: 220, mass: 0.8 }, (finished) => {
       if (finished) {
-        runOnJS(onClose)();
+        scheduleOnRN(onClose);
       }
     });
   }, [screenHeight, onClose, translateY]);

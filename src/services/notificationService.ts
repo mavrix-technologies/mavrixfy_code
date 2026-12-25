@@ -9,6 +9,7 @@
  */
 
 import { IS_ANDROID,IS_IOS } from "@/constants/platform";
+import { getDeviceCountryCode } from "@/lib/countryPreferences";
 import { db } from "@/lib/firebase";
 import { logger } from "@/lib/logger";
 import { isRunningInExpoGo } from "expo";
@@ -251,7 +252,7 @@ export async function registerForPushNotificationsAsync(
       appVersion,
       buildNumber,
       language,
-      country: "IN", // TODO: use locale for real country
+      country: getDeviceCountryCode(),
       timezone,
       deviceModel,
       osVersion,

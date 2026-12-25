@@ -15,7 +15,7 @@ export const DEFAULT_CARD_PALETTES = [
 ];
 
 export function buildShareMessage(data: ShareSheetData): string {
-  const url = data.url?.trim() || "https://mavrixfy.site";
+  const url = data.url?.trim() || "https://mavrixtechnologies.online";
 
   if (data.type === "artist") {
     return `🎵 Listen to ${data.title} on Mavrixfy:\n${url}`;

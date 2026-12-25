@@ -92,6 +92,9 @@ export function SongOptionsMainSheet({
           style={styles.menu}
           contentContainerStyle={[styles.menuContent, { paddingBottom: bottomPad }]}
           showsVerticalScrollIndicator={false}
+          initialNumToRender={12}
+          maxToRenderPerBatch={12}
+          windowSize={5}
           contentInsetAdjustmentBehavior="never"
           automaticallyAdjustContentInsets={false}
           ListHeaderComponent={

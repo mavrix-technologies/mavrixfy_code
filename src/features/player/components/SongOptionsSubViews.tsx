@@ -190,6 +190,9 @@ export function AddToPlaylistView({
         <FlatList
           data={playlists}
           keyExtractor={(item) => item.id}
+          initialNumToRender={10}
+          maxToRenderPerBatch={10}
+          windowSize={5}
           style={styles.playlistList}
           contentContainerStyle={styles.playlistListContent}
           showsVerticalScrollIndicator

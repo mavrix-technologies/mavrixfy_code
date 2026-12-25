@@ -306,7 +306,7 @@ export const PlayerControlsSection = React.memo(function PlayerControlsSection({
           <MaterialIcons
             name="queue-music"
             size={songDetailIconSize}
-            color={onVideoBackdrop ? "rgba(255, 255, 255, 0.85)" : Colors.darkMode ? "rgba(255, 255, 255, 0.75)" : Colors.subtext}
+            color={onVideoBackdrop || Colors.darkMode ? "#FFFFFF" : Colors.subtext}
           />
         </SmoothControlButton>
 
@@ -329,7 +329,7 @@ export const PlayerControlsSection = React.memo(function PlayerControlsSection({
           iconSize={songDetailIconSize + 1}
           style={styles.songDetailCleanActionBtn}
           activeColor={selectedControlIconColor}
-          inactiveColor={onVideoBackdrop ? "rgba(255, 255, 255, 0.82)" : Colors.subtext}
+          inactiveColor={onVideoBackdrop || Colors.darkMode ? "#FFFFFF" : Colors.subtext}
           hitSlop={14}
           accessibilityLabel={
             liked ? "Remove from Liked Songs" : "Add to Liked Songs"
@@ -393,7 +393,11 @@ export const PlayerControlsSection = React.memo(function PlayerControlsSection({
             buttonSize={playButtonSize}
             iconSize={playIconSize}
             active={playbackActive}
-            onAccentColor={Colors.onPrimaryFill}
+            onAccentColor="#000000"
+            style={{
+              backgroundColor: "#FFFFFF",
+              borderColor: onVideoBackdrop || Colors.darkMode ? "rgba(255, 255, 255, 0.18)" : Colors.cardBorderStrong,
+            }}
             onPress={onTogglePlay}
           />
 
@@ -437,8 +441,10 @@ export const PlayerControlsSection = React.memo(function PlayerControlsSection({
             paddingBottom: isShortScreen ? 4 : 6,
           }}
         >
-          <PlaybackInfo color={onVideoBackdrop ? "rgba(255, 255, 255, 0.78)" : undefined} />
-          <AudioOutputPicker compact color={onVideoBackdrop ? "#FFFFFF" : undefined} />
+          <View style={{ flex: 1, minWidth: 0, paddingRight: 8 }}>
+            <PlaybackInfo color={onVideoBackdrop ? "rgba(255, 255, 255, 0.85)" : Colors.darkMode ? "rgba(255, 255, 255, 0.78)" : undefined} />
+          </View>
+          <AudioOutputPicker compact color={onVideoBackdrop || Colors.darkMode ? "#FFFFFF" : undefined} />
         </View>
       </View>
     </View>

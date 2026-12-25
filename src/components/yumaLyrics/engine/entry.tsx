@@ -38,7 +38,9 @@ function App() {
   }, [frame?.compact, frame?.accentColor]);
   if (!frame) return null;
   if (frame.document.timingMode === 'none') {
-    return <div className="plain-lyrics">{frame.document.lines.map((line, index) => <p key={index}>{line.text}</p>)}</div>;
+    return <div className="plain-lyrics">{frame.document.lines.map(line => (
+      <p key={JSON.stringify([frame.sessionKey, line.timeSec, line.text])}>{line.text}</p>
+    ))}</div>;
   }
   return <BetterLyricsPanel trackId={frame.sessionKey} lyrics={frame.document}
     currentTimeSec={frame.currentTimeSec} isPlaying={frame.isPlaying}

@@ -26,6 +26,29 @@ interface UseStartupPlaybackReconcileOptions {
   isNativeQueueSyncedRef: MutableRefObject<boolean>;
 }
 
+function scheduleStartupTrackPrewarm(song: Song, isStillActive: () => boolean): () => void {
+  const timer = setTimeout(() => {
+    if (!isStillActive()) return;
+    void (async () => {
+      try {
+        const [{ getSettings }, { resolveYouTubeStream }, { getRequestedQualityPreference }] = await Promise.all([
+          import("@/lib/storage"),
+          import("@/services/youtube/YouTubeMusic"),
+          import("@/services/audio/PlayerPlaybackResolver"),
+        ]);
+        const settings = await getSettings();
+        if (!isStillActive() || settings.dataSaverEnabled) return;
+        const { lossyQuality, preferJioSaavn } = await getRequestedQualityPreference();
+        await resolveYouTubeStream(song, lossyQuality, preferJioSaavn);
+      } catch {
+        // Best-effort pre-warm only; tap still resolves normally if this fails.
+      }
+    })();
+  }, 900);
+  (timer as { unref?: () => void }).unref?.();
+  return () => clearTimeout(timer);
+}
+
 export function useStartupPlaybackReconcile(options: UseStartupPlaybackReconcileOptions) {
   const optionsRef = useRef(options);
   useEffect(() => {
@@ -35,6 +58,7 @@ export function useStartupPlaybackReconcile(options: UseStartupPlaybackReconcile
 
   useEffect(() => {
     let mounted = true;
+    let cancelPrewarm: (() => void) | undefined;
     const reconcileStartup = async () => {
       const {
         TrackPlayer,
@@ -165,6 +189,16 @@ export function useStartupPlaybackReconcile(options: UseStartupPlaybackReconcile
           isLoading: false,
           isBuffering: false,
         });
+
+        // Silently pre-warm the restored mini-player track after first paint so
+        // tapping Play starts without waiting on API search or CDN verification.
+        if (song.source === "youtube" || song.id.startsWith("youtube_")) {
+          cancelPrewarm?.();
+          cancelPrewarm = scheduleStartupTrackPrewarm(
+            song,
+            () => mounted && isCurrentAccount(scope) && playRequestIdRef.current === requestId
+          );
+        }
       } catch (err) {
         logger.warn("[Player] Startup reconciliation skipped:", err);
       }
@@ -173,6 +207,8 @@ export function useStartupPlaybackReconcile(options: UseStartupPlaybackReconcile
     void reconcileStartup();
     return () => {
       mounted = false;
+      cancelPrewarm?.();
+      cancelPrewarm = undefined;
     };
   }, [ensurePlayerReady, isPlayerReady]);
 }

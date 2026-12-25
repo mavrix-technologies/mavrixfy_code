@@ -72,7 +72,6 @@ export const AppShowcaseModal = memo(function AppShowcaseModal() {
 
     try {
       if (
-        target.startsWith("http://") ||
         target.startsWith("https://") ||
         target.startsWith("mailto:") ||
         target.startsWith("tel:")
@@ -81,8 +80,13 @@ export const AppShowcaseModal = memo(function AppShowcaseModal() {
         if (canOpen) {
           await Linking.openURL(target);
         } else {
-          logger.warn("[AppShowcase] Cannot open external URL:", target);
+          logger.warn("[AppShowcase] Cannot open external URL");
         }
+        return;
+      }
+
+      if (!target.startsWith("/") || target.startsWith("//")) {
+        logger.warn("[AppShowcase] Blocked unsupported route target");
         return;
       }
 

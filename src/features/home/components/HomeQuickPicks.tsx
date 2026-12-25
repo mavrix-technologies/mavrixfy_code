@@ -7,7 +7,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import * as Haptics from "expo-haptics";
 import { MusicArtwork } from "@/components/MusicArtwork";
 import { useRouter } from "expo-router";
-import { memo, useCallback, useMemo } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import {
   FlatList,
   Pressable,
@@ -130,6 +130,48 @@ export const HomeQuickPicks = memo(function HomeQuickPicks({
   const { width: windowWidth } = useWindowDimensions();
   const columnWidth = useMemo(() => Math.round(Math.min(windowWidth * 0.85, 340)), [windowWidth]);
   const accentColor = Colors.primary;
+  const warmedKeyRef = useRef("");
+
+  // Silently warm top 2 Quick Picks on Wi-Fi (respecting Data Saver) so the
+  // very first song tap on Home feels instant without wasting cellular data.
+  useEffect(() => {
+    const candidates = songs.filter((s) => s?.id && (s.source === "youtube" || s.id.startsWith("youtube_"))).slice(0, 2);
+    const key = candidates.map((s) => s.id).join(",");
+    if (!key || warmedKeyRef.current === key) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      if (cancelled) return;
+      void (async () => {
+        try {
+          const [network, { getSettings }, { getRequestedQualityPreference }, { resolveYouTubeStream }] = await Promise.all([
+            import("expo-network"),
+            import("@/lib/storage"),
+            import("@/services/audio/PlayerPlaybackResolver"),
+            import("@/services/youtube/YouTubeMusic"),
+          ]);
+          const [state, settings] = await Promise.all([
+            network.getNetworkStateAsync(),
+            getSettings(),
+          ]);
+          if (cancelled || settings.dataSaverEnabled || !state.isConnected || state.isInternetReachable === false) return;
+          if (state.type !== network.NetworkStateType.WIFI && state.type !== network.NetworkStateType.ETHERNET) return;
+          warmedKeyRef.current = key;
+          const { lossyQuality, preferJioSaavn } = await getRequestedQualityPreference();
+          if (!cancelled) {
+            await Promise.allSettled(
+              candidates.map((song) => resolveYouTubeStream(song, lossyQuality, preferJioSaavn))
+            );
+          }
+        } catch {
+          // Best-effort pre-warm only.
+        }
+      })();
+    }, 1500);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [songs]);
 
   const handleSongPress = useCallback(
     (song: Song) => {

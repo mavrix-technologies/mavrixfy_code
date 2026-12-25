@@ -155,15 +155,6 @@ export function ProfilePlaybackSection({
 
       {section === "playback" && (
         <View style={styles.sectionGroup}>
-        <View style={styles.row}>
-          <Ionicons name="musical-note-outline" size={22} color={Colors.darkMode ? "rgba(255,255,255,0.7)" : Colors.subtext} style={styles.rowIcon} />
-          <View style={styles.rowTextCol}>
-            <Text style={styles.rowTitle}>Original sound</Text>
-            <Text style={styles.rowSubtitle}>Bypass Mavrixfy EQ and compression. Saved presets are preserved.</Text>
-          </View>
-          <Switch value={Boolean(settings.originalSoundEnabled)} onValueChange={value => { void updateSettings({ originalSoundEnabled: value }); }}
-            accessibilityLabel="Original sound" trackColor={{ false: "rgba(255,255,255,0.1)", true: Colors.primary }} thumbColor={Colors.text} />
-        </View>
         {/* Video Background */}
         <View style={styles.groupBlock}>
           <View style={styles.blockHeader}>

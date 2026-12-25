@@ -85,6 +85,8 @@ export interface AppSettings {
   ambientBackdropEnabled: boolean;
   aiPersonalizationEnabled?: boolean;
   preferredLanguages: string[];
+  /** Explicit ISO 3166-1 alpha-2 country code (e.g. "US", "IN"), or "" for Auto (device region). */
+  contentCountry?: string;
 }
 
 const VALID_PREFERRED_LANGUAGES = new Set([
@@ -134,6 +136,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   originalSoundEnabled: false,
   ambientBackdropEnabled: false,
   preferredLanguages: ["hindi", "punjabi"],
+  contentCountry: "",
 };
 
 const SEARCH_HISTORY_LIMIT = 12;
@@ -515,10 +518,13 @@ export async function getSettings(): Promise<AppSettings> {
     crossfade: typeof saved.crossfade === "number" ? Math.max(0, Math.min(12, saved.crossfade)) : DEFAULT_SETTINGS.crossfade,
     gapless: saved.gapless !== undefined ? Boolean(saved.gapless) : DEFAULT_SETTINGS.gapless,
     normalizeVolume: saved.normalizeVolume !== undefined ? Boolean(saved.normalizeVolume) : DEFAULT_SETTINGS.normalizeVolume,
-    originalSoundEnabled: Boolean(saved.originalSoundEnabled),
+    originalSoundEnabled: false,
     ambientBackdropEnabled: saved.ambientBackdropEnabled !== undefined ? Boolean(saved.ambientBackdropEnabled) : DEFAULT_SETTINGS.ambientBackdropEnabled,
     aiPersonalizationEnabled: saved.aiPersonalizationEnabled === true,
     preferredLanguages: normalizePreferredLanguageList(saved.preferredLanguages),
+    contentCountry: typeof saved.contentCountry === "string" && /^[a-z]{2}$/i.test(saved.contentCountry.trim())
+      ? saved.contentCountry.trim().toUpperCase()
+      : "",
 
   };
 }
@@ -593,9 +599,25 @@ export interface PersistedPlayerState {
   updatedAt?: number;
 }
 
+const MAX_PERSISTED_QUEUE_ITEMS = 60;
+
 export async function savePlayerState(state: PersistedPlayerState): Promise<void> {
   try {
-    await AsyncStorage.setItem(accountStorageKey(KEYS.PLAYER_STATE), JSON.stringify(state));
+    let queue = Array.isArray(state.queue) ? state.queue : [];
+    let queueIndex = Number.isInteger(state.queueIndex) ? state.queueIndex : 0;
+    if (queue.length > MAX_PERSISTED_QUEUE_ITEMS) {
+      const clampedIndex = Math.max(0, Math.min(queueIndex, queue.length - 1));
+      const start = Math.max(
+        0,
+        Math.min(clampedIndex - Math.floor(MAX_PERSISTED_QUEUE_ITEMS / 2), queue.length - MAX_PERSISTED_QUEUE_ITEMS)
+      );
+      queue = queue.slice(start, start + MAX_PERSISTED_QUEUE_ITEMS);
+      queueIndex = clampedIndex - start;
+    }
+    await AsyncStorage.setItem(
+      accountStorageKey(KEYS.PLAYER_STATE),
+      JSON.stringify({ ...state, queue, queueIndex })
+    );
   } catch {}
 }
 

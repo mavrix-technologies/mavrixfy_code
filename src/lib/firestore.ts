@@ -9,11 +9,13 @@ addDoc,
 collection,
 deleteDoc,
 doc,
+type DocumentData,
 getDoc,
 getDocs,
 limit,
 orderBy,
 query,
+type QuerySnapshot,
 runTransaction,
 serverTimestamp,
 setDoc,
@@ -46,11 +48,30 @@ function normalizeForDedupe(value: unknown): string {
   return String(value || "").trim().toLowerCase().replace(/\s+/g, " ");
 }
 
-function getSongDedupeKey(song: any): string {
+type TimestampLike =
+  | number
+  | string
+  | {
+      toMillis?: () => number;
+      toDate?: () => Date;
+      seconds?: number;
+      _seconds?: number;
+    }
+  | null
+  | undefined;
+
+type SongLikeRecord = {
+  title?: unknown;
+  name?: unknown;
+  artist?: unknown;
+  artists?: unknown;
+};
+
+function getSongDedupeKey(song: SongLikeRecord): string {
   return `${normalizeForDedupe(song?.title || song?.name)}|${normalizeForDedupe(song?.artist || song?.artists)}`;
 }
 
-function getTimestampMillis(value: any): number {
+function getTimestampMillis(value: TimestampLike): number {
   if (!value) return 0;
   if (typeof value === "number") return value;
   if (typeof value === "string") {
@@ -203,7 +224,7 @@ export async function getPublicPlaylists(maxCount: number = 100): Promise<Firest
     }
 
     const playlistsRef = collection(db, "playlists");
-    let querySnapshot: any;
+    let querySnapshot: QuerySnapshot<DocumentData>;
 
     try {
       const q = query(
@@ -212,16 +233,22 @@ export async function getPublicPlaylists(maxCount: number = 100): Promise<Firest
         orderBy("updatedAt", "desc"),
         limit(maxCount)
       );
-      querySnapshot = await Promise.race([getDocs(q), new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout")), 2000))]);
+      querySnapshot = await Promise.race([
+        getDocs(q),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error("Timeout")), 2000)),
+      ]);
     } catch (error) {
       if ((error as { code?: string })?.code !== "failed-precondition") throw error;
       const q = query(playlistsRef, where("isPublic", "==", true), limit(maxCount));
-      querySnapshot = await Promise.race([getDocs(q), new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout")), 2000))]);
+      querySnapshot = await Promise.race([
+        getDocs(q),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error("Timeout")), 2000)),
+      ]);
     }
 
     const playlists: FirestorePlaylist[] = [];
-    querySnapshot.forEach((doc: any) => {
-      playlists.push({ id: doc.id, ...doc.data() } as FirestorePlaylist);
+    querySnapshot.forEach((docSnap) => {
+      playlists.push({ id: docSnap.id, ...docSnap.data() } as FirestorePlaylist);
     });
 
     return sortPlaylistsByNewest(playlists).slice(0, maxCount);

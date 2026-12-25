@@ -1,6 +1,7 @@
 import { usePlaybackNowPlaying } from "@/services/audio/PlaybackEngine";
 import { getPlaybackProgressSnapshot, subscribePlaybackProgress } from "@/services/audio/playbackProgressStore";
 import {
+  getOptionalStoreReview,
   markRatingCompleted,
   markRatingDismissed,
   openPlayStoreForRating,
@@ -17,14 +18,7 @@ function showNativeRatingPrompt() {
   const storeActionLabel = Platform.OS === "android" ? "Rate on Play Store" : "Rate Mavrixfy";
   void (async () => {
     try {
-      const storeReview = (() => {
-        try {
-          // eslint-disable-next-line @typescript-eslint/no-require-imports
-          return require("expo-store-review") as typeof import("expo-store-review");
-        } catch {
-          return null;
-        }
-      })();
+      const storeReview = getOptionalStoreReview();
       if (storeReview && (await storeReview.isAvailableAsync())) {
         await storeReview.requestReview();
         await markRatingCompleted();

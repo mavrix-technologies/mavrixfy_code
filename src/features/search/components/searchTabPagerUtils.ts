@@ -1,4 +1,5 @@
 import type { ResultFilter } from "@/lib/searchResults";
+import { resolveSettledPageIndex as resolvePagerIndex } from "@/utils/horizontalPagerUtils";
 import { RESULT_FILTERS } from "../types";
 
 export const SEARCH_TAB_FILTERS: readonly ResultFilter[] = RESULT_FILTERS.map((item) => item.key);
@@ -21,11 +22,7 @@ export function resolveSettledPageIndex(
   pageWidth: number,
   pageCount: number = SEARCH_TAB_FILTERS.length
 ): number {
-  if (!Number.isFinite(offsetX) || !Number.isFinite(pageWidth) || pageWidth <= 0 || pageCount <= 0) {
-    return 0;
-  }
-  const rawIndex = Math.round(offsetX / pageWidth);
-  return Math.max(0, Math.min(pageCount - 1, rawIndex));
+  return resolvePagerIndex(offsetX, pageWidth, pageCount);
 }
 
 /** Builds an explicit screen-reader label for non-song search rows. */

@@ -5,7 +5,7 @@ import { usePlayerActions, usePlayerBrowse } from "@/contexts/PlayerContext";
 import type { Song } from "@/lib/musicData";
 import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
-import { type ComponentProps, useEffect, useMemo, useRef, useState } from "react";
+import { type ComponentProps, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 
 const PREVIEW_COUNT = 5;
@@ -50,14 +50,13 @@ export default function AssistantResults({
   const { currentSong, isPlaying } = usePlayerBrowse();
   const { togglePlay, isShuffled } = usePlayerActions();
   const [expanded, setExpanded] = useState(false);
-  const prevSongCountRef = useRef(songs.length);
-
-  useEffect(() => {
-    if (songs.length > prevSongCountRef.current) {
+  const [trackedSongCount, setTrackedSongCount] = useState(songs.length);
+  if (songs.length !== trackedSongCount) {
+    setTrackedSongCount(songs.length);
+    if (songs.length > trackedSongCount) {
       setExpanded(true);
     }
-    prevSongCountRef.current = songs.length;
-  }, [songs.length]);
+  }
 
   const isMix = songs.length > 1 || isPlaylist;
   const visibleSongs = expanded ? songs : songs.slice(0, PREVIEW_COUNT);

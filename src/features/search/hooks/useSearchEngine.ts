@@ -1,12 +1,15 @@
 import { useFocusEffect, useRouter } from "expo-router";
-import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Keyboard, Platform } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAppTopHeaderScrollElevation } from "@/components/AppTopHeader";
 import { useNetwork, useOnReconnect } from "@/contexts/NetworkContext";
 import { usePlayerRowActions } from "@/contexts/PlayerContext";
+import { FALLBACK_CONTENT_COUNTRY, getCountryDisplayName, useContentCountry } from "@/lib/countryPreferences";
+import { logger } from "@/lib/logger";
 import { getBestImageUrl, type Song } from "@/lib/musicData";
+import { searchRepository } from "@/lib/searchRepository";
 import {
   type ArtistResult,
   type PlaylistResult,
@@ -22,10 +25,10 @@ import {
   subscribeHistoryClear,
 } from "@/lib/storage";
 import {
+  getBrowseCategoriesForCountry,
   getRouteSearchQuery,
   normalizeRecentSearchLabel,
   type RecentSearchItem,
-  STITCH_BROWSE_CATEGORIES,
   toRecentSearchItems
 } from "../types";
 
@@ -45,6 +48,7 @@ export function useSearchEngine(params: { q?: string | string[]; name?: string |
   const { push: routerPush } = useRouter();
   const { isOnline } = useNetwork();
   const { playSong } = usePlayerRowActions();
+  const { country } = useContentCountry();
 
   const routeSearchQuery = getRouteSearchQuery(params);
   const [state, dispatch] = useReducer(
@@ -75,15 +79,21 @@ export function useSearchEngine(params: { q?: string | string[]; name?: string |
   const appliedRouteSearchQueryRef = useRef(routeSearchQuery);
   const activeSearchAbortRef = useRef<AbortController | null>(null);
   const activeSuggestionAbortRef = useRef<AbortController | null>(null);
+  const activePrefetchControllersRef = useRef<AbortController[]>([]);
+  const prefetchedQueryRef = useRef<string>("");
 
   const topInset = Platform.OS === "web" ? 67 : insets.top;
-  const browseCategories = STITCH_BROWSE_CATEGORIES;
+  const browseCategories = useMemo(() => getBrowseCategoriesForCountry(country), [country]);
 
   const cancelActiveSearchWork = useCallback(() => {
     activeSearchAbortRef.current?.abort();
     activeSearchAbortRef.current = null;
     activeSuggestionAbortRef.current?.abort();
     activeSuggestionAbortRef.current = null;
+    if (activePrefetchControllersRef.current.length > 0) {
+      activePrefetchControllersRef.current.forEach((ctrl) => ctrl.abort());
+      activePrefetchControllersRef.current = [];
+    }
   }, []);
 
   useEffect(() => subscribeHistoryClear(history => {
@@ -101,14 +111,73 @@ export function useSearchEngine(params: { q?: string | string[]; name?: string |
     activeSearchAbortRef.current = controller;
     dispatch({ type: "SET_SEARCH_LOADING", loading: true });
     try {
-      const results = await searchYouTubeMusic(searchQuery, resultFilter, controller.signal);
-      if (!controller.signal.aborted) dispatch({ type: "SEARCH_SUCCESS", results, displayQuery: searchQuery });
-    } catch {
+      const results = await searchYouTubeMusic(searchQuery, resultFilter, controller.signal, country);
+      if (!controller.signal.aborted) {
+        dispatch({ type: "SEARCH_SUCCESS", results, displayQuery: searchQuery });
+        // Silently warm sibling tabs in the background so swiping to Artists or
+        // Playlists renders instantaneously from searchYouTubeMusic's cache.
+        const prefetchKey = `${country}:${searchQuery.trim().toLowerCase()}`;
+        if (prefetchedQueryRef.current !== prefetchKey && resultFilter !== "all") {
+          prefetchedQueryRef.current = prefetchKey;
+          const siblingFilters: ResultFilter[] = (["songs", "artists", "playlists"] as const)
+            .filter((tab) => tab !== resultFilter);
+          activePrefetchControllersRef.current = siblingFilters.map((tab) => {
+            const prefetchController = new AbortController();
+            void searchYouTubeMusic(searchQuery, tab, prefetchController.signal, country).catch(() => {});
+            return prefetchController;
+          });
+        }
+      }
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      logger.warn("[Search] Primary YouTube search failed:", error);
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      const shouldRetryFallbackRegion =
+        country !== FALLBACK_CONTENT_COUNTRY &&
+        !/timed out|timeout|network|failed to fetch|offline|429|rate.?limit/i.test(errorMessage);
+      // 1. Retry once with FALLBACK_CONTENT_COUNTRY if YouTube rejected the region gl (HTTP 400).
+      // Skip on timeouts/network errors so we fall through to searchRepository immediately.
+      if (shouldRetryFallbackRegion) {
+        try {
+          const retried = await searchYouTubeMusic(searchQuery, resultFilter, controller.signal, FALLBACK_CONTENT_COUNTRY);
+          if (!controller.signal.aborted) {
+            dispatch({ type: "SEARCH_SUCCESS", results: retried, displayQuery: searchQuery });
+            return;
+          }
+        } catch (retryError) {
+          if (controller.signal.aborted) return;
+          logger.warn("[Search] Fallback-region YouTube search failed:", retryError);
+        }
+      }
+      // 2. Fall back to the multi-catalog repository (JioSaavn / iTunes / Spotify)
+      // so users never hit a dead "Could not load songs." screen on transient errors.
+      try {
+        const fallback = await searchRepository(searchQuery, resultFilter, controller.signal);
+        if (controller.signal.aborted) return;
+        const hasFallbackResults =
+          fallback.songs.length > 0 ||
+          fallback.artists.length > 0 ||
+          fallback.playlists.length > 0 ||
+          fallback.albums.length > 0;
+        if (hasFallbackResults) {
+          dispatch({ type: "SEARCH_SUCCESS", results: fallback, displayQuery: searchQuery });
+          return;
+        }
+      } catch (fallbackError) {
+        if (controller.signal.aborted) return;
+        logger.warn("[Search] Fallback catalog search failed:", fallbackError);
+      }
       if (!controller.signal.aborted) dispatch({ type: "SEARCH_FAILED", displayQuery: searchQuery });
     } finally {
       if (activeSearchAbortRef.current === controller) activeSearchAbortRef.current = null;
     }
-  }, [cancelActiveSearchWork, resultFilter]);
+  }, [cancelActiveSearchWork, country, resultFilter]);
+
+  const [trackedCountry, setTrackedCountry] = useState(country);
+  if (trackedCountry !== country) {
+    setTrackedCountry(country);
+    setSuggestionResult(null);
+  }
 
   useEffect(() => {
     void performSearch(submittedQuery);
@@ -136,7 +205,7 @@ export function useSearchEngine(params: { q?: string | string[]; name?: string |
     const timer = setTimeout(() => {
       void (async () => {
         try {
-          const next = await searchYouTubeSuggestions?.(trimmed, controller.signal);
+          const next = await searchYouTubeSuggestions?.(trimmed, controller.signal, country);
           if (!controller.signal.aborted && Array.isArray(next)) {
             setSuggestionResult({ query: trimmed, items: next });
           }
@@ -159,7 +228,7 @@ export function useSearchEngine(params: { q?: string | string[]; name?: string |
         activeSuggestionAbortRef.current = null;
       }
     };
-  }, [isOnline, isSearchMode, query, submittedQuery]);
+  }, [country, isOnline, isSearchMode, query, submittedQuery]);
 
   const suggestionQuery = query.trim();
   const suggestions = isSearchMode && !submittedQuery && isOnline && suggestionQuery && suggestionResult?.query === suggestionQuery
@@ -228,7 +297,13 @@ export function useSearchEngine(params: { q?: string | string[]; name?: string |
     selectQuery(routeSearchQuery);
   }, [routeSearchQuery, selectQuery]);
 
-  const handleGenrePress = useCallback((genre: string) => selectQuery(genre), [selectQuery]);
+  const handleGenrePress = useCallback((genre: string) => {
+    const regionName = getCountryDisplayName(country);
+    const localizedQuery = genre.toLowerCase().includes(regionName.toLowerCase())
+      ? genre
+      : `${genre} ${regionName}`;
+    selectQuery(localizedQuery);
+  }, [country, selectQuery]);
   const handleMenuSearchQuery = useCallback((value: string) => selectQuery(value, true), [selectQuery]);
   const handleRecentSearchPress = useCallback((item: RecentSearchItem) => {
     if (item.type === "song" && item.song) {

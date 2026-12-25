@@ -1,6 +1,6 @@
 import { logScreenView } from "@/lib/analytics";
-import { usePathname } from "expo-router";
-import { useEffect } from "react";
+import { usePathname, useSegments } from "expo-router";
+import { useEffect, useRef } from "react";
 
 /**
  * Hook to automatically track screen views
@@ -8,9 +8,15 @@ import { useEffect } from "react";
  */
 export function useScreenTracking(screenName?: string) {
   const pathname = usePathname();
+  const segments = useSegments();
+  const routeSegments = segments.filter((segment) => !segment.startsWith("("));
+  const name = screenName || (pathname ? "/" + routeSegments.join("/") : "");
+  const lastScreen = useRef<{ pathname: string; name: string } | null>(null);
 
   useEffect(() => {
-    const name = screenName || pathname || "Unknown";
+    if (!name || (lastScreen.current?.pathname === pathname && lastScreen.current.name === name)) return;
+
+    lastScreen.current = { pathname, name };
     logScreenView(name);
-  }, [pathname, screenName]);
+  }, [name, pathname]);
 }

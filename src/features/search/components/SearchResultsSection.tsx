@@ -29,6 +29,7 @@ import type { ArtistResult, PlaylistResult, ResultFilter } from "@/lib/searchRes
 import { RESULT_FILTERS } from "../types";
 import { useStyles } from "../styles/searchStyles";
 import { SearchResultMenuModal, type SearchMenuTarget } from "./SearchResultMenuModal";
+import { SearchResultsSkeleton } from "./SearchResultsSkeleton";
 import {
   buildSearchRowAccessibilityLabel,
   getSearchTabFilter,
@@ -312,15 +313,10 @@ const SearchResultsPageView = memo(function SearchResultsPageView({
       accessibilityLabel={`${page.label} results tab`}
     >
       {page.isLoading && page.items.length === 0 ? (
-        <View
-          style={styles.loadingContainer}
-          accessibilityRole="progressbar"
-          accessibilityLabel={`Loading ${page.label.toLowerCase()}`}
-        >
-          <ActivityIndicator size="large" color={Colors.text} />
-        </View>
+        <SearchResultsSkeleton kind={page.key} />
       ) : page.hasError && page.items.length === 0 ? (
         <View style={styles.empty}>
+          <Ionicons name="cloud-offline-outline" size={38} color={Colors.subtext} />
           <Text style={styles.emptyText}>Could not load {page.label.toLowerCase()}.</Text>
           <Text style={styles.emptySubtext}>Check your connection or swipe to try another category.</Text>
           <Pressable
@@ -347,6 +343,7 @@ const SearchResultsPageView = memo(function SearchResultsPageView({
           initialNumToRender={10}
           maxToRenderPerBatch={8}
           windowSize={5}
+          removeClippedSubviews={Platform.OS === "android"}
           ListEmptyComponent={
             <View style={styles.empty}>
               <Text style={styles.emptyText}>
@@ -637,8 +634,8 @@ export const SearchResultsSection = memo(function SearchResultsSection(props: Se
           ? true
           : effectiveTabCache.queryKey === activeQueryKey && effectiveTabCache.errors[key];
       const isLoading = isCurrentTab
-        ? searchLoading || (!isFetched && !hasError && Boolean(activeQueryKey))
-        : !isFetched && !hasError && Boolean(activeQueryKey);
+        ? (searchLoading && items.length === 0) || (!isFetched && !hasError && Boolean(activeQueryKey) && items.length === 0)
+        : !isFetched && !hasError && Boolean(activeQueryKey) && items.length === 0;
 
       return {
         key,

@@ -52,20 +52,30 @@ function hooks() {
 }
 
 function timerFixture({ onEndOfQueueChange } = {}) {
-  const runtime = hooks(), timeouts = new Map(), toasts = [];
-  let nextId = 1, expired = 0;
+  const runtime = hooks(), timeouts = new Map(), toasts = [], appListeners = new Set();
+  let nextId = 1, expired = 0, now = 100000;
   const onTimerExpire = () => { expired++; };
   const { useAudioSleepTimer } = load("src/services/audio/audioSleepTimer.ts", {
     react: runtime.react,
+    "react-native": {
+      AppState: {
+        addEventListener: (_event, cb) => {
+          appListeners.add(cb);
+          return { remove: () => appListeners.delete(cb) };
+        },
+      },
+    },
     "./sleepTimerDuration": duration,
     "@/utils/globalToast": { showGlobalToast: text => toasts.push(text) },
   }, {
-    Date: { now: () => 100000 },
+    Date: { now: () => now },
     setTimeout: (callback, delay) => { const id = nextId++; timeouts.set(id, { callback, delay }); return id; },
     clearTimeout: id => timeouts.delete(id),
   });
   const render = () => { runtime.reset(); return useAudioSleepTimer({ onTimerExpire, onEndOfQueueChange }); };
-  return { render, timeouts, toasts, expired: () => expired, unmount: runtime.unmount };
+  const setNow = (value) => { now = value; };
+  const emitAppState = (state) => { appListeners.forEach(cb => cb(state)); };
+  return { render, timeouts, toasts, expired: () => expired, setNow, emitAppState, unmount: runtime.unmount };
 }
 
 function editorFixture(timer = null, embedded = false) {

@@ -5,6 +5,7 @@ import { RatingPromptHost } from "@/components/RatingPromptModal";
 import { ShareModal } from "@/components/ShareModal";
 import { AppAppearanceProvider, createThemedStyles, useAppAppearanceState, useAppColors } from "@/contexts/AppearanceContext";
 import { LaunchSplash } from "@/features/launch/LaunchSplash";
+import { getLaunchReadySnapshot, publishLaunchReady, subscribeLaunchReady } from "@/features/launch/launchReadiness";
 import { hideNativeSplash } from "@/features/launch/nativeSplash";
 import { AuthProvider,useAuth } from "@/contexts/AuthContext";
 import { DownloadProvider } from "@/contexts/DownloadContext";
@@ -15,18 +16,23 @@ import { globalAddSongsSheetRef } from "@/lib/addSongsSheetRef";
 import { logAppOpen } from "@/lib/analytics";
 import { GUEST_LOGIN_ENABLED } from "@/lib/authFeatures";
 import { logger } from "@/lib/logger";
+import { syncProfileCountryToLocal, useContentCountry } from "@/lib/countryPreferences";
 import { syncProfileLanguagesToLocal } from "@/lib/languagePreferences";
+import { userNeedsOnboarding } from "@/services/auth/userProfile";
 import * as Animated from "@/lib/nativeAnimated";
 import { queryClient } from "@/lib/query-client";
 import { globalQueueSheetRef } from "@/lib/queueRef";
 import { initRemoteConfig } from "@/lib/remoteConfig";
 import { syncEqualizerWithNative } from "@/services/audio/audioEqualizer";
+import { initializeMobileAds, isFullScreenAdShowing } from "@/lib/googleMobileAds";
+import { maybeShowAppOpenAdOnResume, preloadAppOpenAd, showAppOpenAdOnColdStart } from "@/services/ads/appOpenAdService";
+import { preloadInterstitialAd } from "@/services/ads/interstitialAdService";
+import { preloadRewardedAd } from "@/services/ads/rewardedAdService";
 import { YouTubePoTokenHost } from "@/services/youtube/YouTubePoTokenHost";
 import { checkAppVersion,registerForPushNotificationsAsync } from "@/services/notificationService";
 import { showGlobalToast,subscribeGlobalToast,type ToastAction } from "@/utils/globalToast";
 import { runAfterIdle } from "@/utils/idleTask";
 import { Anton_400Regular } from "@expo-google-fonts/anton";
-import { BebasNeue_400Regular } from "@expo-google-fonts/bebas-neue";
 import { Inter_400Regular } from "@expo-google-fonts/inter/400Regular";
 import { Inter_500Medium } from "@expo-google-fonts/inter/500Medium";
 import { Inter_600SemiBold } from "@expo-google-fonts/inter/600SemiBold";
@@ -41,8 +47,9 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { useFonts } from "expo-font";
 import { DarkTheme,DefaultTheme,Stack,ThemeProvider,useRouter,useSegments } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useCallback,useEffect,useMemo,useRef,useState } from "react";
+import { useCallback,useEffect,useMemo,useRef,useState,useSyncExternalStore } from "react";
 import {
+AppState,
 LogBox,
 Linking,
 Platform,
@@ -184,6 +191,10 @@ function GlobalToast() {
           style={{ minHeight: 44, justifyContent: "center" }}
           onPress={() => {
             setVisible(false);
+            if (!/^(?:https:|mailto:|tel:)/i.test(action.url.trim())) {
+              showGlobalToast("Could not open the link.");
+              return;
+            }
             void Linking.openURL(action.url).catch(() => showGlobalToast("Could not open the link."));
           }}>
           <Text style={{ color: Colors.primary, fontWeight: "600" }}>{action.label}</Text>
@@ -198,13 +209,22 @@ function useRootLayoutNavigation(launchComplete: boolean) {
   const { replace: routerReplace } = useRouter();
   const segments = useSegments();
   const { loading, isAuthenticated, isGuest, firebaseUser, user } = useAuth();
+  const { preference: localCountryPreference } = useContentCountry();
   const isAllowedGuest = GUEST_LOGIN_ENABLED && isGuest;
+  const activeSegment = segments[0] as string;
+  const needsOnboarding = isAuthenticated && userNeedsOnboarding(user, localCountryPreference);
 
   useEffect(() => {
     if (Array.isArray(user?.preferredLanguages) && user.preferredLanguages.length > 0) {
       void syncProfileLanguagesToLocal(user.preferredLanguages).catch(() => {});
     }
   }, [user?.preferredLanguages]);
+
+  useEffect(() => {
+    if (typeof user?.country === "string" && user.country.trim()) {
+      void syncProfileCountryToLocal(user.country).catch(() => {});
+    }
+  }, [user?.country]);
 
   // â”€â”€ App Startup & Version Check Sequence â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   useEffect(() => {
@@ -247,11 +267,14 @@ function useRootLayoutNavigation(launchComplete: boolean) {
     const seg0 = segments[0] as string | undefined;
     const inProtected = seg0 === "(tabs)";
     const inAuthOnly = seg0 === "login";
+    const inOnboarding = seg0 === "onboarding";
 
-    let target: "/(tabs)" | "/login" | null = null;
-    if (isAuthenticated && inAuthOnly) {
+    let target: "/(tabs)" | "/login" | "/onboarding" | null = null;
+    if (needsOnboarding && !inOnboarding && (inProtected || inAuthOnly)) {
+      target = "/onboarding";
+    } else if (isAuthenticated && inAuthOnly && !needsOnboarding) {
       target = "/(tabs)";
-    } else if (!isAuthenticated && !isAllowedGuest && inProtected) {
+    } else if (!isAuthenticated && !isAllowedGuest && (inProtected || inOnboarding)) {
       target = "/login";
     }
 
@@ -264,9 +287,8 @@ function useRootLayoutNavigation(launchComplete: boolean) {
     if (lastRedirectKeyRef.current === redirectKey) return;
     lastRedirectKeyRef.current = redirectKey;
     routerReplace(target);
-  }, [loading, isAuthenticated, isAllowedGuest, segments, routerReplace]);
+  }, [loading, isAuthenticated, isAllowedGuest, needsOnboarding, segments, routerReplace]);
 
-  const activeSegment = segments[0] as string;
   const unmountNavBar = NAV_UNMOUNT_SEGMENTS.has(activeSegment);
 
   useEffect(() => {
@@ -275,11 +297,40 @@ function useRootLayoutNavigation(launchComplete: boolean) {
     }
   }, [unmountNavBar]);
 
-  const redirectPending = (isAuthenticated && activeSegment === "login") ||
-    (!isAuthenticated && !isAllowedGuest && activeSegment === "(tabs)");
+  // ── Official AdMob Launch (Splash App Open Video) & Preload Lifecycle ────
+  // Shows straight out of LaunchSplash (never interrupts login, onboarding, or Home browsing).
+  const allowLaunchAd = !loading && (isAuthenticated || isAllowedGuest) &&
+    activeSegment !== "login" && activeSegment !== "onboarding" && activeSegment !== "force-update";
+  const adLifecycleReady = launchComplete && allowLaunchAd;
+  const backgroundedAtRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!adLifecycleReady) return;
+    void preloadAppOpenAd();
+    void preloadInterstitialAd();
+    void preloadRewardedAd();
+    const subscription = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "background" || nextState === "inactive") {
+        if (backgroundedAtRef.current === null) {
+          backgroundedAtRef.current = Date.now();
+        }
+      } else if (nextState === "active" && backgroundedAtRef.current !== null) {
+        const elapsedMs = Date.now() - backgroundedAtRef.current;
+        backgroundedAtRef.current = null;
+        void maybeShowAppOpenAdOnResume(elapsedMs);
+      }
+    });
+    return () => subscription.remove();
+  }, [adLifecycleReady]);
+
+  const redirectPending =
+    (needsOnboarding && (activeSegment === "(tabs)" || activeSegment === "login")) ||
+    (isAuthenticated && activeSegment === "login" && !needsOnboarding) ||
+    (!isAuthenticated && !isAllowedGuest && (activeSegment === "(tabs)" || activeSegment === "onboarding"));
   return {
     launchReady: !loading && !!activeSegment && !redirectPending,
-    playerToolsEnabled: !loading && (isAuthenticated || isAllowedGuest) && activeSegment !== "login",
+    allowLaunchAd,
+    playerToolsEnabled: !loading && (isAuthenticated || isAllowedGuest) && activeSegment !== "login" && activeSegment !== "onboarding",
   };
 }
 
@@ -320,19 +371,19 @@ const artistMixScreenOptions = {
   }),
 };
 
-function RootLayoutNav({ launchComplete, onReady }: { launchComplete: boolean; onReady: () => void }) {
+function RootLayoutNav({ launchComplete }: { launchComplete: boolean }) {
   const Colors = useAppColors();
   const queueScreenOptions = useQueueScreenOptions();
   const songOptionsScreenOptions = useSongOptionsScreenOptions();
-  const { launchReady, playerToolsEnabled } = useRootLayoutNavigation(launchComplete);
+  const { launchReady, allowLaunchAd, playerToolsEnabled } = useRootLayoutNavigation(launchComplete);
   const [navigationLaidOut, setNavigationLaidOut] = useState(false);
   const markNavigationLaidOut = useCallback(({ nativeEvent: { layout } }: LayoutChangeEvent) => {
     if (layout.width > 0 && layout.height > 0) setNavigationLaidOut(true);
   }, []);
 
   useEffect(() => {
-    if (launchReady && navigationLaidOut) onReady();
-  }, [launchReady, navigationLaidOut, onReady]);
+    if (launchReady && navigationLaidOut) publishLaunchReady(allowLaunchAd);
+  }, [launchReady, navigationLaidOut, allowLaunchAd]);
 
   return (
     <View style={{ flex: 1 }} onLayout={markNavigationLaidOut} accessibilityElementsHidden={!launchComplete}
@@ -360,6 +411,7 @@ function RootLayoutNav({ launchComplete, onReady }: { launchComplete: boolean; o
         <Stack.Screen name="profile" />
         <Stack.Screen name="profile/[section]" />
         <Stack.Screen name="login" />
+        <Stack.Screen name="onboarding" options={{ headerShown: false, gestureEnabled: false }} />
         <Stack.Screen name="equalizer" />
         <Stack.Screen name="listening-history" />
         <Stack.Screen name="assistant" />
@@ -383,18 +435,43 @@ export default function RootLayout() {
   const paperTheme = useMemo(() => getPaperTheme(Colors, isDark), [Colors, isDark]);
   const [error, setError] = useState<Error | null>(null);
   // Owned above AuthProvider's keyed subtree: signing in must not replay startup.
-  const [launchReady, setLaunchReady] = useState(false);
+  const launchSnapshot = useSyncExternalStore(subscribeLaunchReady, getLaunchReadySnapshot);
+  const launchReady = launchSnapshot.ready;
+  const [launchAdFinished, setLaunchAdFinished] = useState(false);
   const [launchComplete, setLaunchComplete] = useState(false);
   const [fontDeadlineReached, setFontDeadlineReached] = useState(false);
-  const markLaunchReady = useCallback(() => setLaunchReady(true), []);
+  const launchAdStartedRef = useRef(false);
   const finishLaunch = useCallback(() => setLaunchComplete(true), []);
+
+  useEffect(() => {
+    void initializeMobileAds();
+    void preloadAppOpenAd();
+  }, []);
+
+  const launchAdDone = launchReady && appearanceReady && !launchSnapshot.allowLaunchAd
+    ? true
+    : launchAdFinished;
+
+  // Hold LaunchSplash until the full-screen opening ad finishes (or skips/times out).
+  useEffect(() => {
+    if (!launchReady || !appearanceReady || launchAdStartedRef.current || !launchSnapshot.allowLaunchAd) return;
+    launchAdStartedRef.current = true;
+    void showAppOpenAdOnColdStart(1500)
+      .catch(() => false)
+      .finally(() => {
+        setLaunchAdFinished(true);
+      });
+  }, [launchReady, appearanceReady, launchSnapshot.allowLaunchAd]);
 
   useEffect(() => {
     if (launchComplete) return;
     const timer = setTimeout(() => {
+      // Never tear down the splash state while a full-screen launch ad is actively presenting.
+      if (isFullScreenAdShowing()) return;
       void hideNativeSplash("launchFailsafe");
+      setLaunchAdFinished(true);
       setLaunchComplete(true);
-    }, 5000);
+    }, 9000);
     return () => clearTimeout(timer);
   }, [launchComplete]);
 
@@ -425,7 +502,6 @@ export default function RootLayout() {
     Inter_600SemiBold,
     Inter_700Bold,
     Inter_800ExtraBold,
-    BebasNeue_400Regular,
     Anton_400Regular,
     ...Ionicons.font,
     ...MaterialIcons.font,
@@ -469,7 +545,7 @@ export default function RootLayout() {
                     {(fontsLoaded || fontError || fontDeadlineReached) ? (
                       <DownloadProvider>
                         <PlayerProvider>
-                          <RootLayoutNav launchComplete={launchComplete} onReady={markLaunchReady} />
+                          <RootLayoutNav launchComplete={launchComplete} />
                           <GlobalToast />
                           <ShareModal />
                           <RatingPromptHost />
@@ -481,7 +557,7 @@ export default function RootLayout() {
               </PaperProvider>
             </ThemeProvider>
             <StatusBar style={isDark ? "light" : "dark"} />
-            {!launchComplete && <LaunchSplash ready={launchReady && appearanceReady} onComplete={finishLaunch} />}
+            {!launchComplete && <LaunchSplash ready={launchReady && appearanceReady && launchAdDone} onComplete={finishLaunch} />}
           </GestureHandlerRootView>
         </QueryClientProvider>
       </ErrorBoundary>

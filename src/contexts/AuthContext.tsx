@@ -93,7 +93,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setFirebaseUser(fbUser);
     setIsGuest(false);
     setLoading(false);
-    setUser(toAppUser(fbUser));
+    setUser({ ...toAppUser(fbUser), profileLoadedFromServer: false });
   }, []);
 
   const applySignedOutSnapshot = useCallback(() => {

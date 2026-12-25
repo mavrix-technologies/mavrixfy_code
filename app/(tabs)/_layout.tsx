@@ -3,8 +3,6 @@ import { useAuth } from "@/contexts/AuthContext";
 import {
 AppNavBar,
 AuthRouteFallback,
-IOSMiniPlayerOverlay,
-IOSNativeTabLayout,
 } from "@/features/navigation/layoutView";
 import { NavSwipeProvider } from "@/features/navigation/navSwipeContext";
 import type { VisibleRoute } from "@/features/navigation/navTabConstants";
@@ -77,21 +75,6 @@ export default function TabLayout() {
 
   if (!isAuthenticated && !isGuest) {
     return <Redirect href="/login" />;
-  }
-
-  // NativeTabs only work correctly when distributed via App Store or TestFlight.
-  // Sideloaded / unsigned IPAs run with __DEV__ = false but lack the required
-  // entitlements, causing an immediate crash. Disable NativeTabs entirely until
-  // the app is properly signed and distributed through Apple channels.
-  const isProductionBuild = false; // TODO: re-enable when distributing via App Store
-
-  if (isProductionBuild) {
-    return (
-      <View style={{ flex: 1, backgroundColor: Colors.background }}>
-        <IOSNativeTabLayout />
-        {!shouldHideTabBar ? <IOSMiniPlayerOverlay /> : null}
-      </View>
-    );
   }
 
   return (

@@ -205,9 +205,9 @@ export function useVoiceMode({
           onVoiceTurnError(assistantId, friendly, code);
         }
       } finally {
+        clearStageTimer();
+        setIsProcessing(false);
         if (abortRef.current === controller) {
-          clearStageTimer();
-          setIsProcessing(false);
           abortRef.current = null;
         }
         if (!controller.signal.aborted && pendingListenRef.current) {

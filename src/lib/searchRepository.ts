@@ -29,7 +29,42 @@ let searchCacheGeneration = 0;
 export function clearSearchRepositoryCache(): void { searchCacheGeneration++; searchCache.clear(); }
 const SEARCH_BUDGET_MS = 6000;
 
-export function parseApiSong(s: any): Song | null {
+interface RawImageItem {
+  quality?: string;
+  url?: string;
+  link?: string;
+}
+
+interface RawNamedItem {
+  name?: string;
+}
+
+interface RawApiSong {
+  id?: string | number;
+  name?: string;
+  title?: string;
+  downloadUrl?: unknown;
+  audioUrl?: unknown;
+  streamUrl?: unknown;
+  url?: unknown;
+  image?: string | RawImageItem[];
+  primaryArtists?: string;
+  artist?: string;
+  singers?: string;
+  description?: string;
+  artists?: { primary?: RawNamedItem[]; all?: RawNamedItem[] };
+  album?: string | RawNamedItem;
+  duration?: unknown;
+  language?: string;
+  genre?: string;
+  year?: string | number;
+  provider?: string;
+  playCount?: string | number;
+}
+
+const VALID_SONG_SOURCES = new Set<NonNullable<Song["source"]>>(["jiosaavn", "gaana", "local", "youtube", "spotify"]);
+
+export function parseApiSong(s: RawApiSong | null | undefined): Song | null {
   if (!s?.id) return null;
 
   const songId = String(s.id);
@@ -41,10 +76,10 @@ export function parseApiSong(s: any): Song | null {
   } else if (Array.isArray(s.image)) {
     const imgs = s.image;
     coverUrl =
-      imgs.find((i: any) => i.quality === "500x500")?.url ||
-      imgs.find((i: any) => i.quality === "500x500")?.link ||
-      imgs.find((i: any) => i.quality === "150x150")?.url ||
-      imgs.find((i: any) => i.quality === "150x150")?.link ||
+      imgs.find((i) => i.quality === "500x500")?.url ||
+      imgs.find((i) => i.quality === "500x500")?.link ||
+      imgs.find((i) => i.quality === "150x150")?.url ||
+      imgs.find((i) => i.quality === "150x150")?.link ||
       imgs[imgs.length - 1]?.url ||
       imgs[imgs.length - 1]?.link ||
       "";
@@ -56,11 +91,11 @@ export function parseApiSong(s: any): Song | null {
   } else if (typeof s.artist === "string" && s.artist.trim()) {
     artist = s.artist.trim();
   } else if (Array.isArray(s.artists?.primary) && s.artists.primary.length > 0) {
-    artist = s.artists.primary.map((a: any) => a.name).join(", ");
+    artist = s.artists.primary.map((a) => a.name).join(", ");
   } else if (typeof s.singers === "string" && s.singers.trim()) {
     artist = s.singers.trim();
   } else if (Array.isArray(s.artists?.all) && s.artists.all.length > 0) {
-    artist = s.artists.all.map((a: any) => a.name).join(", ");
+    artist = s.artists.all.map((a) => a.name).join(", ");
   } else if (typeof s.description === "string" && s.description.trim()) {
     artist = s.description.trim();
   }
@@ -74,6 +109,11 @@ export function parseApiSong(s: any): Song | null {
     album = s.album.name;
   }
 
+  const rawSource = typeof s.provider === "string" ? s.provider : "spotify";
+  const source: Song["source"] = VALID_SONG_SOURCES.has(rawSource as NonNullable<Song["source"]>)
+    ? (rawSource as NonNullable<Song["source"]>)
+    : "spotify";
+
   return {
     id: songId,
     title,
@@ -83,9 +123,9 @@ export function parseApiSong(s: any): Song | null {
     coverUrl,
     genre: String(s.language || s.genre || ""),
     audioUrl,
-    downloadUrl: s.downloadUrl || audioUrl,
+    downloadUrl: typeof s.downloadUrl === "string" ? s.downloadUrl : audioUrl,
     year: s.year ? String(s.year) : "",
-    source: (s.provider || "spotify") as any,
+    source,
     playCount: Number(s.playCount) || 0,
   };
 }
@@ -231,7 +271,7 @@ export async function searchRepository(
                 const rawId = String(raw.id || "");
                 const cleanId = rawId.startsWith("sp_") ? rawId : `sp_${rawId}`;
                 const artistStr = Array.isArray(raw.artists?.primary)
-                  ? raw.artists.primary.map((a: any) => a.name).join(", ")
+                  ? (raw.artists.primary as RawNamedItem[]).map((a) => a.name).join(", ")
                   : (typeof raw.artist === "string" ? raw.artist : "Unknown Artist");
                 const albumStr = raw.album?.name || (typeof raw.album === "string" ? raw.album : "");
                 const cover = raw.image?.[2]?.url || raw.image?.[1]?.url || raw.image?.[0]?.url || raw.coverUrl || "";

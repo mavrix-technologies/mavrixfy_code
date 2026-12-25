@@ -118,7 +118,7 @@ function parseIncomingPath(raw: string): { route: string; searchParams: URLSearc
     } else {
       // Custom scheme (e.g. mavrixfy://track/123 or mavrixfy:///track/123)
       const host =
-        url.hostname && url.hostname !== "mavrixfy.site" && !url.hostname.includes("vercel.app")
+        url.hostname && url.hostname !== "mavrixtechnologies.online" && !url.hostname.includes("vercel.app")
           ? url.hostname
           : "";
       route = [host, url.pathname.replace(/^\/+/, "")].filter(Boolean).join("/");

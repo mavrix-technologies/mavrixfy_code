@@ -3,14 +3,33 @@ import type { YouTubeHomeSection } from "@/services/youtube/YouTubeMusic";
 import type { Song } from "@/lib/musicData";
 import { accountStorageKey } from "@/lib/accountScope";
 
-export const exploreCacheKey = "@mavrixfy_explore_IN_en_editorial_v1";
-export const recommendationsCacheKey = (account: string) => accountStorageKey("home-recommendations-v2", account);
+export const exploreCacheKey = (country = "US") => `@mavrixfy_explore_${country.toUpperCase()}_en_editorial_v1`;
+export const recommendationsCacheKey = (account: string, country = "US") =>
+  accountStorageKey(`home-recommendations-v4-${country.toUpperCase()}`, account);
 
-export function clearSavedYouTubeHomeCache(account: string): Promise<void> {
-  return AsyncStorage.multiRemove([
-    recommendationsCacheKey(account), accountStorageKey("home-recommendations-v1", account), exploreCacheKey,
-    "@mavrixfy_explore_IN_en_regional_v3", "@mavrixfy_explore_IN_en_regional_v2",
+export async function clearSavedYouTubeHomeCache(account: string, country = "US"): Promise<void> {
+  const staticKeys = new Set([
+    recommendationsCacheKey(account, country),
+    accountStorageKey(`home-recommendations-v3-${country.toUpperCase()}`, account),
+    accountStorageKey("home-recommendations-v2", account),
+    accountStorageKey("home-recommendations-v1", account),
+    exploreCacheKey(country),
+    "@mavrixfy_explore_IN_en_editorial_v1",
+    "@mavrixfy_explore_IN_en_regional_v3",
+    "@mavrixfy_explore_IN_en_regional_v2",
   ]);
+  const recPrefix = accountStorageKey("home-recommendations-", account);
+  try {
+    const allKeys = await AsyncStorage.getAllKeys();
+    for (const key of allKeys) {
+      if (key.startsWith(recPrefix) || key.startsWith("@mavrixfy_explore_")) {
+        staticKeys.add(key);
+      }
+    }
+  } catch {
+    // Fall back to removing the known keys below.
+  }
+  await AsyncStorage.multiRemove(Array.from(staticKeys));
 }
 
 type CatalogFeed = { songs: Song[]; sections: YouTubeHomeSection[] };

@@ -58,7 +58,7 @@ export function useStandByMode({ isPlayerExpanded, viewport }: UseStandByModeOpt
     void styleWriteQueue.then(() => AsyncStorage.getItem(STORAGE_KEY_STANDBY_STYLE))
       .then((value) => {
         if (!mounted || revision !== preferenceRevisionRef.current) return;
-        const savedStyle = value === "ambient" ? "ambient" : value === "night" || value === "true" ? "night" : "classic";
+        const savedStyle: StandByStyle = value === "night" || value === "true" ? "night" : "classic";
         styleRef.current = savedStyle;
         setStandByStyle(savedStyle);
       }).catch(() => {

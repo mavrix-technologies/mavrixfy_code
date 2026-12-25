@@ -1,9 +1,16 @@
 const fs = require("node:fs");
 const path = require("node:path");
-const { withAppBuildGradle, withGradleProperties, withDangerousMod } = require("@expo/config-plugins");
+const { withAndroidManifest, withAppBuildGradle, withGradleProperties, withDangerousMod } = require("@expo/config-plugins");
 
-/** Preserve existing release signing and build limits across CNG regeneration. */
+/** Preserve existing release signing, manifest hardening, and build limits across CNG regeneration. */
 module.exports = config => {
+  config = withAndroidManifest(config, mod => {
+    const app = mod.modResults.manifest?.application?.[0];
+    if (app?.$) {
+      app.$["android:allowBackup"] = "false";
+    }
+    return mod;
+  });
   config = withAppBuildGradle(config, mod => {
     const marker = "// Mavrixfy playback build configuration";
     if (!mod.modResults.contents.includes(marker)) mod.modResults.contents += `
@@ -36,8 +43,8 @@ android {
 // Never create a production artifact with missing or debug signing credentials.
 def verifyReleaseSigning = tasks.register('verifyReleaseSigning') {
     doLast {
-        def signing = android.signingConfigs.release
-        if (!signing.storeFile || !signing.storeFile.exists() || !signing.storePassword || !signing.keyAlias || !signing.keyPassword) {
+        def signing = android.buildTypes.release.signingConfig
+        if (!signing || !signing.storeFile || !signing.storeFile.exists() || !signing.storePassword || !signing.keyAlias || !signing.keyPassword) {
             throw new GradleException('Production signing is not configured. Set MAVRIXFY_UPLOAD_STORE_FILE, MAVRIXFY_UPLOAD_STORE_PASSWORD, MAVRIXFY_UPLOAD_KEY_ALIAS and MAVRIXFY_UPLOAD_KEY_PASSWORD before building a release.')
         }
         if (signing.storeFile.canonicalFile == android.signingConfigs.debug.storeFile.canonicalFile) {

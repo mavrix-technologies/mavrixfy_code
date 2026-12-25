@@ -1,4 +1,5 @@
 import { getApiUrl } from "@/lib/api-config";
+import { getApiCandidateBaseUrls } from "@/lib/apiUrlPolicy";
 import { compactMap, mapFilter } from "@/lib/arrayUtils";
 import type { JioSaavnImage, JioSaavnSong } from "@/lib/musicData";
 import { toTrimmedString } from "@/utils/stringUtils";
@@ -9,15 +10,7 @@ import type {
 } from "./MusicCatalogTypes";
 
 export function getCatalogSearchBaseUrls(): string[] {
-  const configured = getApiUrl().replace(/\/+$/, "");
-  const urls: string[] = [];
-  if (configured) {
-    urls.push(`${configured}/api`);
-  }
-  if (!configured.includes("mavrixfy-song-api.vercel.app")) {
-    urls.push("https://mavrixfy-song-api.vercel.app/api");
-  }
-  return urls;
+  return getApiCandidateBaseUrls(getApiUrl());
 }
 
 export const getJioSaavnSearchBaseUrls = getCatalogSearchBaseUrls;
@@ -83,15 +76,22 @@ function imageDimensions(rawWidth: unknown, rawHeight: unknown): string {
     ? `${Math.round(width)}x${Math.round(height)}` : "";
 }
 
-export function parseSongCountValue(raw: any): number {
+type JsonRecord = Record<string, unknown>;
+
+function asRecord(value: unknown): JsonRecord | null {
+  return value && typeof value === "object" ? (value as JsonRecord) : null;
+}
+
+export function parseSongCountValue(raw: unknown): number {
+  const rec = asRecord(raw);
   const candidates = [
-    raw?.songCount,
-    raw?.song_count,
-    raw?.listCount,
-    raw?.list_count,
-    raw?.count,
-    raw?.total,
-    raw?.totalSongs,
+    rec?.songCount,
+    rec?.song_count,
+    rec?.listCount,
+    rec?.list_count,
+    rec?.count,
+    rec?.total,
+    rec?.totalSongs,
   ];
 
   for (const candidate of candidates) {
@@ -101,9 +101,9 @@ export function parseSongCountValue(raw: any): number {
     }
   }
 
-  if (typeof raw?.songIds === "string") {
+  if (typeof rec?.songIds === "string") {
     let count = 0;
-    for (const id of raw.songIds.split(",")) {
+    for (const id of rec.songIds.split(",")) {
       if (id.trim()) count += 1;
     }
     return count;
@@ -119,17 +119,18 @@ export function normalizeArtistList(
 
   return mapFilter(
     raw,
-    (artist: any, index) => {
-      const name = toTrimmedString(artist?.name);
+    (artist: unknown, index) => {
+      const rec = asRecord(artist);
+      const name = toTrimmedString(rec?.name);
       if (!name) return null;
 
-      const id = toTrimmedString(artist?.id) || `artist_${index}_${name.replace(/\s+/g, "_").toLowerCase()}`;
+      const id = toTrimmedString(rec?.id) || `artist_${index}_${name.replace(/\s+/g, "_").toLowerCase()}`;
       return {
         id,
         name,
-        image: normalizeImageList(artist?.image),
-        url: toTrimmedString(artist?.url),
-        role: toTrimmedString(artist?.role),
+        image: normalizeImageList(rec?.image),
+        url: toTrimmedString(rec?.url),
+        role: toTrimmedString(rec?.role),
       };
     },
     (artist): artist is { id: string; name: string; image: JioSaavnImage[]; url: string; role: string } =>
@@ -141,20 +142,21 @@ export function getArtistNames(artists: ReturnType<typeof normalizeArtistList>):
   return compactMap(artists, (artist) => artist.name || null);
 }
 
-export function normalizeArtists(raw: any): JioSaavnSong["artists"] {
-  const primary = normalizeArtistList(raw?.primary).map(({ id, name, image, url }) => ({
+export function normalizeArtists(raw: unknown): JioSaavnSong["artists"] {
+  const rec = asRecord(raw);
+  const primary = normalizeArtistList(rec?.primary).map(({ id, name, image, url }) => ({
     id,
     name,
     image,
     url,
   }));
-  const featured = normalizeArtistList(raw?.featured).map(({ id, name, image, url }) => ({
+  const featured = normalizeArtistList(rec?.featured).map(({ id, name, image, url }) => ({
     id,
     name,
     image,
     url,
   }));
-  const all = normalizeArtistList(raw?.all).map(({ id, name, image, url, role }) => ({
+  const all = normalizeArtistList(rec?.all).map(({ id, name, image, url, role }) => ({
     id,
     name,
     role: role || "",
@@ -180,10 +182,10 @@ export function normalizeArtists(raw: any): JioSaavnSong["artists"] {
   }
 
   const fallbackNames = [
-    ...compactMap(toTrimmedString(raw?.primaryArtists).split(","), (entry) => entry.trim()),
-    ...compactMap(toTrimmedString(raw?.primary_artists).split(","), (entry) => entry.trim()),
-    ...compactMap(toTrimmedString(raw?.artist).split(","), (entry) => entry.trim()),
-    ...compactMap(toTrimmedString(raw?.singers).split(","), (entry) => entry.trim()),
+    ...compactMap(toTrimmedString(rec?.primaryArtists).split(","), (entry) => entry.trim()),
+    ...compactMap(toTrimmedString(rec?.primary_artists).split(","), (entry) => entry.trim()),
+    ...compactMap(toTrimmedString(rec?.artist).split(","), (entry) => entry.trim()),
+    ...compactMap(toTrimmedString(rec?.singers).split(","), (entry) => entry.trim()),
   ];
 
   const fallbackUnique = Array.from(new Set(fallbackNames));
@@ -212,16 +214,18 @@ export function normalizePlaylistList(raw: unknown): CatalogPlaylistResult[] {
 
   return mapFilter(
     raw,
-    (playlist: any) => {
+    (playlist: unknown) => {
+      const rec = asRecord(playlist);
+      const moreInfo = asRecord(rec?.more_info);
       const id =
-        toTrimmedString(playlist?.id) ||
-        toTrimmedString(playlist?.listid) ||
-        toTrimmedString(playlist?.playlistid);
-      const name = toTrimmedString(playlist?.name) || toTrimmedString(playlist?.title);
+        toTrimmedString(rec?.id) ||
+        toTrimmedString(rec?.listid) ||
+        toTrimmedString(rec?.playlistid);
+      const name = toTrimmedString(rec?.name) || toTrimmedString(rec?.title);
       const image = normalizeImageList(
-        playlist?.image ?? playlist?.images ?? playlist?.imageUrl ?? playlist?.image_url
+        rec?.image ?? rec?.images ?? rec?.imageUrl ?? rec?.image_url
       );
-      let songCount = parseSongCountValue(playlist);
+      let songCount = parseSongCountValue(rec);
       if (songCount === 0 && name) {
         const topMatch = name.match(/top\s*(\d+)/i);
         if (topMatch) {
@@ -230,10 +234,10 @@ export function normalizePlaylistList(raw: unknown): CatalogPlaylistResult[] {
       }
 
       const language =
-        toTrimmedString(playlist?.language) ||
-        toTrimmedString(playlist?.lang) ||
-        toTrimmedString(playlist?.more_info?.language) ||
-        toTrimmedString(playlist?.more_info?.lang);
+        toTrimmedString(rec?.language) ||
+        toTrimmedString(rec?.lang) ||
+        toTrimmedString(moreInfo?.language) ||
+        toTrimmedString(moreInfo?.lang);
 
       return {
         id,
@@ -274,17 +278,20 @@ export function normalizePlaylistList(raw: unknown): CatalogPlaylistResult[] {
   );
 }
 
-export function parsePlaylistSearchResponse(json: any): CatalogPlaylistResult[] {
-  if (!json) return [];
+export function parsePlaylistSearchResponse(json: unknown): CatalogPlaylistResult[] {
+  const root = asRecord(json);
+  if (!root) return [];
+  const data = asRecord(root.data);
+  const playlists = asRecord(root.playlists);
 
   const candidates = [
-    json?.data?.results,
-    json?.data?.playlists?.results,
-    json?.data?.playlists,
-    json?.results,
-    json?.playlists?.results,
-    json?.playlists,
-    json?.data,
+    data?.results,
+    asRecord(data?.playlists)?.results,
+    data?.playlists,
+    root.results,
+    playlists?.results,
+    root.playlists,
+    root.data,
   ];
 
   for (const candidate of candidates) {
@@ -297,20 +304,22 @@ export function parsePlaylistSearchResponse(json: any): CatalogPlaylistResult[] 
   return [];
 }
 
-export function getAlbumArtistLabel(raw: any): string {
+export function getAlbumArtistLabel(raw: unknown): string {
+  const rec = asRecord(raw);
+  const artistsObj = asRecord(rec?.artists);
   const direct = [
-    toTrimmedString(raw?.primaryArtists),
-    toTrimmedString(raw?.primary_artists),
-    toTrimmedString(raw?.artist),
-    toTrimmedString(raw?.subtitle),
+    toTrimmedString(rec?.primaryArtists),
+    toTrimmedString(rec?.primary_artists),
+    toTrimmedString(rec?.artist),
+    toTrimmedString(rec?.subtitle),
   ].find(Boolean);
   if (direct) return direct;
 
-  const primary = normalizeArtistList(raw?.artists?.primary);
+  const primary = normalizeArtistList(artistsObj?.primary);
   const primaryNames = getArtistNames(primary);
   if (primaryNames.length > 0) return primaryNames.join(", ");
 
-  const all = normalizeArtistList(raw?.artists?.all);
+  const all = normalizeArtistList(artistsObj?.all);
   const allNames = Array.from(new Set(getArtistNames(all)));
   return allNames.slice(0, 3).join(", ");
 }
@@ -320,44 +329,48 @@ export function normalizeAlbumList(raw: unknown): CatalogAlbumResult[] {
 
   return mapFilter(
     raw,
-    (album: any) => {
+    (album: unknown) => {
+      const rec = asRecord(album);
       const id =
-        toTrimmedString(album?.id) ||
-        toTrimmedString(album?.albumId) ||
-        toTrimmedString(album?.albumid) ||
-        toTrimmedString(album?._id);
-      const name = toTrimmedString(album?.name) || toTrimmedString(album?.title);
+        toTrimmedString(rec?.id) ||
+        toTrimmedString(rec?.albumId) ||
+        toTrimmedString(rec?.albumid) ||
+        toTrimmedString(rec?._id);
+      const name = toTrimmedString(rec?.name) || toTrimmedString(rec?.title);
       const image = normalizeImageList(
-        album?.image ?? album?.images ?? album?.imageUrl ?? album?.image_url
+        rec?.image ?? rec?.images ?? rec?.imageUrl ?? rec?.image_url
       );
 
       return {
         id,
         name,
         image,
-        songCount: parseSongCountValue(album),
-        year: toTrimmedString(album?.year) || undefined,
-        language: toTrimmedString(album?.language) || toTrimmedString(album?.lang) || undefined,
-        url: toTrimmedString(album?.url) || toTrimmedString(album?.perma_url) || undefined,
-        artist: getAlbumArtistLabel(album) || undefined,
-        description: toTrimmedString(album?.description) || undefined,
+        songCount: parseSongCountValue(rec),
+        year: toTrimmedString(rec?.year) || undefined,
+        language: toTrimmedString(rec?.language) || toTrimmedString(rec?.lang) || undefined,
+        url: toTrimmedString(rec?.url) || toTrimmedString(rec?.perma_url) || undefined,
+        artist: getAlbumArtistLabel(rec) || undefined,
+        description: toTrimmedString(rec?.description) || undefined,
       };
     },
     (album) => Boolean(album.id && album.name)
   );
 }
 
-export function parseAlbumSearchResponse(json: any): CatalogAlbumResult[] {
-  if (!json) return [];
+export function parseAlbumSearchResponse(json: unknown): CatalogAlbumResult[] {
+  const root = asRecord(json);
+  if (!root) return [];
+  const data = asRecord(root.data);
+  const albums = asRecord(root.albums);
 
   const candidates = [
-    json?.data?.results,
-    json?.data?.albums?.results,
-    json?.data?.albums,
-    json?.results,
-    json?.albums?.results,
-    json?.albums,
-    json?.data,
+    data?.results,
+    asRecord(data?.albums)?.results,
+    data?.albums,
+    root.results,
+    albums?.results,
+    root.albums,
+    root.data,
   ];
 
   for (const candidate of candidates) {
@@ -370,88 +383,93 @@ export function parseAlbumSearchResponse(json: any): CatalogAlbumResult[] {
   return [];
 }
 
-export function normalizePlaylistSong(raw: any): JioSaavnSong | null {
-  if (!raw || typeof raw !== "object") return null;
+export function normalizePlaylistSong(raw: unknown): JioSaavnSong | null {
+  const rec = asRecord(raw);
+  if (!rec) return null;
+  const moreInfo = asRecord(rec.more_info);
 
   const id =
-    toTrimmedString(raw?.id) ||
-    toTrimmedString(raw?.songid) ||
-    toTrimmedString(raw?.songId) ||
-    toTrimmedString(raw?._id);
-  const name = toTrimmedString(raw?.name) || toTrimmedString(raw?.title) || toTrimmedString(raw?.song);
+    toTrimmedString(rec.id) ||
+    toTrimmedString(rec.songid) ||
+    toTrimmedString(rec.songId) ||
+    toTrimmedString(rec._id);
+  const name = toTrimmedString(rec.name) || toTrimmedString(rec.title) || toTrimmedString(rec.song);
   if (!id || !name) return null;
 
-  const albumRaw = raw?.album;
+  const albumRaw = rec.album;
+  const albumObj = asRecord(albumRaw);
   const albumName =
     typeof albumRaw === "string"
       ? toTrimmedString(albumRaw)
-      : toTrimmedString(albumRaw?.name) || toTrimmedString(raw?.more_info?.album);
+      : toTrimmedString(albumObj?.name) || toTrimmedString(moreInfo?.album);
   const albumId =
     typeof albumRaw === "string"
       ? ""
-      : toTrimmedString(albumRaw?.id) || toTrimmedString(raw?.more_info?.album_id);
+      : toTrimmedString(albumObj?.id) || toTrimmedString(moreInfo?.album_id);
   const albumUrl =
     typeof albumRaw === "string"
       ? ""
-      : toTrimmedString(albumRaw?.url) || toTrimmedString(raw?.more_info?.album_url);
+      : toTrimmedString(albumObj?.url) || toTrimmedString(moreInfo?.album_url);
 
   const downloadUrlCandidate =
-    raw?.downloadUrl ??
-    raw?.download_url ??
-    raw?.more_info?.downloadUrl ??
-    raw?.more_info?.download_url;
+    rec.downloadUrl ??
+    rec.download_url ??
+    moreInfo?.downloadUrl ??
+    moreInfo?.download_url;
   const audioUrlCandidate =
-    raw?.audioUrl ??
-    raw?.audio_url ??
-    raw?.media_url ??
-    raw?.more_info?.media_url ??
-    raw?.more_info?.preview_url;
+    rec.audioUrl ??
+    rec.audio_url ??
+    rec.media_url ??
+    moreInfo?.media_url ??
+    moreInfo?.preview_url;
 
-  const durationValue = Number(raw?.duration ?? raw?.more_info?.duration ?? 0);
+  const durationValue = Number(rec.duration ?? moreInfo?.duration ?? 0);
 
   return {
     id,
     name,
-    type: toTrimmedString(raw?.type) || "song",
-    year: toTrimmedString(raw?.year) || toTrimmedString(raw?.release_date),
+    type: toTrimmedString(rec.type) || "song",
+    year: toTrimmedString(rec.year) || toTrimmedString(rec.release_date),
     duration: Number.isFinite(durationValue) ? Math.max(0, durationValue) : 0,
-    language: toTrimmedString(raw?.language) || toTrimmedString(raw?.lang),
+    language: toTrimmedString(rec.language) || toTrimmedString(rec.lang),
     album: {
       id: albumId,
       name: albumName,
       url: albumUrl,
     },
-    artists: normalizeArtists(raw?.artists ?? raw?.artistMap ?? raw),
+    artists: normalizeArtists(rec.artists ?? rec.artistMap ?? rec),
     image: normalizeImageList(
-      raw?.image ??
-        raw?.images ??
-        raw?.image_url ??
-        raw?.imageUrl ??
-        raw?.more_info?.image ??
-        raw?.more_info?.albumArt
+      rec.image ??
+        rec.images ??
+        rec.image_url ??
+        rec.imageUrl ??
+        moreInfo?.image ??
+        moreInfo?.albumArt
     ),
-    downloadUrl: downloadUrlCandidate ?? audioUrlCandidate,
-    audioUrl: audioUrlCandidate ?? downloadUrlCandidate,
-    url: toTrimmedString(raw?.url) || toTrimmedString(raw?.perma_url),
+    downloadUrl: (downloadUrlCandidate ?? audioUrlCandidate) as JioSaavnSong["downloadUrl"],
+    audioUrl: (audioUrlCandidate ?? downloadUrlCandidate) as JioSaavnSong["audioUrl"],
+    url: toTrimmedString(rec.url) || toTrimmedString(rec.perma_url),
   };
 }
 
-export function normalizePlaylistDetailsData(raw: any): CatalogPlaylistDetailsData | null {
-  if (!raw || typeof raw !== "object") return null;
+export function normalizePlaylistDetailsData(raw: unknown): CatalogPlaylistDetailsData | null {
+  const rec = asRecord(raw);
+  if (!rec) return null;
+  const data = asRecord(rec.data);
   const id =
-    toTrimmedString(raw?.id) ||
-    toTrimmedString(raw?.listid) ||
-    toTrimmedString(raw?.playlistid);
-  const name = toTrimmedString(raw?.name) || toTrimmedString(raw?.title);
+    toTrimmedString(rec.id) ||
+    toTrimmedString(rec.listid) ||
+    toTrimmedString(rec.playlistid);
+  const name = toTrimmedString(rec.name) || toTrimmedString(rec.title);
   if (!id || !name) return null;
 
   const songArrays = [
-    raw?.songs,
-    raw?.list,
-    raw?.results,
-    raw?.tracks,
-    raw?.data?.songs,
-    raw?.data?.results,
+    rec.songs,
+    rec.list,
+    rec.results,
+    rec.tracks,
+    data?.songs,
+    data?.results,
   ];
   let selectedSongArray: unknown[] = [];
   for (const candidate of songArrays) {
@@ -466,39 +484,43 @@ export function normalizePlaylistDetailsData(raw: any): CatalogPlaylistDetailsDa
     (song) => normalizePlaylistSong(song),
     (song): song is JioSaavnSong => Boolean(song)
   );
-  const songCount = parseSongCountValue(raw) || songs.length;
-  const imageValue = raw?.image ?? raw?.images ?? raw?.imageUrl ?? raw?.image_url;
+  const songCount = parseSongCountValue(rec) || songs.length;
+  const imageValue = rec.image ?? rec.images ?? rec.imageUrl ?? rec.image_url;
   const normalizedImage = normalizeImageList(imageValue);
 
   return {
     id,
     name,
-    description: toTrimmedString(raw?.description) || toTrimmedString(raw?.subtitle) || undefined,
-    type: toTrimmedString(raw?.type) || undefined,
-    year: toTrimmedString(raw?.year) || undefined,
-    playCount: Number(raw?.playCount || raw?.play_count || 0) || undefined,
-    language: toTrimmedString(raw?.language) || toTrimmedString(raw?.lang) || undefined,
-    explicitContent: parseBoolean(raw?.explicitContent ?? raw?.explicit_content),
+    description: toTrimmedString(rec.description) || toTrimmedString(rec.subtitle) || undefined,
+    type: toTrimmedString(rec.type) || undefined,
+    year: toTrimmedString(rec.year) || undefined,
+    playCount: Number(rec.playCount || rec.play_count || 0) || undefined,
+    language: toTrimmedString(rec.language) || toTrimmedString(rec.lang) || undefined,
+    explicitContent: parseBoolean(rec.explicitContent ?? rec.explicit_content),
     songCount,
-    url: toTrimmedString(raw?.url) || toTrimmedString(raw?.perma_url) || undefined,
+    url: toTrimmedString(rec.url) || toTrimmedString(rec.perma_url) || undefined,
     image: normalizedImage.length > 0 ? normalizedImage : toTrimmedString(imageValue),
     songs,
   };
 }
 
-export function parsePlaylistDetailsResponse(json: any): CatalogPlaylistDetailsData | null {
-  if (!json) return null;
+export function parsePlaylistDetailsResponse(json: unknown): CatalogPlaylistDetailsData | null {
+  const root = asRecord(json);
+  if (!root) return null;
+  const data = asRecord(root.data);
+  const dataResults = Array.isArray(data?.results) ? data.results : undefined;
+  const rootResults = Array.isArray(root.results) ? root.results : undefined;
 
   const candidates: unknown[] = [
-    json?.data?.playlist,
-    json?.data?.results?.[0],
-    json?.data?.results,
-    json?.data,
-    json?.playlist,
-    json?.results?.[0],
-    json?.results,
-    json?.result,
-    json,
+    data?.playlist,
+    dataResults?.[0],
+    data?.results,
+    root.data,
+    root.playlist,
+    rootResults?.[0],
+    root.results,
+    root.result,
+    root,
   ];
 
   for (const candidate of candidates) {
@@ -533,33 +555,39 @@ export function buildImagesFromSingleUrl(imageUrl: string): JioSaavnImage[] {
   ];
 }
 
-export function mapHomepageItemToPlaylistResult(item: any): CatalogPlaylistResult {
+export function mapHomepageItemToPlaylistResult(itemInput: unknown): CatalogPlaylistResult {
+  const item = asRecord(itemInput) ?? {};
   const isSong = item.type === "song";
   const isAlbum = item.type === "album" || item.type === "album_playlist";
+  const titleObj = asRecord(item.title);
 
   const name =
-    (typeof item.title === "string" ? item.title : item.title?.text) ||
-    item.name ||
+    (typeof item.title === "string" ? item.title : toTrimmedString(titleObj?.text)) ||
+    toTrimmedString(item.name) ||
     "Untitled";
 
   const rawPath =
-    item.perma_url ||
-    item.url ||
-    (typeof item.title === "object" ? item.title?.action : "") ||
-    item.action ||
+    toTrimmedString(item.perma_url) ||
+    toTrimmedString(item.url) ||
+    toTrimmedString(titleObj?.action) ||
+    toTrimmedString(item.action) ||
     "";
   const url = rawPath.startsWith("/") ? `https://www.jiosaavn.com${rawPath}` : rawPath;
 
   let imageList: JioSaavnImage[];
   if (Array.isArray(item.image) && item.image.length > 0) {
     const first = item.image[0];
-    if (typeof first === "object" && (first.url || first.link)) {
-      imageList = item.image.map((img: any) => ({
-        quality: img.quality || "500x500",
-        url: img.url || img.link || "",
-      }));
+    const firstObj = asRecord(first);
+    if (firstObj && (firstObj.url || firstObj.link)) {
+      imageList = item.image.map((img: unknown) => {
+        const imgRec = asRecord(img);
+        return {
+          quality: toTrimmedString(imgRec?.quality) || "500x500",
+          url: toTrimmedString(imgRec?.url) || toTrimmedString(imgRec?.link) || "",
+        };
+      });
     } else {
-      imageList = buildImagesFromSingleUrl(first);
+      imageList = buildImagesFromSingleUrl(typeof first === "string" ? first : "");
     }
   } else {
     imageList = buildImagesFromSingleUrl(
@@ -587,9 +615,15 @@ export function mapHomepageItemToPlaylistResult(item: any): CatalogPlaylistResul
   if (typeof item.subtitle === "string" && item.subtitle.trim()) {
     description = item.subtitle.trim();
   } else if (Array.isArray(item.be_subtitle) && item.be_subtitle.length > 0) {
-    description = item.be_subtitle.flatMap((s: any) => s?.text ? [s.text] : []).join(", ");
+    description = item.be_subtitle.flatMap((s: unknown) => {
+      const text = toTrimmedString(asRecord(s)?.text);
+      return text ? [text] : [];
+    }).join(", ");
   } else if (Array.isArray(item.subtitle) && item.subtitle.length > 0) {
-    description = item.subtitle.flatMap((s: any) => s?.text ? [s.text] : []).join(", ");
+    description = item.subtitle.flatMap((s: unknown) => {
+      const text = toTrimmedString(asRecord(s)?.text);
+      return text ? [text] : [];
+    }).join(", ");
   }
 
   // If description is empty, provide a clean, descriptive label
@@ -606,13 +640,13 @@ export function mapHomepageItemToPlaylistResult(item: any): CatalogPlaylistResul
   }
 
   return {
-    id: item.id,
+    id: toTrimmedString(item.id),
     name,
     image: imageList,
     songCount,
     url,
     description,
-    language: item.language || "hindi",
+    language: toTrimmedString(item.language) || "hindi",
     type: isSong ? "song" : isAlbum ? "album" : "playlist",
   };
 }

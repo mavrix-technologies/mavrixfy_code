@@ -40,7 +40,9 @@ export const audioQualityNames = { auto: "Auto", low: "Low", medium: "Medium", h
 export function describeActiveAudio(trackId: string | undefined, songUrl: string | undefined,
   quality: PlaybackQualityState, rendition: ActiveAudioRendition | null) {
   const active = rendition?.trackId === trackId ? rendition : null;
-  const resolved = trackId && quality.trackId === trackId && quality.renditionUrl === (active?.url ?? songUrl) && quality.renditionUrl
+  const expectedUrl = active?.url ?? songUrl;
+  const resolved = trackId && quality.trackId === trackId && quality.renditionUrl &&
+    (!expectedUrl || quality.renditionUrl === expectedUrl)
     ? quality : undefined;
   const url = active?.url ?? resolved?.renditionUrl;
   const provider = audioSourceLabel(url);

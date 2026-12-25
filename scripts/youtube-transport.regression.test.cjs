@@ -55,7 +55,7 @@ function fixture({ now = () => 1000000, platform = "android", info, fetchStatus 
       }) };
     } };
   const constants = { STREAM_HEADERS: { Referer: "https://www.youtube.com/" }, CLIENTS: Object.fromEntries(
-    ["VISIONOS", "ANDROID_VR", "TV"].map(client => [client, { USER_AGENT: client }])) };
+    ["VISIONOS", "ANDROID_VR", "IOS", "TV", "MWEB", "WEB"].map(client => [client, { USER_AGENT: client }])) };
   const fetchStream = async (url, options) => {
     requests.push({ url, options }); const status = fetchStatus(options, url);
     return { ok: status >= 200 && status < 300, status, statusText: "", url,
@@ -63,34 +63,56 @@ function fixture({ now = () => 1000000, platform = "android", info, fetchStatus 
       arrayBuffer: async () => new TextEncoder().encode(apiText).buffer,
       body: { cancel: async () => { cancelledBodies.push(status); } } };
   };
-  const module = { exports: {} };
-  const code = ts.transpileModule(fs.readFileSync("src/services/youtube/SharedYouTubeTransport.ts", "utf8"), {
+  const compile = file => ts.transpileModule(fs.readFileSync(file, "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
-  vm.runInNewContext(code, { module, exports: module.exports, __DEV__: true, console: { info: (label, data) => diagnostics.push({ label, ...data }) }, setTimeout: (callback, ms) => setTimeout(callback, ms * timerScale), clearTimeout, URL, AbortController, Response: responseClass,
-    Date: { now }, globalThis: { crypto: { randomUUID: () => "nonce" },
+  const loaded = new Map();
+  const baseGlobals = {
+    __DEV__: true, console: { info: (label, data) => diagnostics.push({ label, ...data }) },
+    setTimeout: (callback, ms) => setTimeout(callback, ms * timerScale), clearTimeout, URL, AbortController, Response: responseClass,
+    Date: { now }, Math,
+    globalThis: { crypto: { randomUUID: () => "nonce" },
       fetch: async (url, options) => {
         requests.push({ url, options }); const status = fetchStatus(options);
         return { ok: status >= 200 && status < 300, status };
-      } }, require: name => {
-      if (name === "./runtime") return {};
-      if (name === "react-native") return { Platform: { OS: platform } };
-      if (name === "./YouTubePoToken") return { youtubePoTokens: { mint: mintProof } };
-      if (name === "expo/fetch") return { fetch: streamFetchOverride ? (url, options) => streamFetchOverride(url, options, fetchStream) : fetchStream };
-      if (name === "./YouTubeArtists") return require("./helpers/youtube-artists-fixture.cjs");
-      if (name === "./YouTubeArtwork") return require("./helpers/youtube-artwork-fixture.cjs");
-      if (name === "./YouTubeVideoFormats") return require("./helpers/youtube-video-fixture.cjs");
-      if (name === "./officialMusicVideo") return officialMusicVideo.exports;
-      if (name === "jintr") return { Jinter: class {} };
-      if (name === "youtubei.js/react-native") return {
-        Constants: constants, Platform: { shim: {} }, YTNodes: nodes, Parser: { addRuntimeParser() {}, ...parser },
-        Helpers: { YTNode: class { constructor() {} } },
-        Player: { create: async () => { playerLoads.push(true); return {}; } },
-        Innertube: { create: async options => { sessionOptions.push(options); return yt; } },
-      };
-      throw new Error(name);
-    } });
-  return { api: module.exports.sharedYouTubeTransport, clients, requests, playerLoads, sessionOptions, cancelledBodies, diagnostics, formatSelections };
+      } },
+  };
+  const loadLocal = (relPath) => {
+    if (loaded.has(relPath)) return loaded.get(relPath);
+    const mod = { exports: {} };
+    loaded.set(relPath, mod.exports);
+    vm.runInNewContext(compile(relPath), {
+      ...baseGlobals, module: mod, exports: mod.exports,
+      require: name => {
+        if (name === "./runtime") return {};
+        if (name === "react-native") return { Platform: { OS: platform } };
+        if (name === "@/lib/countryPreferences") return {
+          FALLBACK_CONTENT_COUNTRY: "US",
+          getActiveContentCountry: () => "IN",
+          normalizeIsoCountryCode: code => (typeof code === "string" && /^[A-Z]{2}$/i.test(code.trim()) ? code.trim().toUpperCase() : null),
+        };
+        if (name === "./YouTubePoToken") return { youtubePoTokens: { mint: mintProof } };
+        if (name === "expo/fetch") return { fetch: streamFetchOverride ? (url, options) => streamFetchOverride(url, options, fetchStream) : fetchStream };
+        if (name === "./YouTubeArtists") return require("./helpers/youtube-artists-fixture.cjs");
+        if (name === "./YouTubeArtwork") return require("./helpers/youtube-artwork-fixture.cjs");
+        if (name === "./YouTubeVideoFormats") return require("./helpers/youtube-video-fixture.cjs");
+        if (name === "./officialMusicVideo") return officialMusicVideo.exports;
+        if (name === "./SharedYouTubeSession") return loadLocal("src/services/youtube/SharedYouTubeSession.ts");
+        if (name === "./SharedYouTubeStreamResolver") return loadLocal("src/services/youtube/SharedYouTubeStreamResolver.ts");
+        if (name === "jintr") return { Jinter: class {} };
+        if (name === "youtubei.js/react-native") return {
+          Constants: constants, Platform: { shim: {} }, YTNodes: nodes, Parser: { addRuntimeParser() {}, ...parser },
+          Helpers: { YTNode: class { constructor() {} } },
+          Player: { create: async () => { playerLoads.push(true); return {}; } },
+          Innertube: { create: async options => { sessionOptions.push(options); return yt; } },
+        };
+        throw new Error(name);
+      },
+    });
+    return mod.exports;
+  };
+  const transportExports = loadLocal("src/services/youtube/SharedYouTubeTransport.ts");
+  return { api: transportExports.sharedYouTubeTransport, clients, requests, playerLoads, sessionOptions, cancelledBodies, diagnostics, formatSelections };
 }
 
 test("official video lookup reads title endpoints and localized shelves, then searches credits only on a miss", async () => {
@@ -213,47 +235,30 @@ test("regional Home uses the requested country without replacing the default ses
   assert.deepEqual(f.sessionOptions.map(options => options.location), ["JP", "IN", "US"]);
   assert.equal(f.playerLoads.length, 0);
 });
-test("Hindi releases prioritize verified songs, reject label lookalikes, and keep older hits separate", async () => {
+test("official genre playlists match Moods & Genres buttons without player parsing", async () => {
   const nodes = {
     MusicNavigationButton: class {}, MusicCarouselShelf: class {},
-    MusicTwoRowItem: class {}, MusicResponsiveListItem: class {}, LockupView: class {},
+    MusicTwoRowItem: class {}, MusicResponsiveListItem: class {},
   };
-  const audio = (id, title, artist) => ({
-    id, title, item_type: "song", artists: [{ name: artist, channel_id: "UC-9-kyTW8ZkZNDHQJ6FgpwQ" }],
-    is: node => node === nodes.MusicResponsiveListItem,
-  });
-  const audioOnly = audio("abcdefghijk", "Fresh Release", "A");
-  const matching = audio("lmnopqrstuv", "Film Song", "B");
-  const expectedCount = audio("qwertyuiopa", "Popular New Release", "C");
-  expectedCount.views = "50K views";
-  const verified = { ...audio("abcdefghijx", "Label single", "C"), item_type: "video" };
-  const promo = { ...audio("abcdefghijy", "Label single teaser", "C"), item_type: "video" };
-  const uploaded = song => ({ content_id: song.id, content_type: "VIDEO", is: node => node === nodes.LockupView,
-    metadata: { metadata: { metadata_rows: [null, { metadata_parts: [{ text: "125K" }] }] } } });
   const withTypeFilter = items => Object.assign(items, { filterType: node => items.filter(item => item.is(node)) });
-  const featured = ["New Music Hindi", "Bollywood Hitlist"].map((name, index) => ({
-    id: `VLrelease${index}`, title: name, item_type: "playlist", is: node => node === nodes.MusicTwoRowItem,
+  const featured = ["New Music Hindi", "Bollywood Hitlist", "Hindi Classics", "Indie Hindi"].map((name, index) => ({
+    id: `VLrelease${index}`, title: name, item_type: "playlist",
+    thumbnail: [{ url: "https://lh3.googleusercontent.com/cover=w120-h120" }],
+    subtitle: { toString: () => "YouTube Music" },
+    is: node => node === nodes.MusicTwoRowItem,
   }));
   const genrePage = { contents_memo: { getType: () => [
     { header: { title: "Featured playlists" }, contents: withTypeFilter(featured), is: node => node === nodes.MusicCarouselShelf },
-    { header: { title: "Songs" }, contents: [audio("zyxwvutsrqp", "Old hit", "B")], is: node => node === nodes.MusicCarouselShelf },
   ] } };
   const nav = { contents_memo: { getType: () => [{ button_text: "Hindi", endpoint: { call: async () => ({ data: genrePage }) } }] } };
   const f = fixture({
     nodes, parser: { parseResponse: data => data },
     actions: { execute: async () => ({ data: nav }) },
-    getPlaylist: async id => ({ videos: id === "UUq-Fj5jknLsUf-MWSy4_brA" ? [uploaded(verified), uploaded(promo)] : [] }),
-    music: { getPlaylist: async id => ({ items: withTypeFilter(id === "release0"
-      ? [audioOnly, matching, expectedCount, verified, promo,
-        { ...audio("abcdefghijz", "T-Series official video", "B"), item_type: "video" }]
-      : [{ ...audio("zyxwvutsrqp", "Fresh Release", "Wrong artist"), flex_columns: [null, { title: { runs: [{ text: "Wrong artist" }] } }] },
-        { ...audio("zzzzzzzzzzz", "Film Song", "B"), flex_columns: [null, { title: { runs: [{ text: "B" }] } }] }]) }) },
   });
-  const sections = await f.api.hindiEditorial("editorial-hindi");
-  assert.deepEqual(Array.from(sections[0].songs, song => song.title), ["Label single", "Film Song", "Popular New Release", "Fresh Release"]);
-  assert.equal(sections[0].songs[0].publisher, "T-Series");
-  assert.equal(sections[0].songs[0].playCount, 125000);
-  assert.equal(sections[1].songs[0].title, "Old hit");
+  const sections = await f.api.officialGenrePlaylists(["Hindi"], "genres-hindi", "IN");
+  assert.equal(sections.length, 1);
+  assert.equal(sections[0].title, "Hindi");
+  assert.equal(sections[0].playlists.length, 4);
   assert.equal(f.playerLoads.length, 0);
 });
 test("direct audio preserves signed URL and validates streaming GET without player parsing", async () => {
@@ -261,7 +266,7 @@ test("direct audio preserves signed URL and validates streaming GET without play
   const stream = await f.api.resolveStream("abcdefghijk", "medium", "stream");
   assert.equal(stream.clientProfile, "VISIONOS");
   assert.equal(f.requests[0].options.method, undefined);
-  assert.equal(f.requests[0].options.headers.Range, undefined);
+  assert.equal(f.requests[0].options.headers.Range, "bytes=0-1023");
   assert.equal(stream.url, "https://rr1.googlevideo.com/videoplayback?expire=2000&n=original%2Bvalue");
   assert.equal(f.playerLoads.length, 0);
   assert.equal(stream.headers["User-Agent"], "VISIONOS");
@@ -425,8 +430,8 @@ test("persistent access rejection stays bounded and leaves no retry loop", async
   await assert.rejects(f.api.resolveStream("abcdefghijk", "medium", "stream"), error =>
     error.code === "MEDIA_FORBIDDEN" && error.stage === "media" && error.httpStatus === 403 && error.retryExhausted);
   assert.equal(f.sessionOptions.length, 1);
-  assert.equal(f.requests.length, 8);
-  assert.deepEqual(f.clients, ["VISIONOS", "VISIONOS", "ANDROID_VR", "ANDROID_VR", "TV", "TV", "WEB", "WEB"]);
+  assert.equal(f.requests.length, 10);
+  assert.deepEqual(f.clients, ["VISIONOS", "VISIONOS", "ANDROID_VR", "ANDROID_VR", "IOS", "IOS", "TV", "TV", "WEB", "WEB"]);
 });
 
 test("hung media validation aborts and retries once on the same initialized client", async () => {
@@ -469,8 +474,8 @@ test("WEB prepares its player timestamp before requesting player info", async ()
 test("HTML error responses are cancelled and never passed to the audio decoder", async () => {
   const f = fixture({ contentType: "text/html" });
   await assert.rejects(f.api.resolveStream("abcdefghijk", "medium", "stream"), /non-AAC/);
-  assert.equal(f.cancelledBodies.length, 4);
-  assert.equal(f.clients.includes("IOS"), false);
+  assert.equal(f.cancelledBodies.length, 5);
+  assert.equal(f.clients.includes("IOS"), true);
 });
 test("decoder-rejected YouTube profile is skipped during bounded recovery", async () => {
   const f = fixture(); f.api.rejectStream("abcdefghijk:VISIONOS");
@@ -497,7 +502,7 @@ test("verification stops retries and pauses audio/video requests until cooldown 
   await assert.rejects(f.api.resolveStream("12345678901", "medium", "next"), /SIGN_IN_REQUIRED/);
   await assert.rejects(f.api.resolveVideoStream("12345678901", "medium", "video"), /SIGN_IN_REQUIRED/);
   assert.equal(calls, 1); assert.equal(mints, 0); assert.equal(f.requests.length, 0);
-  now += 60001;
+  now += 70000;
   await assert.rejects(f.api.resolveStream("12345678901", "medium", "later"), /LOGIN_REQUIRED/);
   assert.equal(calls, 2);
 });
@@ -532,7 +537,7 @@ test("a minted and attached MWEB proof does not override an upstream verificatio
   } });
   await assert.rejects(f.api.resolveStream("G8Voqp9rR8E", "medium", "proof-attached"), /LOGIN_REQUIRED/);
   assert.equal(mints, 1);
-  assert.deepEqual(calls.map(c => c.client), ["VISIONOS", "ANDROID_VR", "TV", "MWEB"]);
+  assert.deepEqual(calls.map(c => c.client), ["VISIONOS", "ANDROID_VR", "IOS", "TV", "MWEB"]);
   assert.equal(f.requests.length, 0);
   await assert.rejects(f.api.resolveStream("NNpVL7xauj8", "medium", "after-proof"), /SIGN_IN_REQUIRED/);
   assert.equal(mints, 1);

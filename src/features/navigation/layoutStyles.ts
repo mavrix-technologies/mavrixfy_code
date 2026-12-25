@@ -506,6 +506,7 @@ export const useStyles = createThemedStyles(Colors => StyleSheet.create({
   },
   navItemPressed: {
     opacity: 0.9,
+    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.08)" : "rgba(17, 24, 28, 0.06)",
   },
   navItemIOS: {
     borderRadius: 12,

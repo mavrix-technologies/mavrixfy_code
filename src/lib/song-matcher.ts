@@ -1,12 +1,10 @@
 import type { Song } from "@/lib/musicData";
 import { youtubeIdentity, youtubeLikedMetadata } from "@/services/liked-songs/likedSongFormat";
 import { searchYouTubeMusic } from "@/services/youtube/YouTubeMusic";
+import { normalizePlainText } from "@/utils/stringUtils";
 import type { ParsedSong } from "@/types/import";
 
-function normalize(value: string): string {
-  return value.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase()
-    .replace(/&amp;/gi, "&").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-}
+const normalize = normalizePlainText;
 function titleKey(value: string): string {
   return normalize(value
     .replace(/\s*[([]\s*(?:from|feat\.?|ft\.?|official audio|official video|lyrics?)\b[^)\]]*[)\]]/gi, " ")

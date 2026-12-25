@@ -1,10 +1,14 @@
 {
   "cli": {
-    "version": ">= 13.2.0",
+    "version": ">= 28.5.0",
     "appVersionSource": "local"
   },
   "build": {
+    "base": {
+      "node": "26.15.1"
+    },
     "development": {
+      "extends": "base",
       "developmentClient": true,
       "distribution": "internal"
     },
@@ -20,12 +24,14 @@
       }
     },
     "preview": {
+      "extends": "base",
       "distribution": "internal",
       "ios": {
         "simulator": false
       }
     },
     "ios-simulator": {
+      "extends": "base",
       "distribution": "internal",
       "ios": {
         "simulator": true
@@ -35,6 +41,7 @@
       }
     },
     "ios-optimized": {
+      "extends": "base",
       "distribution": "internal",
       "ios": {
         "buildConfiguration": "Release",
@@ -53,6 +60,7 @@
       }
     },
     "ios-unsigned": {
+      "extends": "base",
       "distribution": "internal",
       "ios": {
         "buildConfiguration": "Release",
@@ -73,6 +81,7 @@
       "extends": "ios-unsigned"
     },
     "production": {
+      "extends": "base",
       "android": {
         "buildType": "apk",
         "gradleCommand": ":app:assembleRelease"
@@ -93,6 +102,7 @@
       }
     },
     "production-arm": {
+      "extends": "base",
       "android": {
         "buildType": "apk",
         "gradleCommand": ":app:assembleRelease"
@@ -104,6 +114,7 @@
       }
     },
     "production-optimized": {
+      "extends": "base",
       "android": {
         "buildType": "apk",
         "gradleCommand": ":app:assembleRelease"
@@ -117,6 +128,7 @@
       }
     },
     "playstore-aab": {
+      "extends": "base",
       "android": {
         "buildType": "app-bundle",
         "gradleCommand": ":app:bundleRelease"
@@ -130,6 +142,7 @@
       }
     },
     "production-aab": {
+      "extends": "base",
       "android": {
         "buildType": "app-bundle"
       },
@@ -140,6 +153,7 @@
       }
     },
     "production-arm64": {
+      "extends": "base",
       "android": {
         "buildType": "apk",
         "gradleCommand": ":app:assembleRelease"
@@ -151,6 +165,7 @@
       }
     },
     "production-ultra-small": {
+      "extends": "base",
       "android": {
         "buildType": "apk",
         "gradleCommand": ":app:assembleRelease",
@@ -165,6 +180,7 @@
       }
     },
     "production-universal": {
+      "extends": "base",
       "android": {
         "buildType": "apk",
         "gradleCommand": ":app:assembleRelease"
@@ -181,6 +197,7 @@
       "extends": "production-universal"
     },
     "production-armeabi-v7a": {
+      "extends": "base",
       "android": {
         "buildType": "apk",
         "gradleCommand": ":app:assembleRelease"

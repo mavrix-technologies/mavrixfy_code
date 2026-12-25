@@ -293,14 +293,14 @@ function useEqualizerState() {
   const [isDragging, setIsDragging] = useState(false);
   const [activeBandIdx, setActiveBandIdx] = useState<number | null>(null);
   const activeBandIndexRef = useRef<number | null>(null);
-  const equalizerReady = settings !== null && equalizerSupported() && !settings.originalSoundEnabled;
+  const equalizerReady = settings !== null && equalizerSupported();
   const effectsError = !equalizerSupported()
     ? "Equalizer is unavailable on this player. Your saved presets are preserved; iOS and Expo Go play without these effects."
-    : settings?.originalSoundEnabled ? "Original sound is on. Turn it off in Playback settings to adjust the equalizer." : null;
+    : null;
   useEffect(() => {
     let mounted = true;
     void getSettings().then(saved => { if (mounted) {
-      const initial = { equalizer: saved.equalizer, equalizerEnabled: saved.equalizerEnabled, originalSoundEnabled: saved.originalSoundEnabled, normalizeVolume: saved.normalizeVolume };
+      const initial = { equalizer: saved.equalizer, equalizerEnabled: saved.equalizerEnabled, normalizeVolume: saved.normalizeVolume };
       current.current = initial; setSettings(initial);
     } })
       .catch(() => Alert.alert("Settings unavailable", "Please reopen the equalizer."));

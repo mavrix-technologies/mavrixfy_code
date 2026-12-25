@@ -7,6 +7,7 @@ import { convertJioSaavnSong, resolveAudioStreamWithQuality } from "@/lib/musicD
 import { isAudioPreviewUrl } from "@/services/spotify/SpotifyCatalogService";
 import * as Storage from "@/lib/storage";
 import type { PlaybackQualityState,ResolvedPlaybackResult } from "@/types/playbackTypes";
+import { decodeHtmlEntities } from "@/utils/stringUtils";
 import { toDurationSeconds } from "@/utils/timeFormatters";
 
 import { getInfoAsync } from "expo-file-system/legacy";
@@ -86,14 +87,7 @@ export function withResolvedPlaybackUrl(song: Song, audioUrl: string): Song {
 }
 
 export function cleanHtmlEntities(str: string): string {
-  if (!str) return "";
-  return str
-    .replace(/&quot;/g, '"')
-    .replace(/&#039;/g, "'")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&apos;/g, "'");
+  return decodeHtmlEntities(str);
 }
 
 export function songToTrack(song: Song, localUrl?: string | null, cachedUrlMap?: Map<string, string>) {

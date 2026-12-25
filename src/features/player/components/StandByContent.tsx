@@ -1,6 +1,6 @@
 import { memo, useCallback, useMemo, useSyncExternalStore } from "react";
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
-import { Image } from "expo-image";
+import { MusicArtwork } from "@/components/MusicArtwork";
 import type { Song } from "@/lib/musicData";
 import { useSongLyrics } from "@/components/yumaLyrics/useSongLyrics";
 import { toYumaDocument } from "@/components/yumaLyrics/lyricsDocument";
@@ -41,17 +41,51 @@ const LiveLyrics = memo(function LiveLyrics({ song, isPlaying, onSeek, onTouchAc
     isPlaying={isPlaying && foreground} accentColor="#FFFFFF" onSeek={seek} />;
 });
 
+const UpcomingTrackRow = memo(function UpcomingTrackRow({
+  item,
+  onTouchActivity,
+  onPlayQueueSong,
+}: {
+  item: Song;
+  onTouchActivity: () => void;
+  onPlayQueueSong: (song: Song) => void;
+}) {
+  const handlePress = useCallback(() => {
+    onTouchActivity();
+    onPlayQueueSong(item);
+  }, [item, onPlayQueueSong, onTouchActivity]);
+
+  return (
+    <Pressable
+      style={styles.queueRow}
+      accessibilityRole="button"
+      accessibilityLabel={"Play " + unescapeHtml(item.title)}
+      onPress={handlePress}
+    >
+      <MusicArtwork uri={item.coverUrl} size={42} style={styles.queueCover} />
+      <View style={styles.queueText}>
+        <Text numberOfLines={1} style={styles.queueTitle}>{unescapeHtml(item.title)}</Text>
+        <Text numberOfLines={1} style={styles.muted}>{unescapeHtml(item.artist)}</Text>
+      </View>
+    </Pressable>
+  );
+});
+
+const upcomingKeyExtractor = (song: Song, index: number) => song.id + ":" + index;
+
 const UpcomingTracks = memo(function UpcomingTracks({ queue, queueIndex, onPlayQueueSong, onTouchActivity }: ContentProps) {
   const upcoming = useMemo(() => queue.slice(Math.max(0, queueIndex + 1)), [queue, queueIndex]);
-  return <FlatList data={upcoming} keyExtractor={(song, index) => song.id + ":" + index}
+  const renderItem = useCallback(
+    ({ item }: { item: Song }) => (
+      <UpcomingTrackRow item={item} onTouchActivity={onTouchActivity} onPlayQueueSong={onPlayQueueSong} />
+    ),
+    [onPlayQueueSong, onTouchActivity]
+  );
+
+  return <FlatList data={upcoming} keyExtractor={upcomingKeyExtractor}
     showsVerticalScrollIndicator={false} initialNumToRender={5} maxToRenderPerBatch={5} windowSize={5}
     contentInsetAdjustmentBehavior="never" onScrollBeginDrag={onTouchActivity}
-    renderItem={({ item }) => <Pressable style={styles.queueRow} accessibilityRole="button"
-      accessibilityLabel={"Play " + unescapeHtml(item.title)} onPress={() => { onTouchActivity(); onPlayQueueSong(item); }}>
-      <Image source={item.coverUrl ? { uri: item.coverUrl } : undefined} style={styles.queueCover} contentFit="cover" />
-      <View style={styles.queueText}><Text numberOfLines={1} style={styles.queueTitle}>{unescapeHtml(item.title)}</Text>
-        <Text numberOfLines={1} style={styles.muted}>{unescapeHtml(item.artist)}</Text></View>
-    </Pressable>}
+    renderItem={renderItem}
     ListEmptyComponent={<View style={styles.empty}><Text style={styles.muted}>You’re at the end of the queue.</Text></View>} />;
 });
 const styles = StyleSheet.create({

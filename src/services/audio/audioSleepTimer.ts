@@ -1,6 +1,7 @@
 import type { SleepTimerSelection,SleepTimerState } from "@/types/playbackTypes";
 import { showGlobalToast } from "@/utils/globalToast";
 import { useCallback,useEffect,useRef,useState } from "react";
+import { AppState } from "react-native";
 import { formatSleepTimerDuration, isValidSleepTimerDuration } from "./sleepTimerDuration";
 
 interface UseAudioSleepTimerOptions {
@@ -13,10 +14,15 @@ export function useAudioSleepTimer({ onTimerExpire, onEndOfQueueChange }: UseAud
   const sleepTimerRef = useRef<SleepTimerState | null>(null);
   const sleepTimerTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onEndOfQueueChangeRef = useRef(onEndOfQueueChange);
+  const onTimerExpireRef = useRef(onTimerExpire);
 
   useEffect(() => {
     onEndOfQueueChangeRef.current = onEndOfQueueChange;
   }, [onEndOfQueueChange]);
+
+  useEffect(() => {
+    onTimerExpireRef.current = onTimerExpire;
+  }, [onTimerExpire]);
 
   useEffect(() => {
     sleepTimerRef.current = sleepTimer;
@@ -40,6 +46,37 @@ export function useAudioSleepTimer({ onTimerExpire, onEndOfQueueChange }: UseAud
     sleepTimerRef.current = null;
     setSleepTimerState(null);
   }, [clearSleepTimerTimeout]);
+
+  const fireExpiredTimer = useCallback(() => {
+    onTimerExpireRef.current();
+    clearSleepTimer();
+    showGlobalToast("Sleep timer ended playback");
+  }, [clearSleepTimer]);
+
+  const scheduleRemaining = useCallback((endsAt: number) => {
+    clearSleepTimerTimeout();
+    const remainingMs = endsAt - Date.now();
+    if (remainingMs <= 0) {
+      fireExpiredTimer();
+      return;
+    }
+    sleepTimerTimeoutRef.current = setTimeout(() => {
+      fireExpiredTimer();
+    }, remainingMs);
+  }, [clearSleepTimerTimeout, fireExpiredTimer]);
+
+  // Android Doze / iOS background suspension can drift JS setTimeout. Reconcile
+  // against the wall-clock endsAt deadline whenever the app returns active.
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (nextState) => {
+      if (nextState !== "active") return;
+      const active = sleepTimerRef.current;
+      if (active?.mode === "duration" && typeof active.endsAt === "number") {
+        scheduleRemaining(active.endsAt);
+      }
+    });
+    return () => subscription.remove();
+  }, [scheduleRemaining]);
 
   const setSleepTimer = useCallback(
     (selection: SleepTimerSelection) => {
@@ -71,13 +108,9 @@ export function useAudioSleepTimer({ onTimerExpire, onEndOfQueueChange }: UseAud
       setSleepTimerState(nextTimer);
       showGlobalToast(`Sleep timer set for ${nextTimer.label}`);
 
-      sleepTimerTimeoutRef.current = setTimeout(() => {
-        onTimerExpire();
-        clearSleepTimer();
-        showGlobalToast("Sleep timer ended playback");
-      }, minutes * 60 * 1000);
+      scheduleRemaining(endsAt);
     },
-    [clearSleepTimer, clearSleepTimerTimeout, onTimerExpire]
+    [clearSleepTimerTimeout, scheduleRemaining]
   );
 
   return {

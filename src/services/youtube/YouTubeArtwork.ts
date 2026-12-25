@@ -34,7 +34,7 @@ export function youTubeArtworkUrl(raw: string | undefined, pixels = 1200): strin
     // Resize proportionally; forcing a rectangular source to square distorts it.
     const scale = Math.min(target / Math.min(Number(width), Number(height)), 2048 / Math.max(Number(width), Number(height)));
     return `=w${Math.round(Number(width) * scale)}-h${Math.round(Number(height) * scale)}`;
-  }) + suffix;
+  }).replace(/-l(?:[1-7]?\d|8[0-9])(?=[-]|$)/i, "-l90") + suffix;
 }
 
 /** Only resize the documented filename variants on the provider's own CDN. */
@@ -52,14 +52,23 @@ export function saavnArtworkUrl(raw: string, pixels = 500): string {
 export function artworkCandidates(raw: string | undefined, pixels: number): string[] {
   const url = raw?.trim().replace(/^\/\//, "https://") || "";
   if (!url) return [];
-  const video = url.match(/^https?:\/\/i\.ytimg\.com\/vi(?:_webp)?\/([\w-]{11})\/[^/?]+/i);
+  const video = url.match(/^https?:\/\/i\.ytimg\.com\/vi(?:_webp)?\/([\w-]{11})\/([^/?]+)/i);
   if (video) {
     const base = `https://i.ytimg.com/vi/${video[1]}/`;
-    // A signed Music crop is the authentic cover. Preserve it, including its query.
-    const primary = /[?&]sqp=/.test(url) ? url : `${base}${pixels > 180 ? "maxresdefault" : "mqdefault"}.jpg`;
-    const tiers = pixels > 180 || /[?&]sqp=/.test(url)
-      ? ["maxresdefault", "sddefault", "hqdefault", "mqdefault"] : ["mqdefault", "hqdefault"];
-    return [...new Set([primary, ...tiers.map(tier => `${base}${tier}.jpg`), url])];
+    const file = video[2].toLowerCase();
+    const isSigned = /[?&]sqp=/.test(url);
+    const isAlreadyHd = file.startsWith("maxresdefault") || file.startsWith("hq720");
+    if (pixels > 180) {
+      // YouTube signed ?sqp= thumbnails on i.ytimg.com are often low-res 400x225
+      // hqdefault crops. Prefer HD uncropped tiers first and keep the signed URL as fallback.
+      const hdTiers = [`${base}maxresdefault.jpg`, `${base}hq720.jpg`, `${base}sddefault.jpg`];
+      const lowTiers = [`${base}hqdefault.jpg`, `${base}mqdefault.jpg`];
+      return [...new Set(isSigned && isAlreadyHd
+        ? [url, ...hdTiers, ...lowTiers]
+        : [...hdTiers, ...(isSigned ? [url] : []), ...lowTiers, url])];
+    }
+    const primary = isSigned ? url : `${base}mqdefault.jpg`;
+    return [...new Set([primary, `${base}mqdefault.jpg`, `${base}hqdefault.jpg`, url])];
   }
 
   // Handle Spotify mosaic image composite URLs (mosaic.scdn.co/640/<hash1><hash2>...)
