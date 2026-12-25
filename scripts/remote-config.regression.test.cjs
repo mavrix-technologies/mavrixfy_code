@@ -17,6 +17,7 @@ function fixture({ delayed = false, writeFailure = false } = {}) {
     './apiUrlPolicy': { normalizeApiUrl: value => value?.startsWith('https://') ? value : null },
     './firebase': { firebaseConfig: { projectId: 'test', apiKey: 'test', appId: 'test' } },
     './logger': { logger: { warn() {} } },
+    '@/utils/listenerSet': require('./helpers/load-ts-module.cjs').loadTsModule('src/utils/listenerSet.ts', { '@/lib/logger': { logger: { warn() {} } } }),
   };
   vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/lib/remoteConfig.ts', 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },

@@ -73,7 +73,7 @@ test("artwork query keeps prior colors through rapid selection and failed extrac
 });
 
 test("festival animation uses density-sized animated WebP only for unsigned Cloudinary uploads", () => {
-  const { getFestivalArtworkUrl } = load("src/features/home/components/festivalArtwork.ts", {}, "", { URL });
+  const { getFestivalArtworkUrl } = load("src/features/home/components/festivalArtwork.ts", { react: {} }, "", { URL });
   const source = "https://res.cloudinary.com/demo/image/upload/v123/banner.gif";
   assert.equal(getFestivalArtworkUrl(source, 720),
     "https://res.cloudinary.com/demo/image/upload/c_limit,w_768,f_webp,fl_awebp,q_90/v123/banner.gif");
@@ -147,11 +147,22 @@ function adsFixture({ fail = false, expoGo = false } = {}) {
     starts++; if (fail && starts === 1) throw new Error("offline");
   } };
   const api = load("src/lib/googleMobileAds.ts", {
+    react: { useSyncExternalStore: () => false },
+    "@/lib/analytics": { logEvent: () => {} },
     "@/lib/logger": { logger: { warn() {} } },
     "expo-constants": { default: { executionEnvironment: expoGo ? "store" : "bare" },
       ExecutionEnvironment: { StoreClient: "store" }, __esModule: true },
-    "react-native": { Platform: { OS: "android" } },
-    "react-native-google-mobile-ads": { default: () => ads, MaxAdContentRating: { PG: "PG" } },
+    "react-native": { Platform: { OS: "android" }, AppState: { currentState: "active", addEventListener: () => ({ remove() {} }) } },
+    "react-native-google-mobile-ads": {
+      default: () => ads,
+      MaxAdContentRating: { PG: "PG" },
+      AdsConsentPrivacyOptionsRequirementStatus: { REQUIRED: "REQUIRED" },
+      AdsConsent: {
+        requestInfoUpdate: async () => ({ canRequestAds: true, privacyOptionsRequirementStatus: "NOT_REQUIRED" }),
+        loadAndShowConsentFormIfRequired: async () => ({ canRequestAds: true, privacyOptionsRequirementStatus: "NOT_REQUIRED" }),
+        getConsentInfo: async () => ({ canRequestAds: true, privacyOptionsRequirementStatus: "NOT_REQUIRED" }),
+      },
+    },
   });
   return { ...api, counts: () => ({ configs, starts }) };
 }
@@ -285,38 +296,38 @@ test("Expo Go samples real JPEG artwork pixels instead of showing a black placeh
 });
 
 test("banner delay prevents a native ad from mounting before initialization and cancels unmounted work", async () => {
-  const slots = []; let cursor = 0, effect, timer, delay, inits = 0, moduleReads = 0;
-  let finishInit;
-  const ready = new Promise(resolve => { finishInit = resolve; });
+  const slots = []; let cursor = 0, effect, timer, delay, moduleReads = 0;
   const Banner = load("src/components/AdMobBanner.tsx", {
     "@/constants/admob": { AD_UNITS: { BANNER: "test" } },
+    "@/contexts/AppearanceContext": { createThemedStyles: fn => () => fn({}), useAppColors: () => ({}) },
+    "@/contexts/NetworkContext": { useNetwork: () => ({ isOnline: true }) },
+    "@/lib/appActivity": { useAppIsActive: () => true },
     "@/lib/googleMobileAds": {
-      initializeMobileAds: () => { inits++; return ready; },
-      getGoogleMobileAdsModule: () => { moduleReads++; return { BannerAd: "BannerAd", BannerAdSize: { ANCHORED_ADAPTIVE_BANNER: "adaptive" } }; },
+      useCanRequestAds: () => true,
+      getAdRequestOptions: () => ({}),
+      recordAdPaidEvent: () => {},
+      getGoogleMobileAdsModule: () => { moduleReads++; return { BannerAd: "BannerAd", BannerAdSize: { LARGE_ANCHORED_ADAPTIVE_BANNER: "adaptive", INLINE_ADAPTIVE_BANNER: "inline" } }; },
     },
     "@/lib/logger": { logger: { warn() {} } },
-    react: { memo: fn => fn, useEffect: fn => { effect = fn; },
+    react: { memo: fn => fn, useEffect: fn => { effect = fn; }, useMemo: fn => fn(), useRef: v => ({ current: v }),
       useState: initial => { const i = cursor++; if (!(i in slots)) slots[i] = initial;
         return [slots[i], next => { slots[i] = next; }]; } },
-    "react-native": { StyleSheet: { create: value => value }, View: "View" },
-    "react/jsx-runtime": { jsx: (type, props) => ({ type, props }) },
+    "react-native": { StyleSheet: { create: value => value }, View: "View", Text: "Text", useWindowDimensions: () => ({ width: 390, height: 844 }) },
+    "react/jsx-runtime": { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) },
   }, "", { setTimeout: (fn, ms) => { timer = fn; delay = ms; return 1; }, clearTimeout: () => { timer = null; } }).default;
   const render = () => { cursor = 0; return Banner({ loadDelayMs: 1200 }); };
   assert.equal(render(), null);
   let cleanup = effect();
   assert.equal(delay, 1200);
-  assert.equal(inits, 0);
+  assert.equal(moduleReads, 0);
   cleanup();
   assert.equal(timer, null);
   cleanup = effect();
   timer();
-  assert.equal(inits, 1);
-  assert.equal(render(), null);
-  assert.equal(moduleReads, 0);
-  finishInit();
-  await ready;
+  assert.equal(moduleReads, 1);
   const ad = render();
-  assert.equal(ad.props.children.type, "BannerAd");
+  const slot = ad.props.children.props.children[1];
+  assert.equal(slot.props.children.type, "BannerAd");
   assert.equal(moduleReads, 1);
   cleanup();
 });
@@ -444,9 +455,9 @@ test("song rows animate real selection changes without scheduling no-op animatio
 });
 
 
-test("iOS release quality selection bypasses ads; unavailable/failed Android ads allow selection", async () => {
+test("quality selection unlocks when rewarded ad succeeds or is unavailable/failed", async () => {
   for (const [platform, result, expected, adsExpected] of [
-    ["ios", "cancelled", true, 0], ["android", "failed", true, 1],
+    ["ios", "cancelled", false, 1], ["ios", "earned", true, 1], ["android", "failed", true, 1],
     ["android", "unavailable", true, 1], ["android", "earned", true, 1],
     ["android", "cancelled", false, 1],
   ]) {

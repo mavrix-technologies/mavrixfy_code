@@ -26,7 +26,9 @@ function fixture({ local = null, download = null, entitled = true, network = "wi
       if (quality === "lossless") return { url: "https://media.example/track", codec: "flac", bitrate: 0, qualityLabel: "FLAC", isFallback: false };
       return { url: catalogUrl ?? "https://aac.saavncdn.com/original.mp4", bitrate: 320, qualityLabel: "320kbps", isFallback: false };
     } },
+    "@/storage": { getSettings: async () => ({ streamingQuality: requested, dataSaverEnabled: dataSaver }), isHighQualityEntitled: () => entitled },
     "@/lib/storage": { getSettings: async () => ({ streamingQuality: requested, dataSaverEnabled: dataSaver }), isHighQualityEntitled: () => entitled },
+    "@/utils/stringUtils": require("./helpers/load-ts-module.cjs").stringUtils,
     "@/utils/timeFormatters": { toDurationSeconds: value => Number(value) || 0 },
     "expo-network": {
       getNetworkStateAsync: async () => { networkReads++; return { type: networkType, isConnected: networkType !== "none" }; },

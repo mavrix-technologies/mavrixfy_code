@@ -15,6 +15,7 @@ test("the retired High Quality banner cannot open from cache or a live config up
     if (name === "firebase/firestore") return { doc: () => ({}), onSnapshot: (_, callback) => { snapshot = callback; return () => {}; } };
     if (name === "./firebase") return { db: {} };
     if (name === "./logger") return { logger: { warn() {} } };
+    if (name.endsWith("listenerSet")) return require("./helpers/load-ts-module.cjs").loadTsModule("src/utils/listenerSet.ts", { "@/lib/logger": { logger: { warn() {} } } });
     throw new Error(name);
   } });
   await tick();

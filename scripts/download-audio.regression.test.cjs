@@ -26,8 +26,11 @@ const music = load('src/lib/musicData.ts', {
   '@/utils/timeFormatters': {},
 });
 const quality = load('src/lib/downloads/audioQuality.ts');
+const { loadAudioPlaybackPolicy, countryPreferencesStub } = require('./helpers/load-ts-module.cjs');
 const youtube = load('src/services/youtube/YouTubeMusic.ts', {
   'react-native': { Platform: { OS: 'ios' } },
+  '@/services/audio/audioPlaybackPolicy': loadAudioPlaybackPolicy(),
+  '@/lib/countryPreferences': countryPreferencesStub,
   './YouTubeArtists': require('./helpers/youtube-artists-fixture.cjs'),
   './YouTubeArtwork': require('./helpers/youtube-artwork-fixture.cjs'),
   '../audio/audioTimeline': require('./helpers/audio-timeline-fixture.cjs'),

@@ -38,37 +38,27 @@ test('playback status distinguishes buffering, reconnecting and verification fai
 });
 
 function playbackInfoFixture({ quality, engine, sample }) {
-  let detailsOpen = false;
   const { PlaybackInfo } = load('src/features/player/components/PlaybackInfo.tsx', {
-    './AudioDiagnosticsPanel': { AudioDiagnosticsPanel: 'AudioDiagnosticsPanel' },
     '../hooks/useActiveAudioRendition': { useActiveAudioRendition: () => sample.current },
-    react: { ...react, useState: () => [detailsOpen, value => { detailsOpen = value; }] }, 'react-native': native,
+    react, 'react-native': native,
     '@/contexts/PlayerContextDefs': { usePlayerActions: () => ({ playbackQuality: quality }) },
     '@/services/audio/PlaybackEngine': { usePlaybackEngineSelector: selector => selector(engine) },
     '@/services/audio/playbackStatusLabel': load('src/services/audio/playbackStatusLabel.ts', {}),
     '@/services/audio/audioDiagnostics': require('../src/services/audio/audioDiagnostics.ts'),
   });
-  return { PlaybackInfo, label: () => nodes(PlaybackInfo({})).find(node => node.type === 'Text').props.children[0] };
+  return { PlaybackInfo, label: () => nodes(PlaybackInfo({})).find(node => node.type === 'Text')?.props?.children?.[0] ?? null };
 }
 
-test('Player shows the actual JioSaavn rendition even when the catalog listing came from YouTube', () => {
+test('Player shows the actual JioSaavn rendition in one clean line even when catalog listing came from YouTube', () => {
   const url = 'https://aac.saavncdn.com/audio.m4a?signature=private';
   const engine = { currentSong: { id: 'track', source: 'youtube', audioUrl: url } };
   const quality = { trackId: 'track', renditionUrl: url, requested: 'high', actualBitrate: 320, codec: 'aac' };
   const sample = { current: { trackId: 'track', url, diagnostics: { codec: 'audio/mp4a-latm', bitrate: 301500 } } };
   const { PlaybackInfo, label } = playbackInfoFixture({ quality, engine, sample });
   assert.equal(label(), 'JioSaavn · AAC · 302 kbps');
-  assert.doesNotMatch(infoControl(PlaybackInfo({})).props.accessibilityLabel, /requested|YouTube|private/);
+  assert.equal(infoControl(PlaybackInfo({})), undefined);
   engine.isBuffering = true;
   assert.equal(label(), 'Buffering…');
-  engine.isBuffering = false;
-  infoControl(PlaybackInfo({})).props.onPress();
-  const panel = nodes(PlaybackInfo({})).find(node => node.type === 'AudioDiagnosticsPanel');
-  assert.equal(panel.props.details.source, 'JioSaavn');
-  assert.equal(panel.props.details.bitrateOrigin, 'player');
-  assert.equal(panel.props.quality.requested, 'high');
-  panel.props.onClose();
-  assert.equal(nodes(PlaybackInfo({})).some(node => node.type === 'AudioDiagnosticsPanel'), false);
 });
 
 test('Player never carries 320 kbps to a different rendition of the same song', () => {
@@ -78,11 +68,11 @@ test('Player never carries 320 kbps to a different rendition of the same song', 
   const quality = { trackId: 'track', renditionUrl: oldUrl, requested: 'high', actualBitrate: 320, codec: 'aac' };
   const sample = { current: { trackId: 'track', url: newUrl, diagnostics: { codec: 'audio/opus', bitrate: -1 } } };
   const { label } = playbackInfoFixture({ quality, engine, sample });
-  assert.equal(label(), 'YouTube · OPUS · Bitrate unavailable');
+  assert.equal(label(), 'YouTube · OPUS');
   sample.current.diagnostics.bitrate = 130595;
   assert.equal(label(), 'YouTube · OPUS · 131 kbps');
   engine.currentSong = { id: 'new-track', source: 'youtube', audioUrl: newUrl };
-  assert.equal(label(), 'Audio details');
+  assert.equal(label(), null);
 });
 
 test('Player can use source-reported bitrate before decoder stats exist, including offline audio', () => {
@@ -92,7 +82,7 @@ test('Player can use source-reported bitrate before decoder stats exist, includi
   const { label } = playbackInfoFixture({ quality, engine, sample: { current: null } });
   assert.equal(label(), 'Offline download · AAC · ≈192 kbps');
   quality.actualBitrate = 0;
-  assert.equal(label(), 'Offline download · AAC · Bitrate unavailable');
+  assert.equal(label(), 'Offline download · AAC');
 });
 
 test('iOS Expo output picker remains available without the custom playback module', () => {

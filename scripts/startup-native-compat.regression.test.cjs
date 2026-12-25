@@ -21,6 +21,7 @@ function notificationFixture(platform, expoGo) {
   const module = { exports: {} };
   const deps = {
     '@/constants/platform': { IS_ANDROID: platform === 'android', IS_IOS: platform === 'ios' },
+    '@/lib/countryPreferences': require('./helpers/load-ts-module.cjs').countryPreferencesStub,
     '@/lib/firebase': { db: {} }, '@/lib/logger': { logger: { error() {}, warn() {} } },
     expo: { isRunningInExpoGo: () => expoGo }, 'expo-constants': { __esModule: true, default: {} },
     'expo-device': {}, 'firebase/firestore': {},

@@ -21,6 +21,7 @@ const song = (overrides = {}) => ({ id: 'youtube_abcdefghijk', source: 'youtube'
 const row = (overrides = {}) => ({ title: 'Chaleya', artist: 'Arijit Singh', duration: 200, status: 'ready', ...overrides });
 function matcher(search = async () => ({ songs: [] })) {
   return load('src/lib/song-matcher.ts', { '@/services/liked-songs/likedSongFormat': format,
+    '@/utils/stringUtils': require('./helpers/load-ts-module.cjs').stringUtils,
     '@/services/youtube/YouTubeMusic': { searchYouTubeMusic: search } });
 }
 

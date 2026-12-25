@@ -53,6 +53,7 @@ async function fixture({ nativeSingleTrack = false } = {}) {
       if (name.endsWith('accountScope')) return { getAccountScope: () => ({}), isCurrentAccount: () => true };
       if (name.endsWith("YouTubeMusic")) return { isYouTubeSong: song => song.source === "youtube" || song.id?.startsWith("youtube_") };
       if (name.endsWith("ExpoAvAdapter")) return { prepareNextTrack: async () => {} };
+      if (name.endsWith("nextTrackPreload")) return { cancelNextTrackPreload: noop, preloadNextTrack: noop, clearUnusedPreparedAudio: async () => {} };
       if (name === 'react') return { useCallback:fn => fn, useRef:value => ({ current:value }) };
       if (name.endsWith('logger')) return { logger:{ error:noop } };
       if (name.endsWith('ExpoAvAdapter')) return {};
@@ -157,6 +158,7 @@ function coreCacheFixture() {
     require(name) {
       if (name.endsWith("YouTubeMusic")) return { isYouTubeSong: song => song.source === "youtube" || song.id?.startsWith("youtube_") };
       if (name.endsWith("ExpoAvAdapter")) return { prepareNextTrack: async () => {} };
+      if (name.endsWith("nextTrackPreload")) return { cancelNextTrackPreload: noop, preloadNextTrack: noop, clearUnusedPreparedAudio: async () => {} };
       if (name === 'react') return {
         useCallback:fn => fn, useEffect:noop, useRef:value => ({ current:value }), useState:value => [value,noop],
       };

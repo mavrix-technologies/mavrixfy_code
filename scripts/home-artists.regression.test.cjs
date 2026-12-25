@@ -20,6 +20,7 @@ function fixture() {
     '@/lib/haptics': { triggerImpact: async () => { } },
     '@/lib/musicData': { getBestImageUrl: images => images[0]?.url || '' },
     '@/lib/artworkDisplay': { displayArtworkUrl: url => url },
+    '@/components/MusicArtwork': { MusicArtwork: 'MusicArtwork' },
     '@/features/navigation/navSwipeContext': { useInnerHorizontalLockHandlers: () => ({}) },
   };
   const module = { exports: {} };
@@ -44,8 +45,8 @@ test('Home artist cards open the selected profile with the matching image and ch
   const item = find(tree, 'List').props.renderItem({ item: artist });
   const button = item.type(item.props);
   assert.equal(button.props.accessibilityLabel, 'Open Artist artist profile');
-  assert.equal(find(button, 'Image').props.recyclingKey, artist.id);
-  assert.equal(find(button, 'Image').props.source.uri, artist.image[0].url);
+  assert.equal(find(button, 'MusicArtwork').props.recyclingKey, artist.id);
+  assert.equal(find(button, 'MusicArtwork').props.uri, artist.image[0].url);
   button.props.onPress();
   assert.equal(f.routes[0].pathname, '/artist/[id]');
   assert.equal(f.routes[0].params.id, artist.id);

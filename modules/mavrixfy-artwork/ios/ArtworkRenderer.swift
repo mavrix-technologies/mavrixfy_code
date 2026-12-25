@@ -89,12 +89,13 @@ enum ArtworkRenderer {
     let matte = CIImage(color: CIColor(cgColor: matteColor)).cropped(to: input.extent)
     let source = input.composited(over: matte)
     let scale = CGFloat(height) / source.extent.height
-    let placed = source.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-    let extended = placed.clampedToExtent()
+    let placedWidth = source.extent.width * scale
+    // Clamp before scaling so bilinear edge sampling stays opaque across the extended tail.
+    let extended = source.clampedToExtent().transformed(by: CGAffineTransform(scaleX: scale, y: scale))
     let sharp = extended.cropped(to: canvas)
     let softened = extended.applyingGaussianBlur(sigma: blur).cropped(to: canvas)
-    let start = min(placed.extent.width * 0.78, CGFloat(width) * 0.34)
-    let end = max(start + 1, min(placed.extent.width, CGFloat(width) * 0.56))
+    let start = min(placedWidth * 0.78, CGFloat(width) * 0.34)
+    let end = max(start + 1, min(placedWidth, CGFloat(width) * 0.56))
     guard let gradient = CIFilter(name: "CILinearGradient", parameters: [
       "inputPoint0": CIVector(x: start, y: 0), "inputPoint1": CIVector(x: end, y: 0),
       "inputColor0": CIColor(red: 1, green: 1, blue: 1), "inputColor1": CIColor(red: 0, green: 0, blue: 0),

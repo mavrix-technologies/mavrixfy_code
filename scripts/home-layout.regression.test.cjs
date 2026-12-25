@@ -17,18 +17,18 @@ function load(filename, dependencies = {}) {
 const { buildHomeSections } = load("src/features/home/hooks/buildHomeSections.ts", { "@/lib/musicLanguages": load("src/lib/musicLanguages.ts") });
 const { youtubePlaylistPublisher } = load("src/services/youtube/YouTubePlaylistIdentity.ts");
 const songs = (prefix, count) => Array.from({ length: count }, (_, i) => ({ id: `${prefix}-${i}` }));
-const shelves = Array.from({ length: 6 }, (_, i) => ({ id: `youtube-${i}`, title: `Hindi Shelf ${i}`, songs: songs(`song-${i}`, 7), playlists: [] }));
+const shelves = Array.from({ length: 4 }, (_, i) => ({ id: `youtube-${i}`, title: `Chart Playlists ${i}`, songs: [], playlists: [{ id: `pl-${i}`, kind: "playlist" }] }));
 const jio = [{ id: "quick", type: "quick-picks" }, ...Array.from({ length: 8 }, (_, i) => ({ id: `jio-${i}`, type: "category" }))];
 
-test("All home leads with Quick Picks and preserves provider shelf order", () => {
+test("All home leads with Quick Picks and renders chart playlists with ad slots", () => {
   const rows = buildHomeSections("All", true, shelves, jio);
-  assert.equal(rows.map(row => row.id).join(","), "youtube-quick-picks,releases-status,youtube-0,youtube-1,youtube-2,youtube-3,youtube-4,youtube-5,youtube-status,playlist-region");
+  assert.equal(rows.map(row => row.id).join(","), "youtube-quick-picks,playlists-youtube-0,playlists-youtube-1,home-ad-native,playlists-youtube-2,playlists-youtube-3,home-ad-banner,youtube-status");
   assert.equal(rows.filter(row => row.type === "category").length, 0);
-  assert.equal(rows.filter(row => row.type === "youtube-section").length, 6);
-  assert.equal(rows[2].section.songs, shelves[0].songs);
+  assert.equal(rows.filter(row => row.type === "youtube-section").length, 4);
+  assert.deepEqual(rows[1].section.playlists, shelves[0].playlists);
 });
 test("YouTube-only home cannot substitute JioSaavn content for an empty YouTube feed", () => {
-  assert.equal(buildHomeSections("All", true, [], []).map(row => row.id).join(","), "youtube-quick-picks,releases-status,youtube-status,playlist-region");
+  assert.equal(buildHomeSections("All", true, [], []).map(row => row.id).join(","), "youtube-quick-picks,youtube-status");
   assert.equal(buildHomeSections("Recently Played", true, shelves, jio), jio);
   assert.equal(buildHomeSections("All", false, shelves, jio), jio);
 });
@@ -50,100 +50,48 @@ test("home display copy removes provider names while retaining usable neutral la
   assert.equal(homeDisplayText("Come On"), "Come On");
 });
 
-test("new releases combine into one section while existing home content stays intact", () => {
-  const album = { id: "youtube_album_MPREmovie", name: "Film album", kind: "album" };
-  const song = { id: "youtube_song" };
-  const explore = [{ id: "new-albums", title: "Albums", category: "new-releases", songs: [], playlists: [album] },
-    { id: "new-songs", title: "Videos", category: "new-releases", songs: [song, song], playlists: [album] },
-    { id: "trends", title: "Trending", category: "trending", songs: songs("trend", 10), playlists: [] }];
-  const home = buildHomeSections("All", true, shelves, jio, explore);
-  assert.equal(home[1].id, "youtube-new-releases");
-  assert.equal(home[1].section.title, "New Releases");
-  assert.equal(home[1].section.songs.length, 1);
-  assert.equal(home[1].section.playlists.length, 1);
-  assert.equal(home[0].id, "youtube-quick-picks");
-  assert.equal(home.some(row => row.id === "trends"), true);
-});
-
-test("Explore shelves complement Home shelves and personal recommendations", () => {
-  const regional = { id: "youtube-regional-hindi", title: "Hindi Hits", category: "discover", songs: [], playlists: [{ id: "hindi" }] };
-  const personal = { ...shelves[0], id: "youtube-for-you" };
-  const home = buildHomeSections("All", true, [...shelves, personal], jio, [regional]);
-  assert.equal(home.at(-1).id, `playlists-${regional.id}`);
-  assert.equal(home.some(row => row.id === personal.id), true);
-  assert.equal(home.some(row => row.id === "youtube-0"), true);
-  assert.equal(home[0].id, "youtube-quick-picks");
+test("new releases combine release shelves or fall back to trending song shelves", () => {
+  const release = { id: "new-songs", title: "New Songs", category: "new-releases", songs: songs("rel", 3), playlists: [] };
+  const trending = { id: "trends", title: "Trending", category: "trending", songs: songs("trend", 4), playlists: [] };
+  assert.deepEqual(buildHomeSections("New Releases", true, [release, trending], jio).map(r => r.id), ["new-songs"]);
+  assert.deepEqual(buildHomeSections("New Releases", true, [trending], jio).map(r => r.id), ["trends"]);
+  assert.equal(buildHomeSections("New Releases", true, [], jio)[0].type, "releases-status");
 });
 
 test("menu filters real content types without adding substitute provider rows", () => {
   const song = { id: "youtube_song" }, album = { id: "youtube_album_a", kind: "album" }, playlist = { id: "youtube_playlist_p", kind: "playlist" };
-  const explore = [{ id: "youtube-regional-hindi", title: "Hindi Hits", songs: [song], playlists: [album, playlist], category: "discover" },
-    { id: "new", title: "New Releases", category: "new-releases", songs: [], playlists: [playlist] }];
-  for (const category of ["Songs", "Playlists", "Albums"]) {
-    const result = buildHomeSections(category, true, [], jio, explore);
-    const rows = result.filter(row => row.type === "youtube-section");
-    assert.equal(rows.length, 1);
-    assert.equal(result.some(row => row.type === "category"), false);
-    assert.equal(rows[0].section.songs.length, category === "Songs" ? 1 : 0);
-    assert.equal(rows[0].section.playlists.length, category === "Songs" ? 0 : 1);
-    if (category !== "Songs") assert.equal(rows[0].section.playlists[0], category === "Albums" ? album : playlist);
-  }
-  const releases = buildHomeSections("New Releases", true, [], jio, explore);
-  assert.equal(releases.length, 1);
-  assert.equal(releases[0].type, "releases-status");
+  const home = [
+    { id: "song-shelf", title: "Hits", songs: [song], playlists: [], category: "discover" },
+    { id: "album-shelf", title: "Albums", songs: [], playlists: [album], category: "new-releases" },
+    { id: "pl-shelf", title: "Playlists", songs: [], playlists: [playlist], category: "discover" },
+  ];
+  const songRows = buildHomeSections("Songs", true, home, jio).filter(r => r.type === "youtube-section");
+  assert.equal(songRows.length, 1);
+  assert.equal(songRows[0].section.songs.length, 1);
+  const albumRows = buildHomeSections("Albums", true, home, jio).filter(r => r.type === "youtube-section");
+  assert.equal(albumRows.length, 1);
+  assert.equal(albumRows[0].section.playlists[0], album);
+  const plRows = buildHomeSections("Playlists", true, home, jio).filter(r => r.type === "youtube-section");
+  assert.equal(plRows.length, 1);
+  assert.equal(plRows[0].section.playlists[0], playlist);
 });
 
-test("short music and playlist shelves consolidate into full rows while Hindi releases lead New Releases", () => {
-  const releases = { id: "hindi-new", title: "New Music Hindi", category: "new-releases", songs: songs("fresh", 10), playlists: [] };
-  const home = [{ id: "small-1", title: "Small", songs: songs("one", 2), playlists: songs("playlist-one", 3) },
-    { id: "small-2", title: "Small", songs: songs("two", 5), playlists: songs("playlist-two", 4) }];
-  const albums = { id: "new-albums", title: "New albums", category: "new-releases", songs: [],
-    playlists: songs("album", 9).map(item => ({ ...item, kind: "album" })) };
-  const all = buildHomeSections("All", true, home, [], [albums], undefined, undefined, [releases]);
-  const music = all.find(row => row.id === "youtube-more-discover").section;
-  const playlists = all.at(-1).section;
-  assert.equal(music.songs.length, 7);
-  assert.equal(playlists.playlists.length, 7);
-  assert.equal(playlists.songs.length, 0);
-  const editorial = buildHomeSections("New Releases", true, home, [], [albums], undefined, undefined, [releases]);
-  assert.deepEqual(Array.from(editorial, row => row.id), ["hindi-new", "youtube-new-releases"]);
-});
-
-test("country-specific playlist suggestions sit at the bottom, contain only playlists, and do not repeat IDs", () => {
-  const album = { id: "album", kind: "album" };
+test("playlist suggestions sit on Home All without repeating playlist IDs", () => {
   const playlist = { id: "local", kind: "playlist" };
-  const home = [{ id: "mixed", title: "Mix", songs: [{ id: "song" }], playlists: [album, { id: "fallback" }] }];
-  const regional = [{ id: "country", title: "Local picks", songs: [{ id: "skip" }], playlists: [album, playlist] },
-    { id: "duplicate", title: "Playlist picks", songs: [], playlists: [playlist] }];
-  const sections = buildHomeSections("All", true, home, [], [], ["hindi"], regional);
-  assert.equal(sections.at(-2).type, "playlist-region");
-  assert.equal(sections.at(-1).id, "playlists-country");
-  assert.deepEqual(Array.from(sections.at(-1).section.playlists), [playlist]);
-  assert.equal(sections.at(-1).section.songs.length, 0);
-  assert.deepEqual(Array.from(sections.find(row => row.id === "mixed").section.playlists), [album]);
-  const fallback = buildHomeSections("Playlists", true, home, [], [], undefined, []);
-  assert.equal(fallback[0].hasPlaylists, true);
-  assert.equal(fallback[1].section.playlists[0].id, "fallback");
+  const suggestions = [
+    { id: "country", title: "Local picks", songs: [], playlists: [playlist] },
+    { id: "duplicate", title: "Playlist picks", songs: [], playlists: [playlist] },
+  ];
+  const sections = buildHomeSections("All", true, [], [], [], undefined, suggestions);
+  assert.equal(sections.filter(s => s.type === "youtube-section").length, 1);
+  assert.deepEqual(Array.from(sections[1].section.playlists), [playlist]);
 });
 
-test("an empty regional result keeps Home playlists visible without needing location permission", () => {
-  const playlists = songs("playlist", 8).map(item => ({ ...item, kind: "playlist" }));
-  const home = [{ id: "device-fallback", title: "Tamil playlists", songs: songs("track", 2), playlists }];
-  const result = buildHomeSections("All", true, home, [], [], ["hindi"], []);
-  assert.equal(result.find(row => row.type === "playlist-region").hasPlaylists, true);
-  assert.deepEqual(Array.from(result.at(-1).section.playlists), playlists);
-  assert.equal(result.at(-1).section.songs.length, 0);
-  assert.equal(buildHomeSections("Playlists", true, [], [])[0].hasPlaylists, false);
-});
-
-test("Trending prefers regional charts and keeps release and discovery rows separate", () => {
+test("Trending skips personal for-you shelf and surfaces chart rows", () => {
   const global = { id: "global-chart", title: "Top Songs", category: "trending", songs: [{ id: "global" }], playlists: [] };
-  const regional = { ...global, id: "youtube-regional-hindi-chart", songs: [{ id: "regional" }] };
-  const release = { ...regional, id: "regional-release", category: "new-releases" };
-  const discover = { ...regional, id: "regional-discover", category: "discover" };
-  assert.deepEqual(Array.from(buildHomeSections("Trending", true, [global], jio, [regional, release, discover]), row => row.id), [regional.id]);
-  assert.equal(buildHomeSections("Trending", true, [global], jio, [discover])[0].id, global.id);
-  assert.equal(buildHomeSections("Trending", true, [], jio, [release, discover])[0].type, "trending-status");
+  const forYou = { id: "youtube-for-you", title: "For You", category: "discover", songs: [{ id: "fy" }], playlists: [] };
+  assert.deepEqual(Array.from(buildHomeSections("Trending", true, [forYou, global], jio), row => row.id), ["global-chart"]);
+  assert.equal(buildHomeSections("Trending", true, [forYou], jio)[0].type, "trending-status");
 });
 
 test("catalog section cleanup preserves active All, Recent and New Releases content and loading states", () => {

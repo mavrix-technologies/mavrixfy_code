@@ -266,7 +266,7 @@ test('collapse retains the decoded backdrop until the player actually returns to
   };
   const module = { exports: {} };
   const dependencies = {
-    react, '@/lib/devicePerformance': { getDevicePerformanceProfile: async () => ({ isLowEndDevice: false }) },
+    react, 'expo-router': { useIsFocused: () => true }, '@react-navigation/native': { useIsFocused: () => true }, '@/lib/devicePerformance': { getDevicePerformanceProfile: async () => ({ isLowEndDevice: false }) },
     '@/lib/appActivity': { useAppIsActive: () => true }, '@/lib/logger': { logger: { warn() {} } },
     '@/lib/playerUIState': { playerUIStateStore: { current: 'expanded', subscribe: fn => { listener = fn; return () => {}; } } },
     '@/lib/storage': { getSettings: async () => ({ ambientBackdropEnabled: true, videoBackgroundQuality: 'auto' }), subscribeSettings: () => () => {} },
@@ -293,7 +293,7 @@ test('non-YouTube songs enable background video fetch and pipe-credited official
   };
   const module = { exports: {} };
   const dependencies = {
-    react, '@/lib/devicePerformance': { getDevicePerformanceProfile: async () => ({ isLowEndDevice: false }) },
+    react, 'expo-router': { useIsFocused: () => true }, '@react-navigation/native': { useIsFocused: () => true }, '@/lib/devicePerformance': { getDevicePerformanceProfile: async () => ({ isLowEndDevice: false }) },
     '@/lib/appActivity': { useAppIsActive: () => true },
     '@/lib/playerUIState': { playerUIStateStore: { current: 'expanded', subscribe: () => () => {} } },
     '@/lib/storage': { getSettings: async () => ({ ambientBackdropEnabled: true, videoBackgroundQuality: 'auto' }), subscribeSettings: () => () => {} },

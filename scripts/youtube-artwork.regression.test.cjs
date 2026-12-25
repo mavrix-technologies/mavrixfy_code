@@ -25,7 +25,7 @@ test("video thumbnails preserve server cropping and try higher resolution fallba
   assert.equal(art.youTubeDisplayArtworkUrl(url, 192), url);
   const base = "https://i.ytimg.com/vi/abcdefghijk/";
   assert.deepEqual(Array.from(art.artworkCandidates(url, 1200)), [url,
-    base + "maxresdefault.jpg", base + "sddefault.jpg", base + "hqdefault.jpg", base + "mqdefault.jpg"]);
+    base + "maxresdefault.jpg", base + "hq720.jpg", base + "sddefault.jpg", base + "hqdefault.jpg", base + "mqdefault.jpg"]);
   assert.equal(art.youTubeArtworkUrl(url), url);
 });
 
@@ -85,11 +85,14 @@ test("artwork fallback is bounded, detects placeholder masters and ignores old c
   const primary = render(props);
   primary.onLoad({ source: { width: 120, height: 90 } });
   const fallback = render(props);
-  assert.match(fallback.source.uri, /sddefault/);
+  assert.match(fallback.source.uri, /hq720/);
   fallback.onLoad({ source: { width: 120, height: 90 } });
   const high = render(props);
-  assert.match(high.source.uri, /hqdefault/);
+  assert.match(high.source.uri, /sddefault/);
   high.onError({ error: "missing" });
+  const hq = render(props);
+  assert.match(hq.source.uri, /hqdefault/);
+  hq.onError({ error: "missing" });
   assert.match(render(props).source.uri, /mqdefault/);
   let errors = 0;
   render({ ...props, onError: () => errors++ }).onError({ error: "missing" });

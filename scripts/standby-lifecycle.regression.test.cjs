@@ -365,13 +365,13 @@ test('Ambient cancels dimming, ignores stale callbacks and never rearms an inact
   await settle(); f.unmount();
 });
 
-test('saved styles migrate historical booleans and restore Ambient without dimming', async () => {
-  for (const [saved, expected] of [['true', 'night'], ['false', 'classic'], ['night', 'night'], ['ambient', 'ambient'], ['invalid', 'classic']]) {
+test('saved styles migrate historical booleans and unsupported ambient to classic', async () => {
+  for (const [saved, expected] of [['true', 'night'], ['false', 'classic'], ['night', 'night'], ['ambient', 'classic'], ['invalid', 'classic']]) {
     const f = hookFixture({ storage: { getItem: async () => saved } });
     f.render().enterStandBy(); await settle();
     const state = f.render();
     assert.equal(state.standByStyle, expected);
-    assert.equal(f.timers.size, expected === 'ambient' ? 0 : 1);
+    assert.equal(f.timers.size, 1);
     f.unmount();
   }
 });

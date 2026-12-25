@@ -18,6 +18,7 @@ function fixture() {
     'react-native-reanimated': { __esModule: true, default: { View: 'AnimatedView' },
       runOnJS: fn => fn, useAnimatedStyle: fn => fn(), withSpring: value => value,
       useSharedValue: value => { const shared = { value }; values.push(shared); return shared; } },
+    'react-native-worklets': { scheduleOnRN: (fn, ...args) => fn(...args) },
     'react-native-gesture-handler': { GestureDetector: 'GestureDetector', Gesture: {
       Pan() {
         const pan = { handlers: {} };

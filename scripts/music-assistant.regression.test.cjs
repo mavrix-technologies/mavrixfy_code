@@ -5,8 +5,20 @@ const vm = require('node:vm');
 const ts = require('typescript');
 
 function loadClient(searchImpl, directSearchImpl = async () => [], dev = false, fetch = globalThis.fetch) {
-  const module = { exports: {} };
-  const imports = {
+  const { apiUrlPolicy, loadTsModule } = require('./helpers/load-ts-module.cjs');
+  const globals = {
+    fetch,
+    AbortController,
+    TextDecoder,
+    URL,
+    setTimeout,
+    clearTimeout,
+    process: { env: {} },
+    __DEV__: dev,
+  };
+  const baseImports = {
+    '@/lib/apiUrlPolicy': apiUrlPolicy,
+    '@/utils/asyncUtils': loadTsModule('src/utils/asyncUtils.ts', {}, { AbortController, setTimeout, clearTimeout, fetch }),
     '@/lib/searchRepository': {
       searchRepository: searchImpl || (async () => ({ songs: [] })),
     },
@@ -17,28 +29,29 @@ function loadClient(searchImpl, directSearchImpl = async () => [], dev = false, 
       matchesOfficialJioSaavnFallback: (expected, song) => expected.title === song.title && expected.artist === song.artist,
     },
   };
-  vm.runInNewContext(
-    ts.transpileModule(fs.readFileSync('src/services/ai/musicAssistantClient.ts', 'utf8'), {
-      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
-    }).outputText,
-    {
-      module,
-      exports: module.exports,
-      require(name) {
-        assert.ok(name in imports, `unexpected import ${name}`);
-        return imports[name];
-      },
-      fetch,
-      AbortController,
-      TextDecoder,
-      URL,
-      setTimeout,
-      clearTimeout,
-      process: { env: {} },
-      __DEV__: dev,
-    }
-  );
-  return module.exports;
+  const cache = new Map();
+  function loadTs(filePath) {
+    if (cache.has(filePath)) return cache.get(filePath);
+    const module = { exports: {} };
+    cache.set(filePath, module.exports);
+    vm.runInNewContext(
+      ts.transpileModule(fs.readFileSync(filePath, 'utf8'), {
+        compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
+      }).outputText,
+      {
+        module,
+        exports: module.exports,
+        ...globals,
+        require(name) {
+          if (name.startsWith('./assistant')) return loadTs(`src/services/ai/${name.slice(2)}.ts`);
+          assert.ok(name in baseImports, `unexpected import ${name}`);
+          return baseImports[name];
+        },
+      }
+    );
+    return module.exports;
+  }
+  return loadTs('src/services/ai/musicAssistantClient.ts');
 }
 
 test('parseGradioSseResponse extracts action, mood, playlistTitle, and queries from Gradio SSE', () => {

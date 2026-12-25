@@ -44,6 +44,7 @@ function flow(provider='youtube') {
  '@/services/audio/audioNativeQueueLane':{isSameQueueContent:(a,b)=>a.length===b.length&&a.every((s,i)=>s.id===b[i].id)},
  '@/services/player/playerPersistenceService':{playerPersistenceService:{addRecentlyPlayed:async()=>{},savePlayerState:async()=>{}}},
  '@/services/audio/playbackProgressStore':{updatePlaybackProgress:noop,resetPlaybackProgress:noop},
+ '@/services/audio/audioPlaybackPolicy':require('./helpers/load-ts-module.cjs').loadAudioPlaybackPolicy(s=>s?.source==='youtube',String),
  '@/services/youtube/YouTubeMusic':{isYouTubeSong:s=>s?.source==='youtube',rejectYouTubeStream:noop,youTubePlaybackErrorMessage:String,youTubePlaybackErrorDetails:String},
  '@/lib/logger':{logger:{error:(...args)=>errors.push(args),warn:noop,debug:noop}},
  '@/utils/timeFormatters':{toDurationSeconds:Number},'./audioTimeline':require('./helpers/audio-timeline-fixture.cjs')};

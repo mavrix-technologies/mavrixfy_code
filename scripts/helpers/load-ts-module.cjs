@@ -31,6 +31,8 @@ function loadTsModule(filePath, dependencies = {}, globals = {}) {
 
 const countryPreferencesStub = {
   getActiveContentCountry: () => "US",
+  getCountryDisplayName: (code) => (code === "IN" ? "India" : code || "United States"),
+  useContentCountry: () => ({ country: "US", preference: undefined, effective: "US", setCountry: async () => {} }),
   normalizeIsoCountryCode: (value) =>
     typeof value === "string" && /^[a-z]{2}$/i.test(value.trim()) ? value.trim().toUpperCase() : undefined,
 };

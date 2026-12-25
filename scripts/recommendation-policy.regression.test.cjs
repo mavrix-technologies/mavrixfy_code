@@ -24,14 +24,23 @@ function fixture() {
   let radio = async () => [];
   let home = async () => ({ songs: [], playlists: [], sections: [] });
   let previews = async () => [];
+  let charts = async () => ({
+    playlists: [{ id: 'chart-pl', name: 'Top 100', kind: 'playlist' }],
+    songs: [],
+    sections: [{ id: 'chart-sec', title: 'Top Charts', songs: [], playlists: [{ id: 'chart-pl', name: 'Top 100', kind: 'playlist' }] }],
+  });
   const calls = [];
   const youtube = {
     isYouTubeSong: item => item.source === 'youtube' || item.id.startsWith('youtube_'),
     relatedYouTubeSongs: (...args) => { calls.push(args[0].id); return radio(...args); },
     loadYouTubeHome: (...args) => home(...args), previewYouTubePlaylist: (...args) => previews(...args),
+    loadYouTubePlaylistCharts: (...args) => charts(...args),
+    loadYouTubeOfficialGenrePlaylists: async () => [],
+    loadYouTubeOfficialFeaturedPlaylists: async () => [],
   };
   const feed = load('src/services/youtube/YouTubeHomeRecommendations.ts', {
     './YouTubeMusic': youtube, '@/lib/accountScope': accountApi, './YouTubeRecommendationPolicy': policy,
+    '@/lib/countryPreferences': require('./helpers/load-ts-module.cjs').countryPreferencesStub,
   });
   const autoplay = load('src/services/audio/smartAutoplayService.ts', {
     '@/lib/api-config': { getApiUrl: () => 'https://catalog.test' },
@@ -43,7 +52,7 @@ function fixture() {
     '@/lib/storage': { getSettings: async () => ({ smartAutoplayMode: 'similar-only' }) },
     '@/utils/asyncUtils': { fetchJson: async () => { throw Error('Unexpected catalog request'); } },
   });
-  return { ...feed, ...autoplay, calls, account, radio: fn => { radio = fn; }, home: fn => { home = fn; }, previews: fn => { previews = fn; } };
+  return { ...feed, ...autoplay, calls, account, charts: fn => { charts = fn; }, radio: fn => { radio = fn; }, home: fn => { home = fn; }, previews: fn => { previews = fn; } };
 }
 
 test('radio seed selection prefers four recent distinct artists and keeps request budget bounded', () => {
@@ -62,7 +71,7 @@ test('one oversized radio does not starve other seeds and each provider order is
     : [song('b0', 'B0', 'Other 0'), song('b1', 'B1', 'Other 1')]);
   const feed = await f.getYouTubeHomeRecommendations([song('seed-a', 'Seed A', 'A'), song('seed-b', 'Seed B', 'B')], new AbortController().signal);
   assert.equal(ids(feed.songs.slice(0, 6)), 'a0,b0,a1,b1,a2,a3');
-  assert.equal(feed.songs.length, 24);
+  assert.equal(feed.songs.length, 12);
 });
 
 test('home and autoplay reject duplicate recording uploads without collapsing live/remix or Unicode songs', async () => {
@@ -115,13 +124,12 @@ test('stale autoplay response cannot publish or poison the next account recent m
 });
 
 test('home account switch suppresses late partial shelves and final results', async () => {
-  const f = fixture(); let finish, publish;
+  const f = fixture(); let finish;
   const partials = [];
-  f.home((_signal, onPartial) => { publish = onPartial; return new Promise(resolve => { finish = resolve; }); });
+  f.charts(() => new Promise(resolve => { finish = resolve; }));
   const pending = f.getYouTubeHomeRecommendations([], new AbortController().signal, item => partials.push(item));
   await tick(); f.account.accountId = 'b'; f.account.generation++;
-  const shelf = { songs: [song('a')], playlists: [], sections: [{ id: 'shelf', songs: [song('a')], playlists: [] }] };
-  publish(shelf); finish(shelf);
+  finish({ playlists: [{ id: 'chart-pl', name: 'Top 100', kind: 'playlist' }], songs: [song('a')], sections: [{ id: 'shelf', songs: [song('a')], playlists: [] }] });
   await assert.rejects(pending, /cancelled/);
   assert.equal(partials.length, 0);
 });

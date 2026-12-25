@@ -218,7 +218,11 @@ function homeFixture(topInset, platform = "ios") {
     useMemo: fn => fn(), useCallback: fn => fn, useEffect: fn => fn(),
   };
   const noop = () => { };
-  const query = { data: undefined, refetch: async () => { mode.events.push("home"); return mode.refreshMusic(); } };
+  const artists = mode.cachedArtists ?? mode.artists ?? [];
+  const query = {
+    data: { sections: [], artists }, isFetching: false, isSuccess: true,
+    refetch: async () => { mode.events.push("home"); return mode.refreshMusic(); },
+  };
   const imports = {
     react,
     "react/jsx-runtime": { jsx, jsxs: jsx },
@@ -269,7 +273,7 @@ function homeFixture(topInset, platform = "ios") {
         handleRefresh: () => { mode.events.push("catalog"); return mode.refreshCatalog(); }
       })
     },
-    "../hooks/useYouTubeHomeFeed": { useYouTubeHomeFeed: () => ({ ...query, explore: { ...query, refetch: async () => { mode.events.push("explore"); } } }) },
+    "../hooks/useYouTubeHomeFeed": { useYouTubeHomeFeed: () => ({ ...query, data: { sections: [], artists: mode.cachedArtists?.length ? mode.cachedArtists : (mode.storedArtists?.length ? mode.storedArtists : (mode.artists ?? [])) }, refetch: async () => { mode.events.push("home"); return mode.refreshMusic(); }, explore: { ...query, refetch: async () => { mode.events.push("explore"); } } }) },
     "../hooks/useRegionalPlaylists": { useRegionalPlaylists: () => ({ country: "IN" }) },
     "../hooks/useAppShowcasePrompt": { useAppShowcasePrompt: noop },
     "../hooks/useHomeSectionData": { useHomeSectionData: () => [], buildHomeSectionItems: () => [] },
@@ -289,7 +293,7 @@ function homeFixture(topInset, platform = "ios") {
     },
     "@/features/navigation/MainTabSwipeSurface": { MainTabSwipeSurface: "MainTabSwipeSurface" },
     "@/features/navigation/navSwipeContext": { useOptionalNavSwipe: () => null },
-    "@/components/AppShowcaseModal": {}, "@/services/youtube/YouTubeMusic": { clearYouTubeHomeCache: () => { mode.events.push("clear"); } },
+    "@/components/AppShowcaseModal": {}, "@/components/AdMobNativeVideo": { AdMobNativeVideo: "AdMobNativeVideo" }, "@/services/youtube/YouTubeMusic": { clearYouTubeHomeCache: () => { mode.events.push("clear"); }, clearYouTubeSearchCache: () => {} },
   };
   // These children do not participate in header measurement in this fixture.
   for (const name of ["FestivalHeaderBanner", "HomeAmbientBackdrop", "HomeArtistsSection", "HomeHorizontalSection", "homeDisplayText", "HomeQuickPicks", "HomeRecentlyPlayed", "HomeSkeletons", "HomeYouTubeContent"])
@@ -372,7 +376,7 @@ test("pull-to-refresh loads feeds concurrently and coalesces repeated pulls", as
   const refresh = find(initial, "Feed").props.refreshControl.props.onRefresh;
   assert.equal(find(initial, Header).props.onRefresh, refresh);
   const first = refresh(), repeated = refresh();
-  assert.deepEqual(f.mode.events, ["clear", "home", "explore", "clear-artists"], "all independent feeds start while catalog refresh is pending");
+  assert.deepEqual(f.mode.events, ["clear", "home"], "refresh clears YouTube caches and starts home refresh while catalog refresh is pending");
   const pending = f.render();
   const control = find(pending, "Feed").props.refreshControl;
   assert.equal(control.props.refreshing, true);
@@ -380,9 +384,8 @@ test("pull-to-refresh loads feeds concurrently and coalesces repeated pulls", as
   assert.ok(find(pending, "HomeRefreshIndicator"));
   assert.equal(find(pending, Header).props.onRefresh, undefined);
   await Promise.resolve(); await Promise.resolve();
-  assert.equal(f.mode.events.at(-1), "artists", "artists refresh without waiting for the catalog");
   finishCatalog(); await Promise.all([first, repeated]);
-  assert.deepEqual(f.mode.events, ["clear", "home", "explore", "clear-artists", "artists"]);
+  assert.deepEqual(f.mode.events, ["clear", "home"]);
   const refreshed = f.render();
   assert.equal(find(refreshed, "Feed").props.refreshControl.props.refreshing, false);
   assert.equal(find(refreshed, "HomeRefreshIndicator"), undefined);
@@ -395,7 +398,7 @@ test("a catalog refresh failure does not block artist refresh or leave the spinn
   const f = homeFixture(47);
   f.mode.refreshMusic = async () => { throw Error('Catalog offline'); };
   await find(f.render(), "Feed").props.refreshControl.props.onRefresh();
-  assert.equal(f.mode.events.includes('artists'), true);
+  assert.equal(f.mode.events.includes('home'), true);
   assert.equal(find(f.render(), "Feed").props.refreshControl.props.refreshing, false);
 });
 

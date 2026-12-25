@@ -43,6 +43,7 @@ test('YouTube catalog tracks prefer a matched JioSaavn source at every quality a
     '@/lib/downloads/downloadManager': { getLocalPlaybackUrl: async () => null },
     '@/lib/musicData': {}, '@/services/spotify/SpotifyCatalogService': { isAudioPreviewUrl: () => false },
     '@/lib/storage': { getSettings: async () => ({ streamingQuality: 'high', preferJioSaavnAudio: false, enableJioSaavn: false }), isHighQualityEntitled: () => true },
+    '@/utils/stringUtils': require('./helpers/load-ts-module.cjs').stringUtils,
     '@/utils/timeFormatters': { toDurationSeconds: Number }, 'expo-network': {}, 'expo-file-system/legacy': {},
     './NativePlaybackPlayer': {},
   });
