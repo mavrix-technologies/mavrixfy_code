@@ -1,12 +1,13 @@
-import AppTopHeader,{
+import {
 APP_TOP_HEADER_HEIGHT,
 AppTopHeaderIconButton,
-AppTopHeaderProfileButton,
 useAppTopHeaderScrollElevation,
 } from "@/components/AppTopHeader";
+import { useSyncSharedTabHeader } from "@/features/navigation/sharedTabHeaderContext";
 import { NavSearchIcon } from "@/components/OfficialNavIcons";
 import OfflineBanner from "@/components/OfflineBanner";
 import SongRowSkeleton from "@/components/SongRowSkeleton";
+import { IS_WEB } from "@/constants/platform";
 import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import { useNetwork } from "@/contexts/NetworkContext";
 import { useLikedSongs } from "@/contexts/PlayerContext";
@@ -35,7 +36,6 @@ DisplayPlaylist,
 PlaylistListItem,
 } from "../components/PlaylistListItem";
 import { useLibraryData } from "../hooks/useLibraryData";
-import { MainTabSwipeSurface } from "@/features/navigation/MainTabSwipeSurface";
 
 type CreateTileItem = { id: "__library_create_tile__"; isCreateTile: true };
 type LibraryListItem = DisplayPlaylist | CreateTileItem;
@@ -107,7 +107,7 @@ export function LibraryScreen() {
     handleDeletePlaylist,
   } = useLibraryData();
 
-  const topInset = insets.top;
+  const topInset = IS_WEB ? 67 : Math.max(0, insets.top);
 
   useFocusEffect(
     useCallback(() => {
@@ -226,6 +226,13 @@ export function LibraryScreen() {
   const headerActions = useMemo(() => (
     <LibraryTopActions onSearch={openLibrarySearch} onCreate={handleAddPress} />
   ), [openLibrarySearch, handleAddPress]);
+  const showSkeleton = isLoading && playlists.length === 0;
+  const sharedHeaderConfig = useMemo(() => ({
+    title: "Your Library",
+    elevated: showSkeleton ? false : isHeaderElevated,
+    right: headerActions,
+  }), [headerActions, isHeaderElevated, showSkeleton]);
+  useSyncSharedTabHeader("library", sharedHeaderConfig);
 
   const listHeader = useMemo(
     () => (
@@ -268,29 +275,17 @@ export function LibraryScreen() {
   );
 
 
-  return (isLoading && playlists.length === 0 ? (
-    <MainTabSwipeSurface route="library">
-      <View style={styles.container}>
-        <LinearGradient
-          colors={[Colors.backgroundGradientStart, Colors.background, Colors.background]}
-          style={StyleSheet.absoluteFillObject}
-        />
-        <AppTopHeader
-          topInset={topInset}
-          elevated={false}
-          title="Your Library"
-          left={<AppTopHeaderProfileButton />}
-          leftWidth={88}
-          rightWidth={88}
-          right={headerActions}
-        />
-        <View style={[styles.listContent, { paddingTop: topInset + APP_TOP_HEADER_HEIGHT + 16, paddingHorizontal: 16 }]}>
-          <SongRowSkeleton count={6} />
-        </View>
+  return (showSkeleton ? (
+    <View style={styles.container}>
+      <LinearGradient
+        colors={[Colors.backgroundGradientStart, Colors.background, Colors.background]}
+        style={StyleSheet.absoluteFillObject}
+      />
+      <View style={[styles.listContent, { paddingTop: topInset + APP_TOP_HEADER_HEIGHT + 16, paddingHorizontal: 16 }]}>
+        <SongRowSkeleton count={6} />
       </View>
-    </MainTabSwipeSurface>
+    </View>
   ) : (
-    <MainTabSwipeSurface route="library">
     <View style={styles.container}>
       <LinearGradient
         colors={[Colors.backgroundGradientStart, Colors.background, Colors.background]}
@@ -328,16 +323,6 @@ export function LibraryScreen() {
         removeClippedSubviews={false}
       />
 
-      <AppTopHeader
-        topInset={topInset}
-        elevated={isHeaderElevated}
-        title="Your Library"
-        left={<AppTopHeaderProfileButton />}
-        leftWidth={88}
-        rightWidth={88}
-        right={headerActions}
-      />
-
       <CreatePlaylistModal
         visible={showCreateModal}
         name={newPlaylistName}
@@ -351,7 +336,6 @@ export function LibraryScreen() {
         onClose={resetCreateModal}
       />
     </View>
-    </MainTabSwipeSurface>
   ));}
 
 export default LibraryScreen;

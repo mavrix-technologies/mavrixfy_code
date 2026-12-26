@@ -3,7 +3,7 @@
     "name": "Mavrixfy",
     "slug": "mavrixfy",
     "scheme": "mavrixfy",
-    "version": "3.7.0",
+    "version": "4.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/mavrixfy_icon.png",
     "userInterfaceStyle": "automatic",
@@ -12,8 +12,8 @@
       "supportsTablet": true,
       "icon": "./assets/Mavrixfy.icon",
       "bundleIdentifier": "com.mavrixfy.app",
-      "buildNumber": "37002",
-      "runtimeVersion": "3.7.0-37002-sdk58-native-player3-audio-details1-playlist-region1-artwork1-analytics1-deps20261224",
+      "buildNumber": "40001",
+      "runtimeVersion": "4.0.0-40001-sdk58-native-player3-audio-details1-playlist-region1-artwork1-analytics1-deps20261224",
       "bitcode": false,
       "usesAppleSignIn": true,
       "infoPlist": {
@@ -76,8 +76,8 @@
     "android": {
       "scheme": "mavrixfy",
       "package": "com.mavrixfy.app",
-      "versionCode": 37002,
-      "runtimeVersion": "3.7.0-37002-sdk58-native-player4-audio-details1-playlist-region1-auto-quality1-analytics1-deps20261224",
+      "versionCode": 40001,
+      "runtimeVersion": "4.0.0-40001-sdk58-native-player4-audio-details1-playlist-region1-auto-quality1-analytics1-deps20261224",
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/mavrixfy_icon_foreground.png",
@@ -290,7 +290,7 @@
       "checkAutomatically": "ON_LOAD",
       "fallbackToCacheTimeout": 0
     },
-    "runtimeVersion": "3.7.0-37002-sdk58-native-player2-deps20261224",
+    "runtimeVersion": "4.0.0-40001-sdk58-native-player2-deps20261224",
     "extra": {
       "musicApiDomain": "mavrixfy-song-api.vercel.app",
       "firebaseApiKey": "AIzaSyBWgv_mE8ZAnG2kUJSacCOUgkbo1RxxSpE",

@@ -1,11 +1,11 @@
-import AppTopHeader,{
+import { useMemo } from "react";
+import {
 APP_TOP_HEADER_HEIGHT,
-AppTopHeaderProfileButton,
 useAppTopHeaderScrollElevation,
 } from "@/components/AppTopHeader";
+import { useSyncSharedTabHeader } from "@/features/navigation/sharedTabHeaderContext";
 import { LiquidGlassView } from "@/components/LiquidGlassView";
 import { NavImportIcon } from "@/components/OfficialNavIcons";
-import { MainTabSwipeSurface } from "@/features/navigation/MainTabSwipeSurface";
 import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import { IS_IOS,IS_WEB } from "@/constants/platform";
 import { triggerImpact } from "@/lib/haptics";
@@ -92,10 +92,14 @@ export function ImportSongsScreen() {
   const bottomInset = IS_WEB ? 24 : insets.bottom;
   const bottomScrollPadding = Math.max(128, bottomInset + 112);
   const { isHeaderElevated, handleHeaderScroll } = useAppTopHeaderScrollElevation();
+  const sharedHeaderConfig = useMemo(() => ({
+    title: "Import",
+    elevated: isHeaderElevated,
+  }), [isHeaderElevated]);
+  useSyncSharedTabHeader("import-songs", sharedHeaderConfig);
 
   return (
-    <MainTabSwipeSurface route="import-songs">
-      <View style={styles.container}>
+    <View style={styles.container}>
       {/* Background base */}
       <LinearGradient
         colors={[Colors.background, Colors.background, Colors.background]}
@@ -115,15 +119,6 @@ export function ImportSongsScreen() {
         start={{ x: 0.5, y: 0 }}
         end={{ x: 0.5, y: 1 }}
         style={styles.ambientGlow}
-      />
-
-      <AppTopHeader
-        topInset={topInset}
-        elevated={isHeaderElevated}
-        title="Import"
-        left={<AppTopHeaderProfileButton />}
-        leftWidth={40}
-        rightWidth={40}
       />
 
       <ScrollView
@@ -204,7 +199,6 @@ export function ImportSongsScreen() {
         </View>
       </ScrollView>
     </View>
-    </MainTabSwipeSurface>
   );
 }
 

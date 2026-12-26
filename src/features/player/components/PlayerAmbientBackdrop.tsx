@@ -3,7 +3,9 @@ import {
   blendHexColors,
   colorWithAlpha,
   createChillLightAmbientColor,
+  normalizeHexColor,
   resolveLightAmbientPalette,
+  rgbToHsl,
 } from "@/lib/colorMath";
 import type { YouTubeVideoQualityPreference } from "@/lib/storage";
 import {
@@ -34,13 +36,15 @@ const PLAYER_AMBIENT_GRADIENT_LOCATIONS = [
 
 const TOP_VIDEO_SCRIM_LOCATIONS = [0, 0.18, 0.36, 0.56, 0.78, 1] as const;
 const TOP_VIDEO_SCRIM_COLORS = [
-  "rgba(0,0,0,0.30)",
-  "rgba(0,0,0,0.18)",
+  "rgba(0,0,0,0.16)",
   "rgba(0,0,0,0.09)",
-  "rgba(0,0,0,0.03)",
-  "rgba(0,0,0,0.008)",
+  "rgba(0,0,0,0.04)",
+  "rgba(0,0,0,0.015)",
+  "rgba(0,0,0,0.004)",
   "rgba(0,0,0,0)",
 ] as const;
+
+const DARK_AMBIENT_WEIGHTS = [1, 0.88, 0.68, 0.44, 0.22, 0.07, 0] as const;
 
 const BOTTOM_VIDEO_SCRIM_LOCATIONS = [0, 0.14, 0.28, 0.44, 0.60, 0.75, 0.88, 1] as const;
 const BOTTOM_TAIL_GRADIENT_LOCATIONS = [0, 0.16, 0.34, 0.54, 0.72, 0.88, 1] as const;
@@ -63,21 +67,30 @@ function buildBottomVideoScrimColors(endColor: string) {
   ] as const;
 }
 
+function resolveDarkAmbientTopColor(palette: ArtworkPalette): string {
+  const base = normalizeHexColor(palette.background) ?? "#0E1016";
+  const accent = normalizeHexColor(palette.accent);
+  if (!accent) return base;
+  const { s } = rgbToHsl(
+    parseInt(accent.slice(1, 3), 16),
+    parseInt(accent.slice(3, 5), 16),
+    parseInt(accent.slice(5, 7), 16)
+  );
+  if (s < 0.12) return base;
+  return blendHexColors(base, accent, 0.2);
+}
+
 function getPlayerGradient(
   background: string,
   palette: ArtworkPalette,
   darkMode: boolean
 ): PlayerAmbientGradientStops {
   if (darkMode) {
-    return [
-      colorWithAlpha(palette.accent, 0.32, "rgba(20, 24, 32, 0.42)"),
-      colorWithAlpha(palette.accent, 0.20, "rgba(18, 22, 28, 0.32)"),
-      colorWithAlpha(palette.background, 0.44, "rgba(16, 20, 26, 0.40)"),
-      colorWithAlpha(palette.background, 0.24, "rgba(12, 14, 18, 0.28)"),
-      colorWithAlpha(palette.background, 0.10, "rgba(8, 10, 14, 0.14)"),
-      colorWithAlpha(palette.background, 0.025, "rgba(0, 0, 0, 0.05)"),
-      "#000000",
-    ];
+    // Opaque single-hue stops avoid Android rgba alpha-jump banding and black breaks at the top.
+    const topColor = resolveDarkAmbientTopColor(palette);
+    return DARK_AMBIENT_WEIGHTS.map((weight) =>
+      weight === 0 ? "#000000" : blendHexColors("#000000", topColor, weight)
+    ) as unknown as PlayerAmbientGradientStops;
   }
   const lightAmbient = resolveLightAmbientPalette(palette, background);
   return [
@@ -162,7 +175,7 @@ export const PlayerAmbientBackdrop = React.memo(function PlayerAmbientBackdrop({
     [artworkPalette.background]
   );
   const swipeBackingColor = useMemo(
-    () => blendHexColors("#000000", artworkPalette.background, 0.30),
+    () => blendHexColors("#000000", artworkPalette.background, 0.65),
     [artworkPalette.background]
   );
   const videoBottomScrimColors = useMemo(
@@ -326,7 +339,7 @@ export const PlayerAmbientBackdrop = React.memo(function PlayerAmbientBackdrop({
                 locations={TOP_VIDEO_SCRIM_LOCATIONS}
                 start={{ x: 0.5, y: 0 }}
                 end={{ x: 0.5, y: 1 }}
-                style={{ position: "absolute", left: 0, right: 0, top: 0, height: 145 }}
+                style={{ position: "absolute", left: 0, right: 0, top: 0, height: 180 }}
               />
               <LinearGradient
                 colors={videoBottomScrimColors}

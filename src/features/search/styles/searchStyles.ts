@@ -42,10 +42,6 @@ export const useStyles = createThemedStyles(Colors => StyleSheet.create({
     fontFamily: "Inter_400Regular",
     letterSpacing: -0.1,
   },
-  idleSearchField: {
-    height: 48,
-    borderRadius: 24,
-  },
 
   // ── Active Search Header ───────────────────────────────────────────────────
   activeSearchHeader: {
@@ -93,14 +89,7 @@ export const useStyles = createThemedStyles(Colors => StyleSheet.create({
   // ── Scroll / shared ─────────────────────────────────────────────────────────
   scrollView: { flex: 1 },
   content: {},
-  allViewScrollContent: {
-    paddingTop: 8,
-    paddingBottom: 146,
-  },
   // ── Recent searches ─────────────────────────────────────────────────────────
-  recentSection: {
-    paddingBottom: 24,
-  },
   recentTitle: {
     fontSize: 22,
     fontFamily: "Inter_700Bold",
@@ -226,98 +215,10 @@ export const useStyles = createThemedStyles(Colors => StyleSheet.create({
 
   // ── Results ──────────────────────────────────────────────────────────────────
   resultsWrap: { flex: 1 },
-  filterRow: {
-    paddingTop: 4,
-    paddingBottom: 8,
-  },
-  filterRowContent: {
-    paddingHorizontal: 16,
-    gap: 8,
-  },
   resultsContent: { paddingTop: 8 },
 
   // ── Top Result Card ────────────────────────────────────────────────────────
-  topResultSection: {
-    paddingHorizontal: 16,
-    marginBottom: 16,
-    marginTop: 4,
-  },
-  topResultSectionTitle: {
-    fontSize: 20,
-    fontFamily: "Inter_700Bold",
-    color: Colors.text,
-    marginBottom: 10,
-  },
-  topResultCard: {
-    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.07)" : Colors.surfaceLight,
-    borderRadius: 12,
-    padding: 14,
-    flexDirection: "row",
-    alignItems: "center",
-    position: "relative",
-    borderWidth: 1,
-    borderColor: Colors.darkMode ? "rgba(255, 255, 255, 0.05)" : Colors.cardBorder,
-  },
-  topResultCardPressed: {
-    opacity: 0.85,
-    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.12)" : Colors.surfaceLight,
-  },
-  topResultImage: {
-    width: 64,
-    height: 64,
-    borderRadius: 8,
-    backgroundColor: Colors.surface,
-  },
-  topResultImageRound: {
-    borderRadius: 32,
-  },
-  topResultInfo: {
-    flex: 1,
-    marginLeft: 14,
-    marginRight: 10,
-  },
-  topResultTitle: {
-    color: Colors.text,
-    fontSize: 16,
-    fontFamily: "Inter_700Bold",
-    marginBottom: 6,
-  },
-  topResultMetaRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  topResultBadge: {
-    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.14)" : Colors.surfaceLight,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 4,
-  },
-  topResultBadgeText: {
-    color: Colors.text,
-    fontSize: 11,
-    fontFamily: "Inter_600SemiBold",
-  },
-  topResultSubtitle: {
-    color: Colors.subtext,
-    fontSize: 13,
-    fontFamily: "Inter_500Medium",
-    flex: 1,
-  },
-  topResultPlayButton: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: "#26e19a",
-    alignItems: "center",
-    justifyContent: "center",
-    boxShadow: "0 4px 6px rgba(0, 0, 0, 0.3)",
-  } as any,
 
-  sectionBlock: {
-    paddingHorizontal: 16,
-    marginBottom: 14,
-  },
   sectionHeaderRow: {
     marginBottom: 10,
     marginTop: 8,
@@ -330,20 +231,8 @@ export const useStyles = createThemedStyles(Colors => StyleSheet.create({
     fontFamily: "Inter_700Bold",
     color: Colors.text,
   },
-  sectionActionText: {
-    color: Colors.subtext,
-    fontSize: 13,
-    fontFamily: "Inter_400Regular",
-  },
 
   // ── Artist results ─────────────────────────────────────────────────────────
-  artistListContentContainer: {
-    paddingTop: 6,
-    paddingBottom: 8,
-  },
-  artistSectionList: {
-    marginHorizontal: -16,
-  },
   artistResultRow: {
     minHeight: 74,
     flexDirection: "row",
@@ -357,11 +246,6 @@ export const useStyles = createThemedStyles(Colors => StyleSheet.create({
     height: 56,
     borderRadius: 28,
     backgroundColor: Colors.surface,
-  },
-  artistResultImageFallback: {
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: Colors.surfaceLight,
   },
   artistResultInfo: {
     flex: 1,
@@ -408,67 +292,8 @@ export const useStyles = createThemedStyles(Colors => StyleSheet.create({
   },
 
   // ── Playlist grid ────────────────────────────────────────────────────────────
-  playlistGridContentContainer: {
-    paddingTop: 8,
-    paddingHorizontal: 16,
-  },
-  playlistGridRow: {
-    justifyContent: "space-between",
-    alignItems: "flex-start",
-  },
-  playlistGridWrap: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "space-between",
-  },
-  playlistGridItemWrap: {
-    width: "48.5%",
-    marginBottom: 16,
-  },
-  playlistGridCard: {
-    width: "100%",
-    backgroundColor: "transparent",
-  },
-  playlistClassicCardPressed: { opacity: 0.8 },
-  playlistGridImageWrap: {
-    width: "100%",
-    aspectRatio: 1,
-    borderRadius: 4,
-    overflow: "hidden",
-    backgroundColor: Colors.surface,
-  },
-  playlistGridImage: { width: "100%", height: "100%" },
-  brandCoverBadge: {
-    position: "absolute",
-    top: 4,
-    left: 4,
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    overflow: "hidden",
-    backgroundColor: Colors.background,
-  },
-  brandCoverBadgeImage: { width: "100%", height: "100%" },
-  playlistGridContent: { marginTop: 8 },
-  playlistGridName: {
-    color: Colors.text,
-    fontSize: 14,
-    fontFamily: "Inter_700Bold",
-    lineHeight: 18,
-  },
-  playlistGridMeta: {
-    marginTop: 3,
-    color: Colors.subtext,
-    fontSize: 12,
-    fontFamily: "Inter_400Regular",
-  },
 
   // ── States ───────────────────────────────────────────────────────────────────
-  loadingContainer: {
-    alignItems: "center",
-    justifyContent: "center",
-    paddingTop: 80,
-  },
   empty: {
     alignItems: "center",
     justifyContent: "center",
@@ -483,17 +308,6 @@ export const useStyles = createThemedStyles(Colors => StyleSheet.create({
     textAlign: "center",
   },
   emptySubtext: {
-    color: Colors.subtext,
-    fontSize: 14,
-    fontFamily: "Inter_400Regular",
-    textAlign: "center",
-  },
-  emptyInline: {
-    marginTop: 40,
-    alignItems: "center",
-    paddingHorizontal: 24,
-  },
-  emptyInlineText: {
     color: Colors.subtext,
     fontSize: 14,
     fontFamily: "Inter_400Regular",

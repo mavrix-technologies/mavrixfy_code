@@ -46,6 +46,8 @@ interface HomeUnifiedTopHeaderProps {
   announcement?: ReactNode;
   /** Measured announcement height below the status-bar safe area. */
   announcementHeight?: number | SharedValue<number>;
+  /** Hides the branding row when TabLayout renders the shared fixed top bar above Home. */
+  hideTopBar?: boolean;
   onRefresh?: () => void;
 }
 
@@ -57,6 +59,7 @@ export const HomeUnifiedTopHeader = React.memo(function HomeUnifiedTopHeader({
   themeConfig,
   announcement,
   announcementHeight = 0,
+  hideTopBar = false,
   onRefresh,
 }: HomeUnifiedTopHeaderProps) {
   const Colors = useAppColors();
@@ -73,7 +76,9 @@ export const HomeUnifiedTopHeader = React.memo(function HomeUnifiedTopHeader({
         : announcementHeight.value
       : 0
   );
-  const collapseDistance = useDerivedValue(() => noticeHeight.value + UNIFIED_HEADER_TOP_BAR_HEIGHT);
+  const collapseDistance = useDerivedValue(() =>
+    hideTopBar ? noticeHeight.value : noticeHeight.value + UNIFIED_HEADER_TOP_BAR_HEIGHT
+  );
   const categoryScrollY = useDerivedValue(() => {
     const y = typeof scrollY === "number" ? scrollY : scrollY?.value || 0;
     return Math.max(0, y - noticeHeight.value);
@@ -131,6 +136,12 @@ export const HomeUnifiedTopHeader = React.memo(function HomeUnifiedTopHeader({
     "worklet";
     const y = typeof scrollY === "number" ? scrollY : scrollY ? scrollY.value : 0;
     const clampedY = Math.min(collapseDistance.value, Math.max(0, y));
+    if (hideTopBar) {
+      return {
+        top: topInset + UNIFIED_HEADER_TOP_BAR_HEIGHT,
+        height: noticeHeight.value + UNIFIED_HEADER_MENU_HEIGHT - clampedY,
+      };
+    }
     return {
       height: topInset + noticeHeight.value + UNIFIED_HEADER_TOTAL_HEIGHT - clampedY,
     };
@@ -253,22 +264,24 @@ export const HomeUnifiedTopHeader = React.memo(function HomeUnifiedTopHeader({
       )}
 
       <Animated.View style={movingContentStyle} pointerEvents="box-none">
-        <View style={{ height: topInset }} />
+        {!hideTopBar && <View style={{ height: topInset }} />}
         {announcement}
 
         {/* Top Bar: Profile Avatar, MAVRIXFY branding, and Downloads */}
-        <HomeTopBarRow
-          handleProfilePress={handleProfilePress}
-          handleDownloadPress={handleDownloadPress}
-          isAuthenticated={isAuthenticated}
-          user={user}
-          headerIconColor={headerIconColor}
-          titleColor={titleColor}
-          titleText={titleText}
-          topBarAnimatedStyle={topBarAnimatedStyle}
-          onRefresh={onRefresh}
-          scrollY={categoryScrollY}
-        />
+        {!hideTopBar && (
+          <HomeTopBarRow
+            handleProfilePress={handleProfilePress}
+            handleDownloadPress={handleDownloadPress}
+            isAuthenticated={isAuthenticated}
+            user={user}
+            headerIconColor={headerIconColor}
+            titleColor={titleColor}
+            titleText={titleText}
+            topBarAnimatedStyle={topBarAnimatedStyle}
+            onRefresh={onRefresh}
+            scrollY={categoryScrollY}
+          />
+        )}
 
         {/* Pinned Ask AI and category buttons */}
         <View style={styles.menuRailRow} pointerEvents="box-none" accessibilityRole="tablist">
@@ -292,10 +305,12 @@ export const HomeUnifiedTopHeader = React.memo(function HomeUnifiedTopHeader({
         </View>
       </Animated.View>
 
-      <Animated.View
-        pointerEvents="none"
-        style={[styles.safeAreaProtection, { height: topInset }, safeAreaProtectionStyle]}
-      />
+      {!hideTopBar && (
+        <Animated.View
+          pointerEvents="none"
+          style={[styles.safeAreaProtection, { height: topInset }, safeAreaProtectionStyle]}
+        />
+      )}
     </Animated.View>
   );
 });

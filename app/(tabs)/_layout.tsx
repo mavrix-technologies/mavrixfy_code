@@ -4,42 +4,26 @@ import {
 AppNavBar,
 AuthRouteFallback,
 } from "@/features/navigation/layoutView";
-import { NavSwipeProvider } from "@/features/navigation/navSwipeContext";
-import type { VisibleRoute } from "@/features/navigation/navTabConstants";
+import { SharedTabHeader } from "@/features/navigation/SharedTabHeader";
+import { SharedTabHeaderProvider } from "@/features/navigation/sharedTabHeaderContext";
 import { useActiveNavTab } from "@/features/navigation/useActiveNavTab";
-import { Redirect,Tabs,usePathname,useRouter } from "expo-router";
-import { useCallback,useMemo } from "react";
-import { Easing,Platform,View,useWindowDimensions } from "react-native";
+import { Redirect,Tabs,usePathname } from "expo-router";
+import { useMemo } from "react";
+import { Easing,View,useWindowDimensions } from "react-native";
 
 export { AppNavBar } from "@/features/navigation/layoutView";
 
 export default function TabLayout() {
   const Colors = useAppColors();
   const pathname = usePathname();
-  const router = useRouter();
   const activeTab = useActiveNavTab();
   const { width: windowWidth } = useWindowDimensions();
   const { loading, isAuthenticated, isGuest } = useAuth();
 
   const shouldHideTabBar = pathname === "/import-songs-file" || pathname?.startsWith("/import-songs-file");
 
-  const handleSwipeNavigate = useCallback(
-    (href: string, _targetRoute: VisibleRoute) => {
-      router.navigate(href as any);
-    },
-    [router]
-  );
-
+  // Content slides horizontally on both Android and iOS while SharedTabHeader and AppNavBar stay fixed.
   const tabScreenOptions = useMemo(() => {
-    if (Platform.OS !== "ios") {
-      return {
-        headerShown: false,
-        lazy: true,
-        animation: "none" as const,
-        sceneStyle: { backgroundColor: Colors.background },
-      };
-    }
-
     const slideOffset = Math.max(240, windowWidth || 390);
     return {
       headerShown: false,
@@ -78,7 +62,7 @@ export default function TabLayout() {
   }
 
   return (
-    <NavSwipeProvider activeTab={activeTab} onNavigateHref={handleSwipeNavigate}>
+    <SharedTabHeaderProvider>
       <View style={{ flex: 1, backgroundColor: Colors.background }}>
         <Tabs
           screenOptions={tabScreenOptions}
@@ -91,8 +75,9 @@ export default function TabLayout() {
           <Tabs.Screen name="import-songs" options={{ title: "Import" }} />
           <Tabs.Screen name="create" options={{ href: null }} />
         </Tabs>
-        <AppNavBar hidden={shouldHideTabBar} />
+        <SharedTabHeader activeTab={activeTab} hidden={shouldHideTabBar} />
+        <AppNavBar activeTab={activeTab} hidden={shouldHideTabBar} />
       </View>
-    </NavSwipeProvider>
+    </SharedTabHeaderProvider>
   );
 }

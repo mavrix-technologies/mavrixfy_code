@@ -19,10 +19,6 @@ export const useStyles = createThemedStyles(Colors => StyleSheet.create({
     borderTopRightRadius: 24,
     overflow: "hidden",
   },
-  backdropOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: "rgba(0, 0, 0, 0.54)",
-  },
   backgroundYoutubeContainer: {
     position: "absolute",
     top: 0,
@@ -66,27 +62,6 @@ export const useStyles = createThemedStyles(Colors => StyleSheet.create({
   playerActionStack: {
     flexGrow: 0,
   },
-  headerIconButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "transparent",
-    borderWidth: 0,
-  },
-  headerIconButtonPressed: {
-    opacity: 0.58,
-  },
-  headerSideGroup: {
-    width: 84,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  headerRightGroup: {
-    justifyContent: "flex-end",
-  },
 
   stickyHeaderContainer: {
     position: "absolute",
@@ -101,55 +76,12 @@ export const useStyles = createThemedStyles(Colors => StyleSheet.create({
     minWidth: 0,
     position: "relative",
   },
-  headerTitleWrap: {
-    width: "100%",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  headerTitleAbsolute: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-  },
-  headerSongTitle: {
-    color: Colors.text,
-    fontFamily: "Inter_700Bold",
-    textAlign: "center",
-  },
-  headerSongArtist: {
-    color: Colors.darkMode ? "rgba(255, 255, 255, 0.65)" : Colors.subtext,
-    fontSize: 11,
-    fontFamily: "Inter_500Medium",
-    textAlign: "center",
-    marginTop: 1,
-  },
 
-  headerCaption: {
-    color: Colors.subtext,
-    fontSize: 10,
-    fontFamily: "Inter_600SemiBold",
-    letterSpacing: 0.9,
-    textTransform: "uppercase",
-  },
-  headerAlbum: {
-    color: Colors.text,
-    fontSize: 13,
-    fontFamily: "Inter_600SemiBold",
-  },
   trackSwipeArea: {
     flex: 1,
     paddingHorizontal: 0,
     marginTop: 6,
     overflow: "hidden",
-  },
-  trackSwipeList: {
-    width: "100%",
-    overflow: "visible",
-  },
-  trackSwipeContent: {
-    alignItems: "stretch",
   },
   trackSwipePage: {
     backgroundColor: "transparent",
@@ -197,119 +129,6 @@ export const useStyles = createThemedStyles(Colors => StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  youtubeVideoFrame: {
-    width: "100%",
-    height: "100%",
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: Colors.darkMode ? "#000000" : Colors.surface,
-    overflow: "hidden",
-  },
-  youtubeDetailPlayer: {
-    width: "100%",
-    height: "100%",
-    backgroundColor: Colors.darkMode ? "#000000" : Colors.surface,
-    overflow: "hidden",
-  },
-  youtubeDetailIframe: {
-    width: "100%",
-    height: "100%",
-    backgroundColor: Colors.darkMode ? "#000000" : Colors.surface,
-  },
-  youtubeDetailShade: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: "rgba(0,0,0,0.18)",
-  },
-  youtubeDetailLoading: {
-    ...StyleSheet.absoluteFillObject,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "rgba(0,0,0,0.16)",
-  },
-  adCardContainer: {
-    backgroundColor: Colors.darkMode ? "#11141a" : Colors.surface,
-    overflow: "hidden",
-    position: "relative",
-  },
-  adCardMedia: {
-    width: "100%",
-    height: "100%",
-    backgroundColor: Colors.darkMode ? "#000000" : Colors.surface,
-  },
-  adCardOverlay: {
-    position: "absolute",
-    bottom: 0,
-    left: 0,
-    right: 0,
-    backgroundColor: Colors.darkMode ? "rgba(17, 20, 26, 0.82)" : Colors.surface,
-    padding: 10,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    borderTopWidth: 0.5,
-    borderColor: Colors.cardBorder,
-  },
-  adCardTextWrap: {
-    flex: 1,
-    gap: 2,
-  },
-  adCardBadgeRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-  },
-  adCardBadge: {
-    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.12)" : Colors.surfaceLight,
-    borderWidth: 0.5,
-    borderColor: Colors.darkMode ? "rgba(255, 255, 255, 0.20)" : Colors.cardBorderStrong,
-    borderRadius: 3,
-    paddingHorizontal: 4,
-    paddingVertical: 1,
-  },
-  adCardBadgeText: {
-    color: Colors.darkMode ? "rgba(255, 255, 255, 0.90)" : Colors.text,
-    fontSize: 7.5,
-    fontFamily: "Inter_700Bold",
-  },
-  adCardHeadline: {
-    color: Colors.text,
-    fontSize: 12,
-    fontFamily: "Inter_600SemiBold",
-    flexShrink: 1,
-  },
-  adCardBody: {
-    color: Colors.darkMode ? "rgba(255, 255, 255, 0.5)" : Colors.subtext,
-    fontSize: 10,
-    fontFamily: "Inter_400Regular",
-  },
-  adCardCtaButton: {
-    color: "#10141a",
-    fontSize: 10,
-    fontFamily: "Inter_700Bold",
-    backgroundColor: "#26e19a",
-    borderRadius: 12,
-    paddingHorizontal: 8,
-    paddingVertical: 4.5,
-    overflow: "hidden",
-    textAlign: "center",
-  },
-  adBadgeOverlay: {
-    position: "absolute",
-    top: 8,
-    right: 8,
-    zIndex: 10,
-    borderRadius: 12,
-    borderWidth: 0.5,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-  },
-  adBadgeText: {
-    fontSize: 9.5,
-    fontFamily: "Inter_700Bold",
-  },
   songBlock: {
     marginTop: 18,
     marginHorizontal: 12,
@@ -317,15 +136,6 @@ export const useStyles = createThemedStyles(Colors => StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     gap: 0,
-  },
-  songBlockCompact: {
-    marginTop: 10,
-  },
-  songBlockArtwork: {
-    width: 48,
-    height: 48,
-    borderRadius: 8,
-    backgroundColor: Colors.darkMode ? "rgba(255, 255, 255, 0.08)" : Colors.surfaceLight,
   },
   songTextWrap: {
     flex: 1,
@@ -346,21 +156,6 @@ export const useStyles = createThemedStyles(Colors => StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  songDetailActions: {
-    flexShrink: 0,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "flex-end",
-    gap: 8,
-  },
-  songDetailActionButton: {
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: Colors.darkMode ? "rgba(255,255,255,0.05)" : Colors.surfaceLight,
-    borderWidth: 1,
-    borderColor: Colors.cardBorder,
-    overflow: "hidden",
-  },
   songDetailCleanActionBtn: {
     width: 38,
     height: 38,
@@ -379,11 +174,6 @@ export const useStyles = createThemedStyles(Colors => StyleSheet.create({
     letterSpacing: -0.25,
     textAlign: "center",
   },
-  songTitleCompact: {
-    fontSize: 21,
-    lineHeight: 25,
-    textAlign: "center",
-  },
   songArtist: {
     marginTop: 3,
     color: Colors.darkMode ? "rgba(255, 255, 255, 0.68)" : Colors.subtext,
@@ -392,21 +182,6 @@ export const useStyles = createThemedStyles(Colors => StyleSheet.create({
     fontFamily: "Inter_500Medium",
     letterSpacing: 0.15,
     textAlign: "center",
-  },
-  songArtistCompact: {
-    marginTop: 2,
-    fontSize: 12,
-    lineHeight: 16,
-    textAlign: "center",
-  },
-  likeButton: {
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "transparent",
-    borderWidth: 0,
-    borderColor: "transparent",
-    flexShrink: 0,
-    overflow: "hidden",
   },
 
   spotifyProgressWrap: {
@@ -473,34 +248,6 @@ export const useStyles = createThemedStyles(Colors => StyleSheet.create({
     justifyContent: "space-between",
     gap: 8,
   },
-  controlsRowCompact: {
-    marginTop: 0,
-  },
-  utilityControlButton: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-  },
-  bottomUtilityRow: {
-    minHeight: 38,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  bottomUtilityButton: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  playerDownloadButton: {
-    width: 38,
-    height: 38,
-    padding: 0,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   roundIconButton: {
     width: 42,
     height: 42,
@@ -526,10 +273,6 @@ export const useStyles = createThemedStyles(Colors => StyleSheet.create({
     position: "relative",
     flexShrink: 0,
     overflow: "hidden",
-  },
-  roundIconButtonActive: {
-    borderColor: Colors.primary,
-    backgroundColor: "rgba(37, 201, 231, 0.14)",
   },
   playButton: {
     width: 74,

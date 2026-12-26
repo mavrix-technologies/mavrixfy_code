@@ -18,25 +18,34 @@ export function getBackgroundSongVideoId(song: Song | null): string | null {
   return /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null;
 }
 
+let cachedIsLowEnd: boolean | null = null;
+let cachedAmbientBackdropEnabled: boolean | null = null;
+let cachedVideoBackgroundQuality: AppSettings["videoBackgroundQuality"] | null = null;
+
 export function useBackgroundVisualVideo({
   screenSong,
   navigation,
 }: UseBackgroundVisualVideoParams) {
-  const [ambientBackdropEnabled, setAmbientBackdropEnabled] = useState(false);
-  const [videoBackgroundQuality, setVideoBackgroundQuality] = useState<AppSettings["videoBackgroundQuality"]>("auto");
+  const [ambientBackdropEnabled, setAmbientBackdropEnabled] = useState(
+    () => cachedAmbientBackdropEnabled ?? false
+  );
+  const [videoBackgroundQuality, setVideoBackgroundQuality] = useState<AppSettings["videoBackgroundQuality"]>(
+    () => cachedVideoBackgroundQuality ?? "auto"
+  );
   const isNavigationFocused = useIsFocused();
   const isAppActive = useAppIsActive();
   const [isPlayerExpanded, setIsPlayerExpanded] = useState(
     () => playerUIStateStore.current === "expanded" || playerUIStateStore.current === "collapsing"
   );
   const isScreenFocused = isNavigationFocused && isAppActive && isPlayerExpanded;
-  const [isLowEnd, setIsLowEnd] = useState(false);
+  const [isLowEnd, setIsLowEnd] = useState(() => cachedIsLowEnd ?? false);
 
   useEffect(() => {
     let mounted = true;
     void getDevicePerformanceProfile().then((profile) => {
+      cachedIsLowEnd = profile.isLowEndDevice;
       if (mounted) {
-        setIsLowEnd(profile.isLowEndDevice);
+        setIsLowEnd((prev) => (prev === profile.isLowEndDevice ? prev : profile.isLowEndDevice));
       }
     });
     return () => {
@@ -47,9 +56,14 @@ export function useBackgroundVisualVideo({
   useEffect(() => {
     let active = true;
     const applySettings = (settings: AppSettings) => {
+      const nextQuality = settings.videoBackgroundQuality === "auto" && settings.dataSaverEnabled
+        ? "low"
+        : settings.videoBackgroundQuality;
+      cachedAmbientBackdropEnabled = settings.ambientBackdropEnabled;
+      cachedVideoBackgroundQuality = nextQuality;
       if (!active) return;
-      setAmbientBackdropEnabled(settings.ambientBackdropEnabled);
-      setVideoBackgroundQuality(settings.videoBackgroundQuality === "auto" && settings.dataSaverEnabled ? "low" : settings.videoBackgroundQuality);
+      setAmbientBackdropEnabled((prev) => (prev === settings.ambientBackdropEnabled ? prev : settings.ambientBackdropEnabled));
+      setVideoBackgroundQuality((prev) => (prev === nextQuality ? prev : nextQuality));
     };
     const refresh = () => { void getSettings().then(applySettings); };
     refresh();

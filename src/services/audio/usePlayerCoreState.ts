@@ -42,8 +42,6 @@ export function usePlayerCoreState({
   const [isShuffled, setIsShuffled] = useState(false);
   const [repeatMode, setRepeatMode] = useState<"off" | "all" | "one">("off");
   const [playbackLoading, setPlaybackLoading] = useState(false);
-  const [albumColor, setAlbumColor] = useState("#282828");
-  const [textColor, setTextColor] = useState("#FFFFFF");
   const [volume, setVolumeState] = useState(1);
 
   const setVolume = useCallback((val: number) => {
@@ -454,10 +452,6 @@ export function usePlayerCoreState({
     setRepeatMode,
     playbackLoading,
     setPlaybackLoading,
-    albumColor,
-    setAlbumColor,
-    textColor,
-    setTextColor,
     playbackQuality,
     setPlaybackQuality,
     getCachedPlaybackQuality,

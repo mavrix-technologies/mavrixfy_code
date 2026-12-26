@@ -100,6 +100,22 @@ function render(y, noticeHeight = 72, topInset = 47) {
   });
 }
 
+test("hideTopBar pins the category rail directly under SharedTabHeader and collapses only the notice", () => {
+  for (const [y, expectedHeight, expectedTranslation] of [
+    [0, 122, 0], [36, 86, -36], [72, 50, -72], [200, 50, -72],
+  ]) {
+    const tree = Header({
+      topInset: 47, scrollY: { value: y }, selectedCategory: "All", onSelectCategory() {},
+      announcement: { type: "Notice", props: {} }, announcementHeight: 72, hideTopBar: true,
+    });
+    assert.equal(tree.props.style[1].top, 95);
+    assert.equal(tree.props.style[1].height, expectedHeight);
+    const moving = children(tree).find(child => child.props.style?.transform);
+    assert.equal(moving.props.style.transform[0].translateY, expectedTranslation || -0);
+    assert.equal(find(tree, "HomeTopBarRow"), undefined);
+  }
+});
+
 test("notice scrolls away, MAVRIXFY top row collapses, and pill menus dock safely below the status bar", () => {
   // Single compact stack: 48px branding row + 50px pill menu row = 98px total header.
   for (const [y, expectedHeight, expectedTranslation] of [
@@ -249,7 +265,7 @@ function homeFixture(topInset, platform = "ios") {
     },
     "react-native-reanimated": {
       __esModule: true, default: { FlatList: "Feed", ScrollView: "AnimatedScrollView", View: "AnimatedView" },
-      useAnimatedStyle: fn => fn(), useAnimatedScrollHandler: fn => fn,
+      useAnimatedStyle: fn => fn(), useAnimatedScrollHandler: fn => fn, useAnimatedReaction: () => {},
       useSharedValue: initial => react.useRef({
         value: initial,
         get() { return this.value; },
@@ -291,8 +307,12 @@ function homeFixture(topInset, platform = "ios") {
         { id: "Recently Played", label: "Recent" },
       ],
     },
-    "@/features/navigation/MainTabSwipeSurface": { MainTabSwipeSurface: "MainTabSwipeSurface" },
-    "@/features/navigation/navSwipeContext": { useOptionalNavSwipe: () => null },
+    "@/features/navigation/sharedTabHeaderContext": {
+      useOptionalSharedTabHeaderStore: () => null,
+      useSyncSharedTabHeader: () => false,
+    },
+    "@/lib/colorMath": require("../src/lib/colorMath.ts"),
+    "react-native-worklets": { scheduleOnRN: fn => fn() },
     "@/components/AppShowcaseModal": {}, "@/components/AdMobNativeVideo": { AdMobNativeVideo: "AdMobNativeVideo" }, "@/services/youtube/YouTubeMusic": { clearYouTubeHomeCache: () => { mode.events.push("clear"); }, clearYouTubeSearchCache: () => {} },
     "@/lib/performance": { startPerfTrace: async () => ({ stop: async () => {} }) },
   };

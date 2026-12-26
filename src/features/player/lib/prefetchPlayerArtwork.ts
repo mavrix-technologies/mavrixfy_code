@@ -3,6 +3,7 @@ import { PixelRatio } from "react-native";
 import { artworkCandidates, artworkPixelSize } from "@/services/youtube/YouTubeArtwork";
 import { getPlayerArtworkSize } from "../hooks/usePlayerLayoutMetrics";
 
+const MAX_WARMED_ARTWORK = 60;
 const warmed = new Set<string>();
 
 /**
@@ -15,6 +16,10 @@ export function prefetchPlayerArtwork(coverUrl: string | undefined, viewport: { 
   const size = getPlayerArtworkSize(viewport.width, viewport.height);
   const url = artworkCandidates(uri, artworkPixelSize(size, PixelRatio.get()))[0];
   if (!url || warmed.has(url)) return;
+  if (warmed.size >= MAX_WARMED_ARTWORK) {
+    const oldest = warmed.values().next().value;
+    if (oldest) warmed.delete(oldest);
+  }
   warmed.add(url);
   Image.prefetch(url, "memory-disk").then(ok => { if (!ok) warmed.delete(url); }, () => warmed.delete(url));
 }

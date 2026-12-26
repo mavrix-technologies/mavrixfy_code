@@ -7,13 +7,21 @@ import { usePlaybackEngineSelector } from "@/services/audio/PlaybackEngine";
 import { describeActiveAudio } from "@/services/audio/audioDiagnostics";
 import { useActiveAudioRendition } from "../hooks/useActiveAudioRendition";
 
-export const PlaybackInfo = memo(function PlaybackInfo({ color: colorProp, compact }: { color?: string; compact?: boolean }) {
+export const PlaybackInfo = memo(function PlaybackInfo({
+  color: colorProp,
+  compact,
+  enabled = true,
+}: {
+  color?: string;
+  compact?: boolean;
+  enabled?: boolean;
+}) {
   const Colors = useAppColors();
   const color = colorProp ?? Colors.subtext;
   const { playbackQuality } = usePlayerActions();
   const currentSong = usePlaybackEngineSelector((state) => state.currentSong);
   const status = usePlaybackEngineSelector(playbackStatusLabel);
-  const rendition = useActiveAudioRendition(true, currentSong?.id, currentSong?.audioUrl, status);
+  const rendition = useActiveAudioRendition(enabled, currentSong?.id, currentSong?.audioUrl, status);
   const details = describeActiveAudio(currentSong?.id, currentSong?.audioUrl, playbackQuality, rendition);
   const source = details.source !== "Unknown" ? details.source : undefined;
   const rate = details.bitrate === "Unknown" ? undefined

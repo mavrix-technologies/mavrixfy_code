@@ -1,11 +1,11 @@
 /* eslint-disable react-hooks/immutability -- Reanimated shared values are updated inside user-event handlers. */
 import AdMobBanner from "@/components/AdMobBanner";
-import AppTopHeader, {
+import {
   APP_TOP_HEADER_HEIGHT,
   AppTopHeaderDownloadButton,
-  AppTopHeaderProfileButton,
   useAppTopHeaderScrollElevation,
 } from "@/components/AppTopHeader";
+import { useSyncSharedTabHeader } from "@/features/navigation/sharedTabHeaderContext";
 import { CollectionHero } from "@/components/CollectionHero";
 import DownloadCollectionButton from "@/components/DownloadCollectionButton";
 import { NavLikedIcon } from "@/components/OfficialNavIcons";
@@ -37,8 +37,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppColors } from "@/contexts/AppearanceContext";
 
 import { useUI, useStyles } from "../styles/likedSongsStyles";
-import { MainTabSwipeSurface } from "@/features/navigation/MainTabSwipeSurface";
-import { useOptionalNavSwipe } from "@/features/navigation/navSwipeContext";
 
 const MOOD_SUGGESTIONS = [
   "Smooth",
@@ -88,7 +86,7 @@ export function LikedSongsScreen() {
   const [selectedMood, setSelectedMood] = useState<string | null>(null);
   const [isSearchMode, setIsSearchMode] = useState(false);
   const searchInputRef = useRef<TextInputInstance>(null);
-  const navSwipe = useOptionalNavSwipe();
+  const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { isHeaderElevated, handleHeaderScroll } = useAppTopHeaderScrollElevation();
 
   // Reanimated shared values for the search overlay
@@ -111,17 +109,27 @@ export function LikedSongsScreen() {
     transform: [{ translateX: downloadTranslateX.value }],
   }));
 
+  useEffect(() => () => {
+    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+  }, []);
+
   const openSearch = useCallback(() => {
+    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
     setIsSearchMode(true);
     searchOverlayOpacity.value = withTiming(1, { duration: 220, easing: Easing.out(Easing.quad) });
     searchOverlayY.value = withTiming(0, { duration: 220, easing: Easing.out(Easing.quad) });
-    setTimeout(() => searchInputRef.current?.focus(), 80);
+    searchTimerRef.current = setTimeout(() => {
+      searchTimerRef.current = null;
+      searchInputRef.current?.focus();
+    }, 80);
   }, [searchOverlayOpacity, searchOverlayY]);
 
   const closeSearch = useCallback(() => {
+    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
     searchOverlayOpacity.value = withTiming(0, { duration: 170, easing: Easing.in(Easing.quad) });
     searchOverlayY.value = withTiming(-10, { duration: 170, easing: Easing.in(Easing.quad) });
-    setTimeout(() => {
+    searchTimerRef.current = setTimeout(() => {
+      searchTimerRef.current = null;
       setIsSearchMode(false);
       setSearchQuery("");
     }, 170);
@@ -308,9 +316,57 @@ export function LikedSongsScreen() {
       ? `${songs.length} songs`
       : "No songs";
 
+  const headerRightNode = useMemo(() => (
+    <View style={styles.headerRightContainer}>
+      <Animated.View style={[styles.downloadButtonWrapper, downloadAnimStyle]}>
+        <AppTopHeaderDownloadButton />
+      </Animated.View>
+      <Animated.View
+        pointerEvents={isStickyPlayActive ? "auto" : "none"}
+        style={[styles.stickyPlayButton, stickyPlayStyle]}
+      >
+        <Pressable
+          onPress={handlePlayAll}
+          accessibilityRole="button"
+          accessibilityLabel={isPlayingFromLikedSongs && isPlaying ? "Pause liked songs" : "Play liked songs"}
+          style={({ pressed }) => [
+            styles.stickyPlayInner,
+            pressed && styles.stickyPlayButtonPressed,
+          ]}
+        >
+          <Ionicons
+            name={isPlayingFromLikedSongs && isPlaying ? "pause" : "play"}
+            size={16}
+            color={Colors.onPrimaryFill}
+            style={!isPlayingFromLikedSongs || !isPlaying ? { marginLeft: 1 } : undefined}
+          />
+        </Pressable>
+      </Animated.View>
+    </View>
+  ), [
+    Colors.onPrimaryFill,
+    downloadAnimStyle,
+    handlePlayAll,
+    isPlaying,
+    isPlayingFromLikedSongs,
+    isStickyPlayActive,
+    stickyPlayStyle,
+    styles.downloadButtonWrapper,
+    styles.headerRightContainer,
+    styles.stickyPlayButton,
+    styles.stickyPlayButtonPressed,
+    styles.stickyPlayInner,
+  ]);
+  const sharedHeaderConfig = useMemo(() => ({
+    title: "Liked Songs",
+    elevated: isHeaderElevated,
+    right: headerRightNode,
+    hidden: isSearchMode,
+  }), [headerRightNode, isHeaderElevated, isSearchMode]);
+  useSyncSharedTabHeader("liked-songs", sharedHeaderConfig);
+
   return (
-    <MainTabSwipeSurface route="liked-songs" disabled={isSearchMode}>
-      <View style={styles.container}>
+    <View style={styles.container}>
         {/* Base background */}
         <LinearGradient colors={[Colors.background, Colors.background]} style={StyleSheet.absoluteFillObject} />
 
@@ -329,42 +385,6 @@ export function LikedSongsScreen() {
         />
 
         {!isOnline && <OfflineBanner />}
-        <AppTopHeader
-          topInset={topInset}
-          elevated={isHeaderElevated}
-          title="Liked Songs"
-          left={<AppTopHeaderProfileButton />}
-          leftWidth={84}
-          rightWidth={84}
-          right={
-            <View style={styles.headerRightContainer}>
-              <Animated.View style={[styles.downloadButtonWrapper, downloadAnimStyle]}>
-                <AppTopHeaderDownloadButton />
-              </Animated.View>
-              <Animated.View
-                pointerEvents={isStickyPlayActive ? "auto" : "none"}
-                style={[styles.stickyPlayButton, stickyPlayStyle]}
-              >
-                <Pressable
-                  onPress={handlePlayAll}
-                  accessibilityRole="button"
-                  accessibilityLabel={isPlayingFromLikedSongs && isPlaying ? "Pause liked songs" : "Play liked songs"}
-                  style={({ pressed }) => [
-                    styles.stickyPlayInner,
-                    pressed && styles.stickyPlayButtonPressed,
-                  ]}
-                >
-                  <Ionicons
-                    name={isPlayingFromLikedSongs && isPlaying ? "pause" : "play"}
-                    size={16}
-                    color={Colors.onPrimaryFill}
-                    style={!isPlayingFromLikedSongs || !isPlaying ? { marginLeft: 1 } : undefined}
-                  />
-                </Pressable>
-              </Animated.View>
-            </View>
-          }
-        />
 
         <FlatList
           data={filteredSongs}
@@ -417,17 +437,10 @@ export function LikedSongsScreen() {
 
 
               {songs.length > 0 && (
-                <View
-                  style={styles.moodSection}
-                  onTouchStart={() => navSwipe?.setInnerHorizontalLock(true)}
-                  onTouchEnd={() => navSwipe?.setInnerHorizontalLock(false)}
-                  onTouchCancel={() => navSwipe?.setInnerHorizontalLock(false)}
-                >
+                <View style={styles.moodSection}>
                   <FlatList
                     horizontal
                     nestedScrollEnabled
-                    onScrollEndDrag={() => navSwipe?.setInnerHorizontalLock(false)}
-                    onMomentumScrollEnd={() => navSwipe?.setInnerHorizontalLock(false)}
                     data={availableMoods}
                     keyExtractor={(item) => item}
                     showsHorizontalScrollIndicator={false}
@@ -571,7 +584,6 @@ export function LikedSongsScreen() {
           </Animated.View>
         )}
       </View>
-    </MainTabSwipeSurface>
   );
 }
 

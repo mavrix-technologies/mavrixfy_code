@@ -1,7 +1,7 @@
 import { type ArtistCard } from "@/data/providers/ArtistProvider";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { createThemedStyles } from "@/contexts/AppearanceContext";
+import { createThemedStyles, useAppColors } from "@/contexts/AppearanceContext";
 import AdMobBanner from "@/components/AdMobBanner";
 import AdMobNativeVideo from "@/components/AdMobNativeVideo";
 import OfflineBanner from "@/components/OfflineBanner";
@@ -22,12 +22,19 @@ type ListRenderItemInfo,
 type LayoutChangeEvent,
 } from "react-native";
 import Animated,{
+useAnimatedReaction,
 useAnimatedScrollHandler,
 useAnimatedStyle,
 useSharedValue,
 withTiming,
 } from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { blendHexColors, getContrastRatio } from "@/lib/colorMath";
+import {
+  useOptionalSharedTabHeaderStore,
+  useSyncSharedTabHeader,
+} from "@/features/navigation/sharedTabHeaderContext";
 
 import { getQuickPicksForCategory } from "@/data/providers/QuickPicksProvider";
 import { FestivalHeaderBanner } from "../components/FestivalHeaderBanner";
@@ -391,12 +398,15 @@ function useHomeScreenData({
 }
 
 export function HomeScreen() {
+  const Colors = useAppColors();
   const styles = useStyles();
   const insets = useSafeAreaInsets();
+  const usesSharedHeader = Boolean(useOptionalSharedTabHeaderStore());
+  const [isHeaderElevated, setIsHeaderElevated] = useState(false);
   const [bannerConfig, setBannerConfig] = useState(getCachedMiniPlayerBannerConfig);
   useEffect(() => subscribeToMiniPlayerBannerConfig(setBannerConfig), []);
   const hasTopBanner = bannerConfig.enabled && bannerConfig.items.length > 0;
-  const topInset = Math.max(0, insets.top);
+  const topInset = Platform.OS === "web" ? 67 : Math.max(0, insets.top);
   const [measuredNoticeHeight, setMeasuredNoticeHeight] = useState(0);
   const noticeHeight = hasTopBanner ? measuredNoticeHeight : 0;
   const handleNoticeLayout = useCallback((event: LayoutChangeEvent) => {
@@ -427,6 +437,35 @@ export function HomeScreen() {
   } = useHomeScreenData({ topInset });
 
   const festivalTheme = useFestivalTheme();
+  useAnimatedReaction(
+    () => scrollY.value > 36,
+    (elevated, previous) => {
+      if (elevated !== previous) scheduleOnRN(setIsHeaderElevated, elevated);
+    },
+    []
+  );
+  const sharedHeaderConfig = useMemo(() => {
+    const isFestival = festivalTheme?.enabled === true;
+    const festiveAccent = isFestival ? festivalTheme?.themeAccentColor || "#014D52" : undefined;
+    const headerBackdrop = blendHexColors(Colors.background, Colors.black, 0.16);
+    const readable = (color: string | undefined, fallback: string) =>
+      color && getContrastRatio(color, headerBackdrop) >= 4.5 ? color : fallback;
+    const activeColor = isFestival
+      ? readable(festivalTheme?.activeColor ?? festiveAccent, Colors.text)
+      : Colors.text;
+    return {
+      title: festivalTheme?.titleText?.trim() || "MAVRIXFY",
+      titleFontSize: 16.5,
+      titleLetterSpacing: 2.2,
+      titleColor: isFestival ? readable(festivalTheme?.titleColor, activeColor) : Colors.text,
+      iconColor: isFestival ? readable(festivalTheme?.headerIconColor, activeColor) : Colors.text,
+      backgroundColor: festiveAccent,
+      elevated: isHeaderElevated,
+      showHairline: false,
+      onTitleRefresh: isOnline && !pullRefreshing ? refreshHome : undefined,
+    };
+  }, [Colors.background, Colors.black, Colors.text, festivalTheme, isHeaderElevated, isOnline, pullRefreshing, refreshHome]);
+  useSyncSharedTabHeader("index", sharedHeaderConfig);
   const announcement = useHomeAnnouncement(bannerConfig, scrollY,
     noticeHeight > 0 && isOnline && !isChecking && hasVisibleContent && !loadingMainContent && !refreshing);
   const refreshTop = topInset + (announcement.visible ? noticeHeight : 0) + UNIFIED_HEADER_TOTAL_HEIGHT;
@@ -462,6 +501,7 @@ export function HomeScreen() {
         onSelectCategory={handleSelectCategory}
         scrollY={scrollY}
         themeConfig={festivalTheme}
+        hideTopBar={usesSharedHeader}
         onRefresh={isOnline && !pullRefreshing ? refreshHome : undefined}
         announcementHeight={animatedNoticeHeight}
         announcement={hasTopBanner ? (

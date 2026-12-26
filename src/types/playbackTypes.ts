@@ -50,8 +50,6 @@ export interface PlayerActionsContextValue {
   repeatMode: "off" | "all" | "one";
   likedSongIds: string[];
   likedSongs: Song[];
-  albumColor: string;
-  textColor: string;
   sleepTimer: SleepTimerState | null;
   playbackQuality: PlaybackQualityState;
   playSong: (song: Song, queue?: Song[]) => void;
@@ -72,8 +70,6 @@ export interface PlayerActionsContextValue {
   shuffleQueue: () => void;
   setSleepTimer: (selection: SleepTimerSelection) => void;
   clearSleepTimer: () => void;
-  setAlbumColor: (color: string) => void;
-  setTextColor: (color: string) => void;
   changeStreamingQuality: (quality: StreamingQuality) => Promise<void>;
   volume: number;
   setVolume: (volume: number) => void;

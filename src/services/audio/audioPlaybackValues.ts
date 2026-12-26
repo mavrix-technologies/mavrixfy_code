@@ -19,8 +19,6 @@ interface UseAudioPlaybackValuesProps {
   repeatMode: "off" | "all" | "one";
   likedSongIds: string[];
   likedSongs: Song[];
-  albumColor: string;
-  textColor: string;
   sleepTimer: SleepTimerState | null;
   playbackQuality: PlaybackQualityState;
   playSong: (song: Song, requestedQueue?: Song[]) => Promise<void> | void;
@@ -41,8 +39,6 @@ interface UseAudioPlaybackValuesProps {
   shuffleQueue: () => void;
   setSleepTimer: (selection: SleepTimerSelection) => void;
   clearSleepTimer: () => void;
-  setAlbumColor: (color: string) => void;
-  setTextColor: (color: string) => void;
   changeStreamingQuality: (quality: StreamingQuality) => Promise<void>;
   volume?: number;
   setVolume?: (volume: number) => void;
@@ -57,8 +53,6 @@ export function useAudioPlaybackValues(props: UseAudioPlaybackValuesProps) {
     repeatMode,
     likedSongIds,
     likedSongs,
-    albumColor,
-    textColor,
     sleepTimer,
     playbackQuality,
     playSong,
@@ -79,8 +73,6 @@ export function useAudioPlaybackValues(props: UseAudioPlaybackValuesProps) {
     shuffleQueue,
     setSleepTimer,
     clearSleepTimer,
-    setAlbumColor,
-    setTextColor,
     changeStreamingQuality,
     volume = 1,
     setVolume = noopVolume,
@@ -118,8 +110,6 @@ export function useAudioPlaybackValues(props: UseAudioPlaybackValuesProps) {
       repeatMode,
       likedSongIds,
       likedSongs,
-      albumColor,
-      textColor,
       sleepTimer,
       playbackQuality,
       playSong,
@@ -140,8 +130,6 @@ export function useAudioPlaybackValues(props: UseAudioPlaybackValuesProps) {
       shuffleQueue,
       setSleepTimer,
       clearSleepTimer,
-      setAlbumColor,
-      setTextColor,
       changeStreamingQuality,
       volume,
       setVolume,
@@ -151,8 +139,6 @@ export function useAudioPlaybackValues(props: UseAudioPlaybackValuesProps) {
       repeatMode,
       likedSongIds,
       likedSongs,
-      albumColor,
-      textColor,
       sleepTimer,
       playbackQuality,
       playSong,
@@ -173,8 +159,6 @@ export function useAudioPlaybackValues(props: UseAudioPlaybackValuesProps) {
       shuffleQueue,
       setSleepTimer,
       clearSleepTimer,
-      setAlbumColor,
-      setTextColor,
       changeStreamingQuality,
       volume,
       setVolume,

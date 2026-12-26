@@ -17,7 +17,13 @@ const LiveProgressBar = memo(function LiveProgressBar({ darkBackdrop = false }: 
 
   return (
     <View style={[progressStyles.track, darkBackdrop ? { backgroundColor: "rgba(255, 255, 255, 0.15)" } : null]} pointerEvents="none">
-      <View style={[progressStyles.fill, darkBackdrop ? { backgroundColor: "#FFFFFF" } : null, { width: `${progress * 100}%` }]} />
+      <View
+        style={[
+          progressStyles.fill,
+          darkBackdrop ? { backgroundColor: "#FFFFFF" } : null,
+          { width: "100%", transformOrigin: "left center", transform: [{ scaleX: progress }] },
+        ]}
+      />
     </View>
   );
 });
@@ -155,7 +161,7 @@ export const PlayerStickyHeader = React.memo(function PlayerStickyHeader({
           backgroundStyle,
         ]}
       >
-        <LiveProgressBar darkBackdrop={forceDarkHeader && !Colors.darkMode} />
+        {isScrolled ? <LiveProgressBar darkBackdrop={forceDarkHeader && !Colors.darkMode} /> : null}
       </Animated.View>
 
       {/* ── Top bar row — buttons always interactive ── */}

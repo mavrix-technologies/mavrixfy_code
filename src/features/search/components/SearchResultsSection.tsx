@@ -37,7 +37,6 @@ import {
   resolveSettledPageIndex,
   SEARCH_TAB_FILTERS,
 } from "./searchTabPagerUtils";
-import { useOptionalNavSwipe } from "@/features/navigation/navSwipeContext";
 
 type TabKey = "songs" | "artists" | "playlists";
 const TAB_KEYS: readonly TabKey[] = ["songs", "artists", "playlists"];
@@ -388,7 +387,6 @@ function useSearchTabPager(
   const didContentAlignRef = useRef(false);
   const dragSettleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isMomentumScrollingRef = useRef(false);
-  const navSwipe = useOptionalNavSwipe();
 
   const handleAnimatedScroll = useAnimatedScrollHandler({
     onScroll: (event) => {
@@ -398,13 +396,6 @@ function useSearchTabPager(
       }
     },
   });
-
-  useEffect(() => {
-    navSwipe?.setInnerPagerBoundary("search", {
-      blockPrev: activeIndex > 0,
-      blockNext: activeIndex < SEARCH_TAB_FILTERS.length - 1,
-    });
-  }, [activeIndex, navSwipe]);
 
   useEffect(() => {
     pageWidthShared.set(pageWidth);

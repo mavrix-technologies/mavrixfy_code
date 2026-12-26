@@ -130,34 +130,35 @@ export const PlayerTrackCarousel = React.memo(function PlayerTrackCarousel({
           extrapolate: "clamp",
         });
 
-      // Swipe factor: when actively dragging carousel away from center, smoothly crossfade cards in
-      // Use a small deadzone around center so subpixel FlatList offsets never leak side tiles while video is active
-      const swipeProgress = scrollX.interpolate({
-        inputRange: [
-          (activeQueueIndex - 1) * pageSnapInterval,
-          activeQueueIndex * pageSnapInterval - 10,
-          activeQueueIndex * pageSnapInterval,
-          activeQueueIndex * pageSnapInterval + 10,
-          (activeQueueIndex + 1) * pageSnapInterval,
-        ],
-        outputRange: [1, 0, 0, 0, 1],
-        extrapolate: "clamp",
-      });
+      let cardOpacity: any = slideOpacity;
+      if (videoVisible) {
+        // Swipe factor: when actively dragging carousel away from center, smoothly crossfade cards in
+        // Use a small deadzone around center so subpixel FlatList offsets never leak side tiles while video is active
+        const swipeProgress = scrollX.interpolate({
+          inputRange: [
+            (activeQueueIndex - 1) * pageSnapInterval,
+            activeQueueIndex * pageSnapInterval - 10,
+            activeQueueIndex * pageSnapInterval,
+            activeQueueIndex * pageSnapInterval + 10,
+            (activeQueueIndex + 1) * pageSnapInterval,
+          ],
+          outputRange: [1, 0, 0, 0, 1],
+          extrapolate: "clamp",
+        });
 
-      // When video is on (videoCrossfadeAnim -> 0) and at rest (swipeProgress = 0), card visibility is 0 (all cards hidden).
-      // When dragging or when video is off (videoCrossfadeAnim = 1), cards smoothly fade in.
-      const effectiveCardVisibility = Animated.add(
-        videoCrossfadeAnim,
-        swipeProgress
-      ).interpolate({
-        inputRange: [0, 1],
-        outputRange: [0, 1],
-        extrapolate: "clamp",
-      });
+        // When video is on (videoCrossfadeAnim -> 0) and at rest (swipeProgress = 0), card visibility is 0 (all cards hidden).
+        // When dragging or when video is off (videoCrossfadeAnim = 1), cards smoothly fade in.
+        const effectiveCardVisibility = Animated.add(
+          videoCrossfadeAnim,
+          swipeProgress
+        ).interpolate({
+          inputRange: [0, 1],
+          outputRange: [0, 1],
+          extrapolate: "clamp",
+        });
 
-      const cardOpacity = videoVisible
-        ? Animated.multiply(slideOpacity, effectiveCardVisibility)
-        : slideOpacity;
+        cardOpacity = Animated.multiply(slideOpacity, effectiveCardVisibility);
+      }
 
       return (
         <Pressable
@@ -245,9 +246,9 @@ export const PlayerTrackCarousel = React.memo(function PlayerTrackCarousel({
         getItemLayout={getItemLayout}
         initialScrollIndex={activeQueueIndex}
         initialNumToRender={3}
-        maxToRenderPerBatch={3}
-        windowSize={5}
-        updateCellsBatchingPeriod={50}
+        maxToRenderPerBatch={1}
+        windowSize={3}
+        updateCellsBatchingPeriod={160}
         removeClippedSubviews={false}
         onScroll={onScroll}
         onScrollBeginDrag={onScrollBeginDrag}

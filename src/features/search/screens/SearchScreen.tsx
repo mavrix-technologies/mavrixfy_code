@@ -1,23 +1,20 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useLocalSearchParams } from "expo-router";
-import { type RefObject, useCallback, useEffect, useRef } from "react";
+import { type RefObject, useCallback, useEffect, useMemo, useRef } from "react";
 import {
   Keyboard,
   LayoutAnimation,
-  Platform,
   Pressable,
   Text,
   type TextInputInstance,
-  UIManager,
   View,
 } from "react-native";
 import { useSharedValue, withTiming } from "react-native-reanimated";
 
-import AppTopHeader, {
+import {
   APP_TOP_HEADER_HEIGHT,
-  AppTopHeaderDownloadButton,
-  AppTopHeaderProfileButton,
 } from "@/components/AppTopHeader";
+import { useSyncSharedTabHeader } from "@/features/navigation/sharedTabHeaderContext";
 import { SearchFilterBar } from "../components/SearchFilterBar";
 import { getSearchTabIndex } from "../components/searchTabPagerUtils";
 import type { ResultFilter } from "@/lib/searchResults";
@@ -32,14 +29,8 @@ import {
   SearchSuggestionsSection,
 } from "../components/SearchBrowseSection";
 import { SearchResultsSection } from "../components/SearchResultsSection";
-import { MainTabSwipeSurface } from "@/features/navigation/MainTabSwipeSurface";
-import { useOptionalNavSwipe } from "@/features/navigation/navSwipeContext";
 import { useSearchEngine } from "../hooks/useSearchEngine";
 import { useStyles } from "../styles/searchStyles";
-
-if (Platform.OS === "android" && UIManager.setLayoutAnimationEnabledExperimental) {
-  UIManager.setLayoutAnimationEnabledExperimental(true);
-}
 
 export function SearchScreen() {
   return <SearchScreenView />;
@@ -125,35 +116,26 @@ function SearchScreenHeader({
   }
 
   return (
-    <>
-      <AppTopHeader
-        topInset={topInset}
-        elevated={isHeaderElevated}
-        title="Search"
-        left={<AppTopHeaderProfileButton />}
-        right={<AppTopHeaderDownloadButton />}
-      />
-      <View style={[styles.searchBarRow, { paddingTop: topInset + APP_TOP_HEADER_HEIGHT + 8 }]}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Search songs, artists, playlists"
-          style={({ pressed }) => [styles.searchGlassButton, pressed && styles.searchGlassButtonPressed]}
-          onPress={onFocusSearch}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+    <View style={[styles.searchBarRow, { paddingTop: topInset + APP_TOP_HEADER_HEIGHT + 8 }]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Search songs, artists, playlists"
+        style={({ pressed }) => [styles.searchGlassButton, pressed && styles.searchGlassButtonPressed]}
+        onPress={onFocusSearch}
+        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+      >
+        <LiquidGlassView
+          style={styles.liquidGlassBar}
+          intensity={55}
+          borderRadius={24}
         >
-          <LiquidGlassView
-            style={styles.liquidGlassBar}
-            intensity={55}
-            borderRadius={24}
-          >
-            <Ionicons name="search" size={19} color={Colors.darkMode ? "rgba(255, 255, 255, 0.70)" : Colors.subtext} style={styles.searchIcon} />
-            <Text style={styles.inactiveSearchText} numberOfLines={1}>
-              Search songs, artists, playlists…
-            </Text>
-          </LiquidGlassView>
-        </Pressable>
-      </View>
-    </>
+          <Ionicons name="search" size={19} color={Colors.darkMode ? "rgba(255, 255, 255, 0.70)" : Colors.subtext} style={styles.searchIcon} />
+          <Text style={styles.inactiveSearchText} numberOfLines={1}>
+            Search songs, artists, playlists…
+          </Text>
+        </LiquidGlassView>
+      </Pressable>
+    </View>
   );
 }
 
@@ -162,7 +144,6 @@ function SearchScreenView() {
   const params = useLocalSearchParams<{ q?: string | string[]; name?: string | string[] }>();
   const searchEngine = useSearchEngine(params);
   const inputRef = useRef<TextInputInstance>(null);
-  const navSwipe = useOptionalNavSwipe();
 
   const {
     isOnline,
@@ -215,9 +196,8 @@ function SearchScreenView() {
   useEffect(() => {
     if (!showResultsView) {
       scrollProgress.value = withTiming(getSearchTabIndex(resultFilter), { duration: 180 });
-      navSwipe?.setInnerPagerBoundary("search", { blockPrev: false, blockNext: false });
     }
-  }, [navSwipe, resultFilter, scrollProgress, showResultsView]);
+  }, [resultFilter, scrollProgress, showResultsView]);
 
   const handleFilterSelect = useCallback(
     (filter: ResultFilter) => {
@@ -234,29 +214,27 @@ function SearchScreenView() {
     handleCancelSearchMode();
   }, [handleCancelSearchMode]);
 
-  if (!isOnline && query.length === 0) {
+  const showOffline = !isOnline && query.length === 0;
+  const sharedHeaderConfig = useMemo(() => ({
+    title: "Search",
+    elevated: showOffline ? false : isHeaderElevated,
+    hidden: !showOffline && isSearchMode,
+  }), [isHeaderElevated, isSearchMode, showOffline]);
+  useSyncSharedTabHeader("search", sharedHeaderConfig);
+
+  if (showOffline) {
     return (
-      <MainTabSwipeSurface route="search">
-        <View style={styles.container}>
-          <AppTopHeader
-            topInset={topInset}
-            elevated={false}
-            title="Search"
-            left={<AppTopHeaderProfileButton />}
-            right={<AppTopHeaderDownloadButton />}
-          />
-          <OfflineScreen
-            message="Search requires an internet connection."
-            hideDownloadsButton={false}
-          />
-        </View>
-      </MainTabSwipeSurface>
+      <View style={styles.container}>
+        <OfflineScreen
+          message="Search requires an internet connection."
+          hideDownloadsButton={false}
+        />
+      </View>
     );
   }
 
   return (
-    <MainTabSwipeSurface route="search">
-      <View style={styles.container}>
+    <View style={styles.container}>
         {!isOnline && <OfflineBanner />}
 
         <SearchScreenHeader
@@ -323,6 +301,5 @@ function SearchScreenView() {
           />
         )}
       </View>
-    </MainTabSwipeSurface>
   );
 }

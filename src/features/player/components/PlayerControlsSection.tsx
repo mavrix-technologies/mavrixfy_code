@@ -90,8 +90,8 @@ const SyncedSongTitle = React.memo(function SyncedSongTitle({
   const artistLineHeight = isVeryShortScreen ? 16 : isShortScreen ? 17 : 18;
 
   if (scrollX && pageSnapInterval && artworkQueue && artworkQueue.length > 0) {
-    const minIdx = Math.max(0, activeQueueIndex - 2);
-    const maxIdx = Math.min(artworkQueue.length - 1, activeQueueIndex + 2);
+    const minIdx = Math.max(0, activeQueueIndex - 1);
+    const maxIdx = Math.min(artworkQueue.length - 1, activeQueueIndex + 1);
     const visibleItems: { item: ArtworkQueueItem; index: number }[] = [];
     for (let i = minIdx; i <= maxIdx; i++) {
       if (artworkQueue[i]) {
@@ -442,7 +442,10 @@ export const PlayerControlsSection = React.memo(function PlayerControlsSection({
           }}
         >
           <View style={{ flex: 1, minWidth: 0, paddingRight: 8 }}>
-            <PlaybackInfo color={onVideoBackdrop ? "rgba(255, 255, 255, 0.85)" : Colors.darkMode ? "rgba(255, 255, 255, 0.78)" : undefined} />
+            <PlaybackInfo
+              enabled={interactionReady}
+              color={onVideoBackdrop ? "rgba(255, 255, 255, 0.85)" : Colors.darkMode ? "rgba(255, 255, 255, 0.78)" : undefined}
+            />
           </View>
           <AudioOutputPicker compact color={onVideoBackdrop || Colors.darkMode ? "#FFFFFF" : undefined} />
         </View>

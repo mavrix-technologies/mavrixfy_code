@@ -395,3 +395,54 @@ test('ambient video re-syncs to progressbar on readyToPlay and on progressbar se
   assert.equal(plays, playsAfterReady);
   slots.forEach(s => s?.cleanup?.());
 });
+
+test('dark ambient gradient uses smooth opaque single-hue stops without top black breaks', () => {
+  const math = require('../src/lib/colorMath.ts');
+  const react = {
+    memo: fn => fn, useMemo: fn => fn(), useEffect: fn => fn(), useRef: value => ({ current: value }),
+    useState: initial => [initial, () => {}],
+    createElement: (type, props, ...children) => ({ type, props: { ...props, children } }),
+  };
+  class Value { constructor(v) { this.v = v; } interpolate() { return 1; } setValue(v) { this.v = v; } stopAnimation() {} }
+  const module = { exports: {} };
+  const deps = {
+    react,
+    '@/contexts/AppearanceContext': { useAppColors: () => ({ background: '#121212', darkMode: true }) },
+    '@/lib/nativeAnimated': { View: 'AnimatedView', Value, timing: () => ({}), parallel: () => ({ start() {}, stop() {} }) },
+    '@/lib/colorMath': math,
+    '@/lib/colorExtractor': { ARTWORK_AMBIENT_TRANSITION_DURATION_MS: 850 },
+    'react-native': { StyleSheet: { absoluteFillObject: { fill: true } } },
+    'expo-linear-gradient': { LinearGradient: 'Gradient' },
+    '../styles/playerScreenStyles': { useStyles: () => ({ ambientColorContainer: {}, backgroundYoutubeContainer: {} }) },
+    './BackgroundYoutubeVideo': { BackgroundYoutubeVideo: 'Video' },
+  };
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/features/player/components/PlayerAmbientBackdrop.tsx', 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true },
+  }).outputText, { module, exports: module.exports, require: name => deps[name] });
+
+  const luminance = hex => (
+    0.2126 * parseInt(hex.slice(1, 3), 16) +
+    0.7152 * parseInt(hex.slice(3, 5), 16) +
+    0.0722 * parseInt(hex.slice(5, 7), 16)
+  );
+  for (const [bg, accent, expectExactBg] of [['#3B1115', '#FF4555', false], ['#222429', '#FFFFFF', true]]) {
+    const tree = module.exports.PlayerAmbientBackdrop({
+      shouldRender: false, screenHeight: 800, isLowEnd: false, quality: 'high',
+      backgroundVideoId: null, isScreenFocused: true, fullscreenLyricsVisible: false, initialOffsetMs: 0,
+      trackScrollX: { interpolate: () => 1 }, activeQueueIndex: 0, trackPageWidth: 390,
+      artworkPalette: { background: bg, accent, text: '#fff', isDark: true, primary: accent },
+      screenSong: { id: 'song' }, onVideoFirstFrame() {},
+    });
+    const nodes = [];
+    const visit = n => { if (!n || typeof n !== 'object') return; nodes.push(n); for (const c of n.props?.children || []) visit(c); };
+    visit(tree);
+    const colors = nodes.find(n => n.type === 'Gradient').props.colors;
+    assert.ok(colors.every(c => /^#[0-9A-F]{6}$/.test(c)), `expected opaque hex stops, got ${colors}`);
+    if (expectExactBg) assert.equal(colors[0], bg);
+    assert.equal(colors.at(-1), '#000000');
+    for (let i = 1; i < colors.length; i++) {
+      assert.ok(luminance(colors[i]) <= luminance(colors[i - 1]), `non-monotonic stop ${i}: ${colors}`);
+    }
+    assert.ok(luminance(colors[2]) >= luminance(colors[0]) * 0.6, `top darkened too sharply at stop 2: ${colors}`);
+  }
+});

@@ -22,7 +22,8 @@ import { MusicArtwork } from "@/components/MusicArtwork";
 import { scheduleArtworkPreload } from "@/lib/artworkPreload";
 import { artworkCandidates, artworkPixelSize } from "@/services/youtube/YouTubeArtwork";
 import { useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { LinearGradient } from "expo-linear-gradient";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Pressable,
   Keyboard,
@@ -60,19 +61,42 @@ import { MemoizedNavTabItem } from "./NavTabItem";
 import { useActiveNavTab } from "./useActiveNavTab";
 
 const MINI_SWIPE_THRESHOLD = 26;
-const miniCoverSize = 44;
+const TAB_BAR_HEIGHT = 50;
+const MINI_PLAYER_HEIGHT = 55;
+const MINI_PLAYER_BOTTOM_GAP = 6;
+const MINI_COVER_SIZE = 44;
+const MINI_CONTROL_SIZE = 36;
+const MINI_CONTROL_RADIUS = 18;
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 export type AppNavBarProps = {
   hidden?: boolean;
+  /** Passed from TabLayout so opening/closing /player never re-subscribes AppNavBar to pathname. */
+  activeTab?: VisibleRoute;
 };
 
+function RouteActiveAppNavBar({ hidden = false }: { hidden?: boolean }) {
+  const activeTab = useActiveNavTab();
+  return <AppNavBarContent hidden={hidden} activeTab={activeTab} />;
+}
+
+export function AppNavBar({ hidden = false, activeTab }: AppNavBarProps) {
+  return activeTab !== undefined
+    ? <AppNavBarContent hidden={hidden} activeTab={activeTab} />
+    : <RouteActiveAppNavBar hidden={hidden} />;
+}
+
 // react-doctor-disable-next-line react-doctor/no-giant-component -- navigation bar component
-export function AppNavBar({ hidden = false }: AppNavBarProps) {
+const AppNavBarContent = memo(function AppNavBarContent({
+  hidden = false,
+  activeTab,
+}: {
+  hidden?: boolean;
+  activeTab: VisibleRoute;
+}) {
   const Colors = useAppColors();
   const styles = useStyles();
   const { push: routerPush, navigate: routerNavigate } = useRouter();
-  const activeTab = useActiveNavTab();
   const [keyboardVisible, setKeyboardVisible] = useState(false);
 
   useEffect(() => {
@@ -81,21 +105,16 @@ export function AppNavBar({ hidden = false }: AppNavBarProps) {
     return () => { show.remove(); hide.remove(); };
   }, []);
 
-  const isWeb = IS_WEB;
-  const isIOS = IS_IOS;
   const safeInsets = useSafeAreaInsets();
   const bottomInset = Math.max(safeInsets.bottom ?? 0, 0);
   const { width, height: windowHeight } = useWindowDimensions();
-  const isAndroid = IS_ANDROID;
-  const isNarrowMobile = !isWeb && width <= 380;
+  const isNarrowMobile = !IS_WEB && width <= 380;
   const { currentSong, queue, queueIndex } = usePlaybackNowPlaying();
   const transportActive = usePlaybackTransportActive();
   const playerActions = useOptionalPlayerActions();
   const togglePlay = playerActions?.togglePlay ?? noopPlayerAction;
   const nextSong = playerActions?.nextSong ?? noopPlayerAction;
   const prevSong = playerActions?.prevSong ?? noopPlayerAction;
-  const setAlbumColor = playerActions?.setAlbumColor ?? noopPlayerAction;
-  const setTextColor = playerActions?.setTextColor ?? noopPlayerAction;
   const miniPlayerSecondaryControl = useMiniPlayerSecondaryControl();
   const activeSong = currentSong ?? queue[queueIndex] ?? queue[0] ?? null;
   const hasActiveMiniPlayer = Boolean(activeSong);
@@ -114,9 +133,9 @@ export function AppNavBar({ hidden = false }: AppNavBarProps) {
     });
   }, []);
   useEffect(() => {
-    miniPlayerBoundsRef.current = null;
+    if (keyboardVisible || !hasActiveMiniPlayer) return;
     handleMiniPlayerLayout();
-  }, [bottomInset, width, windowHeight, handleMiniPlayerLayout]);
+  }, [bottomInset, width, windowHeight, keyboardVisible, hasActiveMiniPlayer, handleMiniPlayerLayout]);
   const [failedCoverUrl, setFailedCoverUrl] = useState<string>();
   const coverFailed = failedCoverUrl === activeSong?.coverUrl;
   const artworkPalette = useArtworkPalette(activeSong?.coverUrl);
@@ -151,7 +170,7 @@ export function AppNavBar({ hidden = false }: AppNavBarProps) {
     const coverUrl = activeSong?.coverUrl?.trim();
     const loadedUri = loaded && loaded.songId === activeSong?.id && loaded.coverUrl === coverUrl ? loaded.uri : undefined;
     const artworkUri = coverFailed ? undefined
-      : loadedUri || artworkCandidates(coverUrl, artworkPixelSize(miniCoverSize, PixelRatio.get()))[0];
+      : loadedUri || artworkCandidates(coverUrl, artworkPixelSize(MINI_COVER_SIZE, PixelRatio.get()))[0];
     expandPlayerFromMiniPlayerBounds(miniPlayerBoundsRef.current, activeSong?.id, playerSectionBg, 10, artworkUri);
     if (!IS_WEB) void triggerImpact(Haptics.ImpactFeedbackStyle.Light);
   }, [activeSong, coverFailed, playerSectionBg]);
@@ -187,7 +206,7 @@ export function AppNavBar({ hidden = false }: AppNavBarProps) {
     ], (url) => url?.trim(), (url): url is string => Boolean(url));
 
     if (urls.length === 0) return;
-    return scheduleArtworkPreload(urls, miniCoverSize);
+    return scheduleArtworkPreload(urls, MINI_COVER_SIZE);
   }, [activeSong?.coverUrl, queue, queueIndex]);
 
   const lastMix = useLastMix();
@@ -300,22 +319,10 @@ export function AppNavBar({ hidden = false }: AppNavBarProps) {
     [miniSwipeX, nextSong, prevSong]
   );
 
-  const lastAccentRef = useRef("");
-  const lastTextRef = useRef("");
-
-  useEffect(() => {
-    if (artworkPalette.accent && artworkPalette.accent !== lastAccentRef.current) {
-      lastAccentRef.current = artworkPalette.accent;
-      setAlbumColor(artworkPalette.accent);
-    }
-    if (artworkPalette.text && artworkPalette.text !== lastTextRef.current) {
-      lastTextRef.current = artworkPalette.text;
-      setTextColor(artworkPalette.text);
-    }
-  }, [activeSong?.id, artworkPalette.accent, artworkPalette.text, setAlbumColor, setTextColor]);
-
-  const TAB_BAR_HEIGHT = 50;
-  const resolvedBottomInset = isWeb ? 0 : Math.max(bottomInset, 0);
+  const resolvedBottomInset = IS_WEB ? 0 : Math.max(bottomInset, 0);
+  const miniDockHeight = hasActiveMiniPlayer ? MINI_PLAYER_HEIGHT + MINI_PLAYER_BOTTOM_GAP : 0;
+  const dockGradientTopFade = hasActiveMiniPlayer ? 24 : 28;
+  const dockBackdropHeight = dockGradientTopFade + miniDockHeight + TAB_BAR_HEIGHT + resolvedBottomInset;
   const { navStyle, coverStyle } = usePlayerDockMotion(TAB_BAR_HEIGHT + resolvedBottomInset);
   const navIconSize = isNarrowMobile ? 22 : 24;
   const navLabelSize = isNarrowMobile ? 9.5 : 10.5;
@@ -326,9 +333,64 @@ export function AppNavBar({ hidden = false }: AppNavBarProps) {
   const playIconColor = Colors.darkMode ? "#060A0F" : Colors.onPrimaryFill;
   const activeNavColor = Colors.darkMode ? "#FFFFFF" : Colors.light.tabIconSelected;
   const navInactiveColor = Colors.darkMode ? "#bccbb9" : "#6B7280";
-  const navBaseBg = Colors.darkMode ? Colors.background : Colors.surface;
-  const containerGlassBase = navBaseBg;
-  const playerSectionDivider = Colors.darkMode ? "rgba(255,255,255,0.06)" : lightMiniPalette.borderTint;
+  const dockGradientConfig = useMemo(() => {
+    const totalHeight = dockBackdropHeight;
+    const baseBg = Colors.background;
+    if (hasActiveMiniPlayer) {
+      const locations = [
+        0,
+        dockGradientTopFade / totalHeight,
+        (dockGradientTopFade + MINI_PLAYER_HEIGHT * 0.55) / totalHeight,
+        (dockGradientTopFade + MINI_PLAYER_HEIGHT) / totalHeight,
+        (dockGradientTopFade + miniDockHeight + TAB_BAR_HEIGHT * 0.25) / totalHeight,
+        (dockGradientTopFade + miniDockHeight + TAB_BAR_HEIGHT * 0.72) / totalHeight,
+        1,
+      ] as const;
+      const colors = Colors.darkMode
+        ? ([
+            colorWithAlpha(baseBg, 0),
+            colorWithAlpha(baseBg, 0.32),
+            colorWithAlpha(baseBg, 0.72),
+            colorWithAlpha(baseBg, 0.90),
+            colorWithAlpha(baseBg, 0.96),
+            colorWithAlpha(baseBg, 0.99),
+            baseBg,
+          ] as const)
+        : ([
+            colorWithAlpha(baseBg, 0),
+            colorWithAlpha(baseBg, 0.28),
+            colorWithAlpha(baseBg, 0.68),
+            colorWithAlpha(baseBg, 0.88),
+            colorWithAlpha(baseBg, 0.96),
+            colorWithAlpha(baseBg, 0.99),
+            baseBg,
+          ] as const);
+      return { colors, locations };
+    }
+    const locations = [
+      0,
+      (dockGradientTopFade * 0.6) / totalHeight,
+      dockGradientTopFade / totalHeight,
+      (dockGradientTopFade + TAB_BAR_HEIGHT * 0.45) / totalHeight,
+      1,
+    ] as const;
+    const colors = Colors.darkMode
+      ? ([
+          colorWithAlpha(baseBg, 0),
+          colorWithAlpha(baseBg, 0.38),
+          colorWithAlpha(baseBg, 0.82),
+          colorWithAlpha(baseBg, 0.96),
+          baseBg,
+        ] as const)
+      : ([
+          colorWithAlpha(baseBg, 0),
+          colorWithAlpha(baseBg, 0.36),
+          colorWithAlpha(baseBg, 0.82),
+          colorWithAlpha(baseBg, 0.96),
+          baseBg,
+        ] as const);
+    return { colors, locations };
+  }, [Colors.background, Colors.darkMode, dockBackdropHeight, dockGradientTopFade, hasActiveMiniPlayer, miniDockHeight]);
   const playerProgressFillColor = Colors.darkMode ? "rgba(255,255,255,0.90)" : lightMiniPalette.accentColor;
   const miniButtonPrimaryBg = Colors.darkMode ? "#FFFFFF" : Colors.primaryFill;
   const miniButtonPrimaryBorder = "transparent";
@@ -336,50 +398,60 @@ export function AppNavBar({ hidden = false }: AppNavBarProps) {
   const miniSecondaryButtonBorder = "transparent";
   const miniSecondaryIconColor = Colors.darkMode ? "rgba(255, 255, 255, 0.90)" : Colors.text;
   const coverUrl = activeSong?.coverUrl?.trim();
-  const miniPlayerHeight = 55;
-  const miniCoverSlotSize = 44;
-  const miniControlSize = 36;
-  const miniControlRadius = 18;
-  const trashShiftX = trashOpacity.interpolate({
-    inputRange: [0, 1],
-    outputRange: [16, 0],
-    extrapolate: "clamp",
-  });
-  const trashShiftY = trashOpacity.interpolate({
-    inputRange: [0, 1],
-    outputRange: [6, 0],
-    extrapolate: "clamp",
-  });
-  const trashScale = trashOpacity.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0.86, 1],
-    extrapolate: "clamp",
-  });
+  const trashShiftX = useMemo(
+    () =>
+      trashOpacity.interpolate({
+        inputRange: [0, 1],
+        outputRange: [16, 0],
+        extrapolate: "clamp",
+      }),
+    [trashOpacity]
+  );
+  const trashShiftY = useMemo(
+    () =>
+      trashOpacity.interpolate({
+        inputRange: [0, 1],
+        outputRange: [6, 0],
+        extrapolate: "clamp",
+      }),
+    [trashOpacity]
+  );
+  const trashScale = useMemo(
+    () =>
+      trashOpacity.interpolate({
+        inputRange: [0, 1],
+        outputRange: [0.86, 1],
+        extrapolate: "clamp",
+      }),
+    [trashOpacity]
+  );
 
   const navHidden = hidden || keyboardVisible;
 
   return (
-    <>
-      <View
-        pointerEvents={navHidden ? "none" : "box-none"}
-        accessibilityElementsHidden={navHidden}
-        importantForAccessibility={navHidden ? "no-hide-descendants" : "auto"}
-        style={[
-          styles.wrapper,
-          { bottom: 0 },
-          navHidden && styles.wrapperHidden,
-        ]}
-      >
-        <View
-          style={[
-            styles.container,
-            isIOS && styles.containerIOS,
-            { width: "100%" },
-            !hasActiveMiniPlayer && styles.containerNavOnly,
-            !hasActiveMiniPlayer && isIOS && styles.containerNavOnlyIOS,
-          ]}
-        >
-          <View pointerEvents="none" style={[styles.glassLayer, { backgroundColor: containerGlassBase }]} />
+    <View
+      pointerEvents={navHidden ? "none" : "box-none"}
+      accessibilityElementsHidden={navHidden}
+      importantForAccessibility={navHidden ? "no-hide-descendants" : "auto"}
+      style={[
+        styles.wrapper,
+        navHidden && styles.wrapperHidden,
+      ]}
+    >
+      <View style={styles.container}>
+          <Reanimated.View
+            pointerEvents="none"
+            style={[styles.dockBackdrop, { top: -dockGradientTopFade }, navStyle]}
+          >
+            <LinearGradient
+              pointerEvents="none"
+              colors={dockGradientConfig.colors}
+              locations={dockGradientConfig.locations}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 0, y: 1 }}
+              style={StyleSheet.absoluteFillObject}
+            />
+          </Reanimated.View>
 
           {hasActiveMiniPlayer && activeSong ? (
             <Reanimated.View
@@ -388,11 +460,10 @@ export function AppNavBar({ hidden = false }: AppNavBarProps) {
               collapsable={false}
               style={[
                 styles.playerSection,
-                isIOS && styles.playerSectionIOS,
-                { backgroundColor: playerSectionBg, borderBottomColor: playerSectionDivider },
+                { backgroundColor: playerSectionBg },
               ]}
             >
-              <View style={[styles.playerRow, { height: miniPlayerHeight }]}>
+              <View style={[styles.playerRow, { height: MINI_PLAYER_HEIGHT }]}>
                 <GestureDetector gesture={miniPanGesture}>
                   <AnimatedPressable
                     onPress={openPlayer}
@@ -410,15 +481,15 @@ export function AppNavBar({ hidden = false }: AppNavBarProps) {
                       },
                     ]}
                   >
-                    <Reanimated.View style={[styles.coverWrap, { width: miniCoverSlotSize }, coverStyle]}>
+                    <Reanimated.View style={[styles.coverWrap, { width: MINI_COVER_SIZE }, coverStyle]}>
                       {coverUrl && !coverFailed ? (
                         <MusicArtwork
                           key={activeSong.id}
                           uri={coverUrl}
-                          size={miniCoverSize}
+                          size={MINI_COVER_SIZE}
                           style={[
                             styles.cover,
-                            { width: miniCoverSize, height: miniCoverSize },
+                            { width: MINI_COVER_SIZE, height: MINI_COVER_SIZE },
                           ]}
                           contentFit="cover"
                           cachePolicy="memory-disk"
@@ -435,7 +506,7 @@ export function AppNavBar({ hidden = false }: AppNavBarProps) {
                           style={[
                             styles.cover,
                             styles.coverFallback,
-                            { width: miniCoverSize, height: miniCoverSize },
+                            { width: MINI_COVER_SIZE, height: MINI_COVER_SIZE },
                           ]}
                         >
                           <Ionicons name="musical-notes" size={20} color={Colors.darkMode ? "rgba(255,255,255,0.72)" : Colors.subtext} />
@@ -514,16 +585,14 @@ export function AppNavBar({ hidden = false }: AppNavBarProps) {
                   ) : null}
                   <Pressable
                     android_disableSound
-                    onPress={() => {
-                      togglePlay();
-                    }}
+                    onPress={togglePlay}
                     hitSlop={14}
                     style={({ pressed }) => [
                       styles.iconButton,
                       {
-                        width: miniControlSize,
-                        height: miniControlSize,
-                        borderRadius: miniControlRadius,
+                        width: MINI_CONTROL_SIZE,
+                        height: MINI_CONTROL_SIZE,
+                        borderRadius: MINI_CONTROL_RADIUS,
                       },
                       styles.iconButtonPrimary,
                       {
@@ -542,8 +611,8 @@ export function AppNavBar({ hidden = false }: AppNavBarProps) {
                   </Pressable>
                   <MiniPlayerSecondaryControlButton
                     control={miniPlayerSecondaryControl}
-                    size={miniControlSize}
-                    radius={miniControlRadius}
+                    size={MINI_CONTROL_SIZE}
+                    radius={MINI_CONTROL_RADIUS}
                     backgroundColor={miniSecondaryButtonBg}
                     borderColor={miniSecondaryButtonBorder}
                     iconColor={miniSecondaryIconColor}
@@ -585,16 +654,12 @@ export function AppNavBar({ hidden = false }: AppNavBarProps) {
           <Reanimated.View
             style={[
               styles.navContent,
-              isIOS && styles.navContentIOS,
               {
-                backgroundColor: navBaseBg,
+                backgroundColor: "transparent",
                 paddingHorizontal: navHorizontalPadding,
                 height: TAB_BAR_HEIGHT + resolvedBottomInset,
                 paddingBottom: resolvedBottomInset,
-                borderTopWidth: hasActiveMiniPlayer ? StyleSheet.hairlineWidth : 0,
-                borderTopColor: Colors.cardBorder,
               },
-              !hasActiveMiniPlayer && styles.navContentNavOnly,
               navStyle,
             ]}
           >
@@ -606,8 +671,8 @@ export function AppNavBar({ hidden = false }: AppNavBarProps) {
                   key={item.route}
                   item={item}
                   isFocused={isFocused}
-                  isAndroid={isAndroid}
-                  isIOS={isIOS}
+                  isAndroid={IS_ANDROID}
+                  isIOS={IS_IOS}
                   navIconSize={navIconSize}
                   navLabelSize={navLabelSize}
                   navLabelLineHeight={navLabelLineHeight}
@@ -619,8 +684,7 @@ export function AppNavBar({ hidden = false }: AppNavBarProps) {
               );
             })}
           </Reanimated.View>
-        </View>
       </View>
-    </>
+    </View>
   );
-}
+});

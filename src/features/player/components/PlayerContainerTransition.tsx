@@ -146,11 +146,19 @@ export function PlayerContainerTransition({
           flightTarget.set(targetArtwork);
           flightProgress.set(1);
         }
+        const remaining = Math.max(0.0, Math.min(1.0, progress.get()));
+        const closeDuration = reducedMotion
+          ? 0
+          : remaining < 0.99
+            ? Math.max(MIN_ARTWORK_MS, Math.round(duration * remaining))
+            : duration;
         const showFlight = continuing || Boolean(targetArtwork);
         playerDockArtworkHidden.set(showFlight ? 1 : 0);
         flightVisible.set(showFlight ? 1 : 0);
         artworkVisibility.set(showFlight ? 0 : 1);
-        if (showFlight) flightProgress.set(withTiming(0, { duration, easing: EASE }));
+        if (showFlight) flightProgress.set(withTiming(0, { duration: closeDuration, easing: EASE }));
+        animate(closeDuration);
+        return;
       } else if (canFlyAtOpen) {
         artworkVisibility.set(0);
       }
@@ -258,7 +266,7 @@ export function PlayerContainerTransition({
     const startX = artworkDock.x + fromArt.x;
     const startY = artworkDock.y + fromArt.y;
     const size = fromArt.width + (toArt.width - fromArt.width) * p;
-    const scale = size / imageSize;
+    const scale = Math.max(0.05, size / imageSize);
     const cardBottom = toArt.y + toArt.height + height * (1 - progress.get());
     return {
       opacity: flightVisible.get(),
@@ -280,8 +288,10 @@ export function PlayerContainerTransition({
           </Animated.View>
         </Animated.View>
       </Animated.View>
-      {source && <Animated.View pointerEvents="none" style={[styles.artwork,
-        { width: imageSize, height: imageSize }, artworkStyle]}>
+      {source && <Animated.View
+        pointerEvents="none"
+        renderToHardwareTextureAndroid={closing || !artworkLanded || !destinationArtworkReady}
+        style={[styles.artwork, { width: imageSize, height: imageSize }, artworkStyle]}>
         <Image source={source} style={styles.image} contentFit="cover" contentPosition="center" transition={0}
           cachePolicy="memory-disk" priority="high" autoplay={false}
           onLoad={() => setImageLoaded(true)} onError={() => setImageFailed(true)} />

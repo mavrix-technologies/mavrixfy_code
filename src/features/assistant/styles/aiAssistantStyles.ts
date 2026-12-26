@@ -36,16 +36,6 @@ export const useAiAssistantStyles = createThemedStyles(Colors => StyleSheet.crea
     flex: 1,
     gap: 5,
   },
-  thinkingDotsRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  thinkingPhaseText: {
-    fontFamily: "Inter_500Medium",
-    fontSize: 13,
-    letterSpacing: -0.1,
-  },
   emptyTitle: {
     marginTop: 12,
     marginBottom: 16,
@@ -69,20 +59,10 @@ export const useAiAssistantStyles = createThemedStyles(Colors => StyleSheet.crea
   answer: { gap: 11 },
   answerBody: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
   answerSparkle: { marginTop: 3 },
-  answerMark: {
-    alignItems: "center",
-    justifyContent: "center",
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: Colors.primarySoft,
-    marginTop: 1,
-  },
   answerText: { flex: 1, fontFamily: "Inter_400Regular", fontSize: 15, lineHeight: 23, color: Colors.text },
   answerBold: { fontFamily: "Inter_700Bold", color: Colors.text },
   answerHeading: { fontFamily: "Inter_700Bold", fontSize: 15.5, lineHeight: 22, color: Colors.text, marginTop: 2 },
   answerCode: { fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace", fontSize: 13.5, backgroundColor: Colors.surfaceLight },
-  loadingRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 4 },
   statusRow: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 27 },
   stopPill: {
     paddingHorizontal: 12,
