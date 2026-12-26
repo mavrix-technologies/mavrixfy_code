@@ -1,6 +1,7 @@
 import { accountStorageKey } from "@/lib/accountScope";
 import { sortedCopy } from "@/lib/arrayUtils";
 import { uploadImageToCloudinary } from "@/lib/cloudinary";
+import { logPlaylistCreate, setUserProperties } from "@/lib/analytics";
 import { db } from "@/lib/firebase";
 import {
 createFirestorePlaylist,
@@ -319,7 +320,10 @@ export async function createPlaylistOptimistic(
 
   // 1. Instant local display
   useLibraryStore.getState().addPlaylistOptimistic(optimisticPlaylist);
-  void persistCachedPlaylists(user?.id, useLibraryStore.getState().playlists);
+  const nextPlaylists = useLibraryStore.getState().playlists;
+  void persistCachedPlaylists(user?.id, nextPlaylists);
+  logPlaylistCreate(name, 0);
+  setUserProperties({ total_playlists: String(nextPlaylists.length) });
 
   // 2. Background image upload and remote creation
   try {

@@ -58,6 +58,7 @@ import { useYouTubeHomeFeed } from "../hooks/useYouTubeHomeFeed";
 import { HomeYouTubeContent, HomeYouTubeStatus } from "../components/HomeYouTubeContent";
 import { clearYouTubeHomeCache, clearYouTubeSearchCache } from "@/services/youtube/YouTubeMusic";
 import { useAppShowcasePrompt } from "../hooks/useAppShowcasePrompt";
+import { startPerfTrace, type PerfTraceHandle } from "@/lib/performance";
 import { useHomeAnnouncement } from "../hooks/useHomeAnnouncement";
 import {
 HOME_CATEGORY_TITLES,
@@ -219,6 +220,31 @@ function useHomeScreenData({
     youtubeArtists?.length ? youtubeArtists : [],
   [youtubeArtists]);
   const hasVisibleContent = hasContent || featuredArtists.length > 0 || Boolean(youtube.data);
+  const homeLoadTraceRef = useRef<PerfTraceHandle | null>(null);
+  useEffect(() => {
+    let active = true;
+    void startPerfTrace("home_screen_load").then((trace) => {
+      if (!active) {
+        void trace.stop();
+        return;
+      }
+      homeLoadTraceRef.current = trace;
+    });
+    return () => {
+      active = false;
+      void homeLoadTraceRef.current?.stop();
+    };
+  }, []);
+  useEffect(() => {
+    if (!hasVisibleContent || loadingMainContent) return;
+    const trace = homeLoadTraceRef.current;
+    if (!trace) return;
+    homeLoadTraceRef.current = null;
+    void trace.stop(undefined, {
+      has_youtube: Boolean(youtube.data),
+      artists_count: featuredArtists.length,
+    });
+  }, [featuredArtists.length, hasVisibleContent, loadingMainContent, youtube.data]);
   useAppShowcasePrompt(hasVisibleContent && !loadingMainContent && !refreshing && isOnline && !isChecking);
 
   const scrollY = useSharedValue(0);

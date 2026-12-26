@@ -261,7 +261,7 @@ test("native palette extraction uses accurate sampling and coalesces requests un
   const palettes = await Promise.all(Array.from({ length: 10 }, () => colors.extractArtworkColors(master)));
   assert.equal(calls.length, 1);
   assert.equal(calls[0].uri, art.artworkAnalysisUrl(master));
-  assert.equal(calls[0].options.key, `artwork-palette-v5:android:native:${master}`);
+  assert.equal(calls[0].options.key, `artwork-palette-v6:android:native:${master}`);
   assert.equal(calls[0].options.quality, "high");
   assert.equal(calls[0].options.pixelSpacing, 2);
   assert.equal(colors.getImmediateArtworkPalette(master), palettes[0]);
@@ -496,5 +496,5 @@ test("iOS palette keeps UIImageColors roles and isolates native release cache", 
   assert.equal(palette.rawVibrant, "#DDBBAA");
   assert.equal(palette.accent, "#DDBBAA", "native foreground is not re-saturated");
   assert.equal(palette.lyricsBg, palette.background);
-  assert.match(config.key, /v5:ios:native/);
+  assert.match(config.key, /v6:ios:native/);
 });

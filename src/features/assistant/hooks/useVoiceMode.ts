@@ -1,3 +1,4 @@
+import { logMavAiQuery } from "@/lib/analytics";
 import {
   AiChatRequestError,
   askMavrixfyVoiceAudio,
@@ -172,6 +173,7 @@ export function useVoiceMode({
         if (addedToChat) {
           onVoiceTurnComplete(assistantId, plan, songs);
         }
+        logMavAiQuery("voice", songs.length);
         setPlaylistTitle(plan.playlistTitle);
         setVoiceSongs(songs);
 

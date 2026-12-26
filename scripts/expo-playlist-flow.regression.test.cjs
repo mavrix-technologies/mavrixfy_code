@@ -47,6 +47,7 @@ function flow(provider='youtube') {
  '@/services/audio/audioPlaybackPolicy':require('./helpers/load-ts-module.cjs').loadAudioPlaybackPolicy(s=>s?.source==='youtube',String),
  '@/services/youtube/YouTubeMusic':{isYouTubeSong:s=>s?.source==='youtube',rejectYouTubeStream:noop,youTubePlaybackErrorMessage:String,youTubePlaybackErrorDetails:String},
  '@/lib/logger':{logger:{error:(...args)=>errors.push(args),warn:noop,debug:noop}},
+...require('./helpers/load-ts-module.cjs').firebaseObservabilityStubs,
  '@/utils/timeFormatters':{toDurationSeconds:Number},'./audioTimeline':require('./helpers/audio-timeline-fixture.cjs')};
  function load(path){const module={exports:{}};vm.runInNewContext(ts.transpileModule(fs.readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,
  {module,exports:module.exports,setTimeout:(fn,ms)=>ms===800?0:setTimeout(fn,ms),clearTimeout,require:n=>{if(n in imports)return imports[n];throw new Error(n);}});return module.exports;}

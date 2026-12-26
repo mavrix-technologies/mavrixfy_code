@@ -43,7 +43,7 @@ function repositoryFixture({failDelete=false,failUpdate=false}={}){
  const api=load('src/services/liked-songs/likedSongsRepository.ts',{
  '@/lib/accountScope':{getAccountScope:()=>({accountId:'owner'})},'@/lib/firebase':{db:{}},
  '@/lib/firestore':{addLikedSongToFirestore:async()=>true,removeLikedSongFromFirestore:async()=>assert.fail('mapped unlike must remove all identities')},
- '@/lib/logger':{logger:{warn(){},error(){}}},'@react-native-async-storage/async-storage':{getItem:async()=>null,setItem:async(...args)=>cache.push(args)},
+ '@/lib/logger':{logger:{warn(){},error(){}}},...require('./helpers/load-ts-module.cjs').firebaseObservabilityStubs,'@react-native-async-storage/async-storage':{getItem:async()=>null,setItem:async(...args)=>cache.push(args)},
  'firebase/firestore':{collection:(_, ...parts)=>parts.join('/'),onSnapshot:(ref,fn)=>{listeners.push(fn);return()=>{};},doc:(_, ...parts)=>parts.join('/'),
  writeBatch:()=>({delete:ref=>deletes.push(ref),update:(ref,value)=>updates.push([ref,value]),commit:async()=>{if(failDelete||failUpdate)throw Error('offline');}})},
  './likedSongFormat':format,'./likedSongsStore':{useLikedSongsStore:store}});

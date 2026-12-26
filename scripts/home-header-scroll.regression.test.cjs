@@ -294,6 +294,7 @@ function homeFixture(topInset, platform = "ios") {
     "@/features/navigation/MainTabSwipeSurface": { MainTabSwipeSurface: "MainTabSwipeSurface" },
     "@/features/navigation/navSwipeContext": { useOptionalNavSwipe: () => null },
     "@/components/AppShowcaseModal": {}, "@/components/AdMobNativeVideo": { AdMobNativeVideo: "AdMobNativeVideo" }, "@/services/youtube/YouTubeMusic": { clearYouTubeHomeCache: () => { mode.events.push("clear"); }, clearYouTubeSearchCache: () => {} },
+    "@/lib/performance": { startPerfTrace: async () => ({ stop: async () => {} }) },
   };
   // These children do not participate in header measurement in this fixture.
   for (const name of ["FestivalHeaderBanner", "HomeAmbientBackdrop", "HomeArtistsSection", "HomeHorizontalSection", "homeDisplayText", "HomeQuickPicks", "HomeRecentlyPlayed", "HomeSkeletons", "HomeYouTubeContent"])

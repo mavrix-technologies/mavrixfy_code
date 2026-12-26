@@ -1,19 +1,47 @@
 type AnalyticsWriter = (name: string, params?: Record<string, unknown>) => void;
+type AnalyticsPropsWriter = (properties: Record<string, string | null>) => void;
+type AnalyticsUserIdWriter = (userId: string | null) => void;
 
-let writerPromise: Promise<AnalyticsWriter | null> | undefined;
+let analyticsClientsPromise: Promise<{
+  write: AnalyticsWriter;
+  setProps: AnalyticsPropsWriter;
+  setId: AnalyticsUserIdWriter;
+} | null> | undefined;
 
-export async function sendAnalyticsEvent(name: string, params?: Record<string, unknown>) {
-  writerPromise ??= (async (): Promise<AnalyticsWriter | null> => {
-    const [{ getAnalytics, isSupported, logEvent }, { default: app }] = await Promise.all([
-      import("firebase/analytics"),
-      import("./firebase"),
-    ]);
-    if (!(await isSupported())) return null;
+async function getWebAnalyticsClients() {
+  analyticsClientsPromise ??= (async () => {
+    try {
+      const [{ getAnalytics, isSupported, logEvent, setUserId, setUserProperties }, { default: app }] =
+        await Promise.all([import("firebase/analytics"), import("./firebase")]);
+      if (!(await isSupported())) return null;
 
-    const analytics = getAnalytics(app);
-    return (eventName, eventParams) => logEvent(analytics, eventName, eventParams);
+      const analytics = getAnalytics(app);
+      return {
+        write: (eventName: string, eventParams?: Record<string, unknown>) =>
+          logEvent(analytics, eventName, eventParams),
+        setProps: (properties: Record<string, string | null>) =>
+          setUserProperties(analytics, properties),
+        setId: (userId: string | null) => setUserId(analytics, userId),
+      };
+    } catch {
+      return null;
+    }
   })();
 
-  const write = await writerPromise;
-  write?.(name, params);
+  return analyticsClientsPromise;
+}
+
+export async function sendAnalyticsEvent(name: string, params?: Record<string, unknown>) {
+  const client = await getWebAnalyticsClients();
+  client?.write(name, params);
+}
+
+export async function setAnalyticsUserProperties(properties: Record<string, string | null>) {
+  const client = await getWebAnalyticsClients();
+  client?.setProps(properties);
+}
+
+export async function setAnalyticsUserId(userId: string | null) {
+  const client = await getWebAnalyticsClients();
+  client?.setId(userId);
 }

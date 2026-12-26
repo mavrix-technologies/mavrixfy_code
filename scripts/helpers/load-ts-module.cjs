@@ -2,6 +2,38 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 const ts = require("typescript");
 
+const firebaseObservabilityStubs = {
+  "@/lib/analytics": {
+    getCurrentScreenName: () => "unknown",
+    logEvent: () => {},
+    setUserProperties: () => {},
+    setUserId: () => {},
+    logAppOpen: () => {},
+    logSession: () => {},
+    logScreenView: () => {},
+    logLogin: () => {},
+    logSignUp: () => {},
+    logSongPlay: () => {},
+    logSongComplete: () => {},
+    logSearch: () => {},
+    logPlaylistCreate: () => {},
+    logLikeSong: () => {},
+    logSharePlaylist: () => {},
+    logMavAiQuery: () => {},
+    logNotificationOpen: () => {},
+  },
+  "@/lib/crashlytics": {
+    initCrashlytics: () => {},
+    recordNonFatalError: () => {},
+    triggerDebugTestCrash: async () => {},
+  },
+  "@/lib/performance": {
+    startPerfTrace: async () => ({ stop: async () => {} }),
+    startColdStartTrace: () => {},
+    stopColdStartTrace: () => {},
+  },
+};
+
 function loadTsModule(filePath, dependencies = {}, globals = {}) {
   const module = { exports: {} };
   const code = ts.transpileModule(fs.readFileSync(filePath, "utf8"), {
@@ -23,6 +55,7 @@ function loadTsModule(filePath, dependencies = {}, globals = {}) {
     ...globals,
     require: (name) => {
       if (name in dependencies) return dependencies[name];
+      if (name in firebaseObservabilityStubs) return firebaseObservabilityStubs[name];
       throw new Error(`Unexpected dependency: ${name}`);
     },
   });
@@ -63,6 +96,7 @@ function loadLyricsParser() {
 module.exports = {
   loadTsModule,
   countryPreferencesStub,
+  firebaseObservabilityStubs,
   apiUrlPolicy,
   stringUtils,
   loadVerifyJioSaavnMatch,

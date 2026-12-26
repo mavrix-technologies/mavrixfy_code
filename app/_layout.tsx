@@ -13,7 +13,10 @@ import { NetworkProvider } from "@/contexts/NetworkContext";
 import { PlayerProvider } from "@/contexts/PlayerContext";
 import { useScreenTracking } from "@/hooks/useScreenTracking";
 import { globalAddSongsSheetRef } from "@/lib/addSongsSheetRef";
-import { logAppOpen } from "@/lib/analytics";
+import { logAppOpen, logSession, setUserId, setUserProperties } from "@/lib/analytics";
+import { initCrashlytics, recordNonFatalError } from "@/lib/crashlytics";
+import { startColdStartTrace, stopColdStartTrace } from "@/lib/performance";
+import { useLibraryStore } from "@/features/library/store/libraryStore";
 import { GUEST_LOGIN_ENABLED } from "@/lib/authFeatures";
 import { logger } from "@/lib/logger";
 import { syncProfileCountryToLocal, useContentCountry } from "@/lib/countryPreferences";
@@ -29,7 +32,7 @@ import { maybeShowAppOpenAdOnResume, preloadAppOpenAd, showAppOpenAdOnColdStart 
 import { preloadInterstitialAd } from "@/services/ads/interstitialAdService";
 import { preloadRewardedAd } from "@/services/ads/rewardedAdService";
 import { YouTubePoTokenHost } from "@/services/youtube/YouTubePoTokenHost";
-import { checkAppVersion,registerForPushNotificationsAsync } from "@/services/notificationService";
+import { checkAppVersion, getInstalledAppVersion, registerForPushNotificationsAsync, setupNotificationResponseHandler } from "@/services/notificationService";
 import { showGlobalToast,subscribeGlobalToast,type ToastAction } from "@/utils/globalToast";
 import { runAfterIdle } from "@/utils/idleTask";
 import { Anton_400Regular } from "@expo-google-fonts/anton";
@@ -67,6 +70,9 @@ LogBox.ignoreLogs([
   "Unable to activate keep awake",
   "setBackgroundColorAsync",
 ]);
+
+initCrashlytics();
+startColdStartTrace();
 
 export const unstable_settings = { anchor: "(tabs)" };
 
@@ -206,9 +212,34 @@ function GlobalToast() {
 
 function useRootLayoutNavigation(launchComplete: boolean) {
   useScreenTracking();
-  const { replace: routerReplace } = useRouter();
+  const { push: routerPush, replace: routerReplace } = useRouter();
   const segments = useSegments();
   const { loading, isAuthenticated, isGuest, firebaseUser, user } = useAuth();
+  const totalPlaylists = useLibraryStore((s) => s.playlists.length);
+
+  useEffect(() => {
+    setUserId(firebaseUser?.uid ?? null);
+    const creationTime = firebaseUser?.metadata?.creationTime;
+    const signupDate = creationTime
+      ? new Date(creationTime).toISOString().slice(0, 10)
+      : undefined;
+    setUserProperties({
+      app_version: getInstalledAppVersion(),
+      ...(signupDate ? { signup_date: signupDate } : {}),
+      total_playlists: totalPlaylists,
+    });
+  }, [firebaseUser?.metadata?.creationTime, firebaseUser?.uid, totalPlaylists]);
+
+  useEffect(() => {
+    if (!launchComplete) return;
+    return setupNotificationResponseHandler((route) => {
+      try {
+        routerPush(route as any);
+      } catch {
+        // Ignore invalid deep-link route
+      }
+    });
+  }, [launchComplete, routerPush]);
   const { preference: localCountryPreference } = useContentCountry();
   const isAllowedGuest = GUEST_LOGIN_ENABLED && isGuest;
   const activeSegment = segments[0] as string;
@@ -489,12 +520,31 @@ export default function RootLayout() {
 
   useEffect(() => {
     if (!launchComplete) return;
+    stopColdStartTrace({ ads_enabled: launchSnapshot.allowLaunchAd });
     return runAfterIdle(() => {
       void initRemoteConfig();
       void logAppOpen();
+      void logSession("cold_start");
       void syncEqualizerWithNative();
     });
-  }, [launchComplete]);
+  }, [launchComplete, launchSnapshot.allowLaunchAd]);
+
+  useEffect(() => {
+    let lastBackgroundAt = 0;
+    let lastState = AppState.currentState;
+    const sub = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "background" || nextState === "inactive") {
+        if (lastState === "active") lastBackgroundAt = Date.now();
+      } else if (nextState === "active" && lastState !== "active") {
+        if (lastBackgroundAt > 0 && Date.now() - lastBackgroundAt >= 30_000) {
+          void logAppOpen();
+          void logSession("foreground");
+        }
+      }
+      lastState = nextState;
+    });
+    return () => sub.remove();
+  }, []);
 
   const [fontsLoaded, fontError] = useFonts({
     Inter_400Regular,
@@ -520,6 +570,7 @@ export default function RootLayout() {
   }, [fontsLoaded, fontError, fontDeadlineReached]);
 
   const handleError = useCallback((err: Error) => {
+    recordNonFatalError(err, "ui:ErrorBoundary");
     void hideNativeSplash("rootError");
     setError(err);
   }, []);

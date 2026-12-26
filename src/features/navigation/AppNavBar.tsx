@@ -126,7 +126,7 @@ export function AppNavBar({ hidden = false }: AppNavBarProps) {
     Colors.surface
   );
   const playerSectionBg = Colors.darkMode
-    ? artworkPalette.background || Colors.surface
+    ? artworkPalette.miniPlayerBg || artworkPalette.background || Colors.surface
     : lightMiniPalette.surfaceTint;
 
   const handleTabPress = useCallback(

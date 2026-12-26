@@ -1,6 +1,9 @@
 import { isYouTubeSong, peekYouTubeStream, rejectYouTubeStream, youTubePlaybackErrorMessage, youTubePlaybackErrorDetails } from "@/services/youtube/YouTubeMusic";
 import { getSettings } from "@/lib/storage";
 import { getAccountScope, isCurrentAccount } from "@/lib/accountScope";
+import { getCurrentScreenName, logSongPlay } from "@/lib/analytics";
+import { recordNonFatalError } from "@/lib/crashlytics";
+import { startPerfTrace } from "@/lib/performance";
 import { logger } from "@/lib/logger";
 import type { Song } from "@/lib/musicData";
 import * as ExpoAvPlayer from "@/services/audio/ExpoAvAdapter";
@@ -189,6 +192,9 @@ export function useAudioPlaybackCommands({
 
       const targetIndex = songIndexInQueue >= 0 ? songIndexInQueue : Math.max(0, q.findIndex((s) => s.id === song.id));
       const targetSong = q[targetIndex] || song;
+      const playStartTrace = startPerfTrace("song_play_start", {
+        provider: isYouTubeSong(targetSong) ? "youtube" : "catalog",
+      });
       const sameSong = currentSongRef.current?.id === targetSong.id;
       if (!internalFallbackInFlightRef.current) {
         youtubeStartupFallbackSongIdRef.current = null;
@@ -458,6 +464,13 @@ export function useAudioPlaybackCommands({
               await TrackPlayer!.play();
               consecutiveUnplayableSkipsRef.current = 0;
               prefetchAdjacentTrackStreams(q, targetIndex);
+              void playStartTrace.then((t) => t.stop(undefined, { outcome: "playing" }));
+              logSongPlay({
+                song_id: targetSong.id,
+                song_title: targetSong.title || "Unknown",
+                artist: targetSong.artist || "Unknown",
+                source_screen: getCurrentScreenName(),
+              });
             }
           });
 
@@ -467,9 +480,19 @@ export function useAudioPlaybackCommands({
           const shouldPlay = () => reqId === playRequestIdRef.current && isCurrentAccount(scope) && desiredPlayStateRef.current !== false;
           await ExpoAvPlayer.loadAndPlay(audioUrl, resolvedSong, shouldPlay, initialPos);
           consecutiveUnplayableSkipsRef.current = 0;
-          if (reqId === playRequestIdRef.current) prefetchAdjacentTrackStreams(q, targetIndex);
+          if (reqId === playRequestIdRef.current) {
+            prefetchAdjacentTrackStreams(q, targetIndex);
+            void playStartTrace.then((t) => t.stop(undefined, { outcome: "playing_expo_av" }));
+            logSongPlay({
+              song_id: targetSong.id,
+              song_title: targetSong.title || "Unknown",
+              artist: targetSong.artist || "Unknown",
+              source_screen: getCurrentScreenName(),
+            });
+          }
         }
       } catch (error) {
+        void playStartTrace.then((t) => t.stop(undefined, { outcome: "error" }));
         if (reqId !== playRequestIdRef.current) return;
         const failedStream = peekYouTubeStream(targetSong, undefined, true);
         // Only fall back on player startup/open failure after resolution returned a candidate,
@@ -571,6 +594,10 @@ export function useAudioPlaybackCommands({
             ? `[Player] playSong failed ${JSON.stringify({ songId: targetSong.id, message: notice, cause: youTubePlaybackErrorDetails(error), ...(extractionDiagnostics ? { diagnostics: extractionDiagnostics } : {}) })}`
             : "[Player] playSong failed", error);
         }
+        recordNonFatalError(error, "audio:playSong", {
+          songId: targetSong.id,
+          provider: isYouTubeSong(targetSong) ? "youtube" : "catalog",
+        });
         if (pendingPlayRequestRef.current?.id === reqId) {
           pendingPlayRequestRef.current = null;
         }
@@ -590,6 +617,7 @@ export function useAudioPlaybackCommands({
           error: nativeStartupTimedOut ? "Audio playback timed out. Tap Play to retry." : notice });
         if (!nativeStartupTimedOut) showPlaybackNotice(notice);
       } finally {
+        void playStartTrace.then((t) => t.stop());
         if (reqId === playRequestIdRef.current) {
           pendingPlayRequestRef.current = null;
           playbackLoadingRef.current = false;

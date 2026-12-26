@@ -207,9 +207,15 @@ export function NativeMiniPlayerOverlay({ inTabScreen = true, bottomOffset: bott
   const shellBgColor = useMemo(
     () =>
       Colors.darkMode
-        ? iosArtworkPalette.background || Colors.surface
+        ? iosArtworkPalette.miniPlayerBg || iosArtworkPalette.background || Colors.surface
         : lightIosPalette.surfaceTint,
-    [Colors.darkMode, Colors.surface, iosArtworkPalette.background, lightIosPalette.surfaceTint]
+    [
+      Colors.darkMode,
+      Colors.surface,
+      iosArtworkPalette.background,
+      iosArtworkPalette.miniPlayerBg,
+      lightIosPalette.surfaceTint,
+    ]
   );
 
   if (!activeSong) {
@@ -225,7 +231,7 @@ export function NativeMiniPlayerOverlay({ inTabScreen = true, bottomOffset: bott
     : Math.max(insets.bottom + 12, 16));
   const shellBorderColor = Colors.darkMode ? Colors.cardBorder : lightIosPalette.borderTint;
 
-  const glassBgColor = colorWithAlpha(shellBgColor, Colors.darkMode ? 0.45 : 0.68);
+  const glassBgColor = colorWithAlpha(shellBgColor, Colors.darkMode ? 0.62 : 0.68);
 
   return (
     <GestureDetector gesture={expandGesture}>

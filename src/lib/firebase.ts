@@ -4,6 +4,7 @@ import { getAuth,initializeAuth } from "firebase/auth";
 import { getFirestore, initializeFirestore, setLogLevel } from "firebase/firestore";
 import { getStorage } from "firebase/storage";
 import { Platform } from "react-native";
+import { initializeFirebaseAppCheck } from "./appCheck";
 import { getExpoExtra } from "./expoExtra";
 
 // Suppress transient WebChannel retry warnings in console
@@ -28,6 +29,9 @@ const firebaseConfig = {
 
 // Reuse existing app instance if already initialized (handles fast-refresh / module reloads)
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0];
+
+// Initialize native App Check before Auth/Firestore calls so tokens are available early (monitor mode).
+initializeFirebaseAppCheck();
 
 // initializeAuth throws if called a second time on the same app instance.
 // getAuth() returns the existing instance safely.

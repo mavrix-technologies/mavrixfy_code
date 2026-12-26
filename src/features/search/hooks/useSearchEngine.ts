@@ -7,6 +7,8 @@ import { useAppTopHeaderScrollElevation } from "@/components/AppTopHeader";
 import { useNetwork, useOnReconnect } from "@/contexts/NetworkContext";
 import { usePlayerRowActions } from "@/contexts/PlayerContext";
 import { FALLBACK_CONTENT_COUNTRY, getCountryDisplayName, useContentCountry } from "@/lib/countryPreferences";
+import { logSearch } from "@/lib/analytics";
+import { startPerfTrace } from "@/lib/performance";
 import { logger } from "@/lib/logger";
 import { getBestImageUrl, type Song } from "@/lib/musicData";
 import { searchRepository } from "@/lib/searchRepository";
@@ -110,9 +112,19 @@ export function useSearchEngine(params: { q?: string | string[]; name?: string |
     const controller = new AbortController();
     activeSearchAbortRef.current = controller;
     dispatch({ type: "SET_SEARCH_LOADING", loading: true });
+    const searchTrace = startPerfTrace("search_results_load", { filter: resultFilter });
+    let outcome = "error";
+    let resultsCount = 0;
     try {
       const results = await searchYouTubeMusic(searchQuery, resultFilter, controller.signal, country);
       if (!controller.signal.aborted) {
+        resultsCount =
+          results.songs.length +
+          results.artists.length +
+          results.playlists.length +
+          results.albums.length;
+        outcome = "youtube";
+        logSearch(searchQuery, resultsCount);
         dispatch({ type: "SEARCH_SUCCESS", results, displayQuery: searchQuery });
         // Silently warm sibling tabs in the background so swiping to Artists or
         // Playlists renders instantaneously from searchYouTubeMusic's cache.
@@ -141,6 +153,13 @@ export function useSearchEngine(params: { q?: string | string[]; name?: string |
         try {
           const retried = await searchYouTubeMusic(searchQuery, resultFilter, controller.signal, FALLBACK_CONTENT_COUNTRY);
           if (!controller.signal.aborted) {
+            resultsCount =
+              retried.songs.length +
+              retried.artists.length +
+              retried.playlists.length +
+              retried.albums.length;
+            outcome = "youtube_fallback_region";
+            logSearch(searchQuery, resultsCount);
             dispatch({ type: "SEARCH_SUCCESS", results: retried, displayQuery: searchQuery });
             return;
           }
@@ -160,6 +179,13 @@ export function useSearchEngine(params: { q?: string | string[]; name?: string |
           fallback.playlists.length > 0 ||
           fallback.albums.length > 0;
         if (hasFallbackResults) {
+          resultsCount =
+            fallback.songs.length +
+            fallback.artists.length +
+            fallback.playlists.length +
+            fallback.albums.length;
+          outcome = "catalog_fallback";
+          logSearch(searchQuery, resultsCount);
           dispatch({ type: "SEARCH_SUCCESS", results: fallback, displayQuery: searchQuery });
           return;
         }
@@ -167,8 +193,14 @@ export function useSearchEngine(params: { q?: string | string[]; name?: string |
         if (controller.signal.aborted) return;
         logger.warn("[Search] Fallback catalog search failed:", fallbackError);
       }
-      if (!controller.signal.aborted) dispatch({ type: "SEARCH_FAILED", displayQuery: searchQuery });
+      if (!controller.signal.aborted) {
+        outcome = "failed";
+        dispatch({ type: "SEARCH_FAILED", displayQuery: searchQuery });
+      }
     } finally {
+      void searchTrace.then((trace) =>
+        trace.stop({ results_count: resultsCount }, { outcome: controller.signal.aborted ? "aborted" : outcome })
+      );
       if (activeSearchAbortRef.current === controller) activeSearchAbortRef.current = null;
     }
   }, [cancelActiveSearchWork, country, resultFilter]);

@@ -9,6 +9,7 @@
  */
 
 import { IS_ANDROID,IS_IOS } from "@/constants/platform";
+import { logNotificationOpen } from "@/lib/analytics";
 import { getDeviceCountryCode } from "@/lib/countryPreferences";
 import { db } from "@/lib/firebase";
 import { logger } from "@/lib/logger";
@@ -320,4 +321,61 @@ export async function checkAppVersion(): Promise<AppVersionInfo | null> {
     logger.warn("[NotifService] Version check failed:", err);
     return null;
   }
+}
+
+const handledNotificationIds = new Set<string>();
+
+function resolveNotificationRoute(data: Record<string, unknown> | undefined): string | null {
+  if (!data) return null;
+  const raw =
+    (typeof data.screen === "string" && data.screen) ||
+    (typeof data.route === "string" && data.route) ||
+    (typeof data.deepLink === "string" && data.deepLink) ||
+    (typeof data.url === "string" && data.url) ||
+    (typeof data.link === "string" && data.link) ||
+    "";
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith("/")) return trimmed;
+  if (/^mavrixfy:\/\//i.test(trimmed)) {
+    const path = trimmed.replace(/^mavrixfy:\/\//i, "");
+    return path.startsWith("/") ? path : `/${path}`;
+  }
+  return `/${trimmed}`;
+}
+
+/**
+ * Tracks notification taps (`notification_open` with `campaign_id`) and forwards deep-link targets.
+ */
+export function setupNotificationResponseHandler(onNavigate: (route: string) => void): () => void {
+  const Notifications = getNotifications();
+  if (!Notifications) return () => {};
+
+  const handleResponse = (response: { notification?: { request?: { identifier?: string; content?: { data?: Record<string, unknown> } } } } | null | undefined) => {
+    const request = response?.notification?.request;
+    if (!request) return;
+    const id = request.identifier;
+    if (id && handledNotificationIds.has(id)) return;
+    if (id) handledNotificationIds.add(id);
+
+    const data = request.content?.data;
+    const campaignId = String(
+      data?.campaign_id ?? data?.campaignId ?? data?.campaign ?? data?.notificationId ?? "default"
+    );
+    logNotificationOpen(campaignId);
+
+    const route = resolveNotificationRoute(data);
+    if (route) {
+      onNavigate(route);
+    }
+  };
+
+  void Notifications.getLastNotificationResponseAsync?.()
+    .then(handleResponse)
+    .catch(() => {});
+
+  const subscription = Notifications.addNotificationResponseReceivedListener(handleResponse);
+  return () => {
+    subscription.remove();
+  };
 }

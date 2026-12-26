@@ -1,3 +1,4 @@
+import { logSharePlaylist } from "@/lib/analytics";
 import { useAppColors } from "@/contexts/AppearanceContext";
 import { extractArtworkColors,type ArtworkPalette } from "@/lib/colorExtractor";
 import { triggerImpact } from "@/lib/haptics";
@@ -24,6 +25,13 @@ buildShareMessage,
 DEFAULT_CARD_PALETTES,
 useStyles,
 } from "./share/shareModalStyles";
+
+function trackShareIfPlaylist(shareData: ShareSheetData) {
+  if (shareData.type !== "playlist") return;
+  const match = shareData.url?.match(/playlist\/([^/?#]+)/i);
+  const playlistId = match?.[1] || shareData.title;
+  logSharePlaylist(playlistId);
+}
 
 export const ShareModal = memo(function ShareModal() {
   const Colors = useAppColors();
@@ -82,6 +90,7 @@ export const ShareModal = memo(function ShareModal() {
   const handleCopyLink = useCallback(async () => {
     if (!data) return;
     void triggerImpact(Haptics.ImpactFeedbackStyle.Medium);
+    trackShareIfPlaylist(data);
     const linkToCopy = data.url || "https://mavrixtechnologies.online";
     await Clipboard.setStringAsync(linkToCopy);
     showGlobalToast("Link copied to clipboard!");
@@ -91,6 +100,7 @@ export const ShareModal = memo(function ShareModal() {
   const handleWhatsApp = useCallback(async () => {
     if (!data) return;
     void triggerImpact(Haptics.ImpactFeedbackStyle.Light);
+    trackShareIfPlaylist(data);
     const text = buildShareMessage(data);
     closeShareSheet();
 
@@ -109,6 +119,7 @@ export const ShareModal = memo(function ShareModal() {
   const handleInstagramStories = useCallback(async () => {
     if (!data) return;
     void triggerImpact(Haptics.ImpactFeedbackStyle.Light);
+    trackShareIfPlaylist(data);
     closeShareSheet();
 
     const linkToCopy = data.url || "https://mavrixtechnologies.online";
@@ -133,6 +144,7 @@ export const ShareModal = memo(function ShareModal() {
   const handleTelegram = useCallback(async () => {
     if (!data) return;
     void triggerImpact(Haptics.ImpactFeedbackStyle.Light);
+    trackShareIfPlaylist(data);
     const text = buildShareMessage(data);
     closeShareSheet();
 
@@ -151,6 +163,7 @@ export const ShareModal = memo(function ShareModal() {
   const handleMessages = useCallback(async () => {
     if (!data) return;
     void triggerImpact(Haptics.ImpactFeedbackStyle.Light);
+    trackShareIfPlaylist(data);
     const text = buildShareMessage(data);
     const smsUrl =
       Platform.OS === "ios"
@@ -169,6 +182,7 @@ export const ShareModal = memo(function ShareModal() {
   const handleSystemMore = useCallback(async () => {
     if (!data) return;
     void triggerImpact(Haptics.ImpactFeedbackStyle.Light);
+    trackShareIfPlaylist(data);
     const text = buildShareMessage(data);
     closeShareSheet();
 

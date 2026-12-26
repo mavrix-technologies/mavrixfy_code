@@ -21,6 +21,7 @@ test('clearing both histories follows pending writes and keeps other accounts in
   const storage = load('src/lib/storage.ts', {
     '@/services/audio/equalizerConfig': { FLAT_EQUALIZER: {} },
     '@/lib/logger': { logger: { error() { } } },
+    ...require('./helpers/load-ts-module.cjs').firebaseObservabilityStubs,
     '@/lib/smartAutoplayConfig': {},
     '@/utils/idleTask': {}, react: {}, 'react-native': {},
     './accountScope': { accountStorageKey: key => account + key, getAccountScope: () => ({ accountId: account }), isCurrentAccount: scope => scope.accountId === account },
@@ -111,6 +112,7 @@ function engineFixture() {
     '@/lib/musicData': {}, '@/lib/searchUtils': { normalizeText: s => s.toLowerCase() }, '@/services/youtube/YouTubeMusic': { clearYouTubeSearchCache: noop },
     '@/lib/countryPreferences': { FALLBACK_CONTENT_COUNTRY: 'US', getCountryDisplayName: c => c || 'United States', useContentCountry: () => ({ country: 'IN' }) },
     '@/lib/logger': { logger: { warn: noop, error: noop, info: noop } },
+    ...require('./helpers/load-ts-module.cjs').firebaseObservabilityStubs,
     '@/lib/searchRepository': { searchRepository: async () => empty },
     '@/lib/storage': { addSearchHistoryItem: async () => [], subscribeHistoryClear: () => noop }, '../types': { getRouteSearchQuery: () => '', normalizeRecentSearchLabel: s => s.trim(), normalizeSearchSuggestionList: s => s, getBrowseCategoriesForCountry: () => [], STITCH_BROWSE_CATEGORIES: [], toRecentSearchItems: s => s },
     './searchEngineReducer': reducer, '@/services/youtube/YouTubeMusic': {
@@ -279,6 +281,7 @@ test('cancelled API calls never retry or leak attempt timers', async () => {
   let calls = 0; const timers = new Set();
   const api = load('src/lib/api-config.ts', {
     'expo-constants': { expoConfig: {} }, 'react-native': { Platform: { OS: 'ios' } }, '@/lib/logger': { logger: { warn() { } } },
+    ...require('./helpers/load-ts-module.cjs').firebaseObservabilityStubs,
     './apiUrlPolicy': {
       DEFAULT_API_URL: 'https://primary.example',
       DEFAULT_API_BASE_URL: 'https://primary.example/api',

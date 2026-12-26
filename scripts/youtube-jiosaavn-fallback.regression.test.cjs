@@ -352,6 +352,7 @@ test("native YouTube PlaybackError and startup failure trigger single recovery t
       "react-native": { Platform: { OS: "android" }, AppState: { addEventListener: () => ({ remove: noop }) } },
       "@/lib/accountScope": { getAccountScope: () => ({ accountId: null, generation: 0 }), isCurrentAccount: () => true },
       "@/lib/logger": { logger: { warn: noop, error: noop } },
+      ...require("./helpers/load-ts-module.cjs").firebaseObservabilityStubs,
       "@/lib/storage": { getSettings: async () => ({ smartAutoplayEnabled: false }) },
       "@/services/audio/ExpoAvAdapter": {},
       "@/services/audio/PlaybackEngine": { updatePlaybackEngineSnapshot: noop },
@@ -782,6 +783,7 @@ test("fetchAppApi skips unreachable private dev hosts after first failure so lat
       if (name === "expo-constants") return { default: { expoConfig: {} }, expoConfig: {} };
       if (name === "react-native") return { Platform: { OS: "android" } };
       if (name === "@/lib/logger") return { logger: { warn() {} } };
+      if (name in require("./helpers/load-ts-module.cjs").firebaseObservabilityStubs) return require("./helpers/load-ts-module.cjs").firebaseObservabilityStubs[name];
       if (name === "./apiUrlPolicy") return apiUrlPolicy;
       throw new Error(`Unexpected import: ${name}`);
     },
@@ -865,6 +867,7 @@ test("unplayable YouTube/fallback tracks skip up to 4 times then stop instead of
       if (name === "@/lib/storage") return { getSettings: async () => ({}) };
       if (name === "@/lib/accountScope") return { getAccountScope: () => "guest", isCurrentAccount: () => true };
       if (name === "@/lib/logger") return { logger: { warn: noop, error: noop } };
+      if (name in require("./helpers/load-ts-module.cjs").firebaseObservabilityStubs) return require("./helpers/load-ts-module.cjs").firebaseObservabilityStubs[name];
       if (name === "@/services/audio/ExpoAvAdapter") return options.ExpoAvPlayer;
       if (name === "@/services/audio/PlaybackEngine") return { updatePlaybackEngineSnapshot: noop };
       if (name === "@/services/audio/PlayerPlaybackResolver") {

@@ -92,6 +92,8 @@ export interface ArtworkPalette {
   lyricsBg: string;
   /** Solid opaque sticky header background blended onto dark base */
   headerBg: string;
+  /** Rich solid mini-player surface derived from raw artwork hue/saturation */
+  miniPlayerBg?: string;
   /** Ambient 4-stop gradient stops ready for backdrop components */
   ambientGradient: ArtworkAmbientGradientStops;
 }
@@ -108,8 +110,8 @@ export function getArtworkAmbientGradientStops(
   baseColor: string
 ): ArtworkAmbientGradientStops {
   return [
-    colorWithAlpha(accent, 0.42, "rgba(20, 24, 32, 0.50)"),
-    colorWithAlpha(background, 0.65, "rgba(18, 22, 28, 0.50)"),
+    colorWithAlpha(accent, 0.48, "rgba(20, 24, 32, 0.50)"),
+    colorWithAlpha(background, 0.72, "rgba(18, 22, 28, 0.50)"),
     colorWithAlpha(baseColor, 0.9, baseColor),
     baseColor,
   ];
@@ -282,6 +284,7 @@ export const DEFAULT_ARTWORK_PALETTE: ArtworkPalette = {
   swatches: ["#141720", "#181A24", "#12141A", "#1C2028", "#0A0C12"],
   lyricsBg: "#24527A",
   headerBg: "#0A0C12",
+  miniPlayerBg: "#16181D",
   ambientGradient: [
     "rgba(20, 24, 32, 0.60)",
     "rgba(14, 16, 22, 0.85)",
@@ -296,7 +299,22 @@ export function getSpotifyMiniPlayerBg(
 ): string {
   const normalized = normalizeHexColor(color);
   if (!normalized) return defaultBg;
-  return transformToSeamlessBackground(normalized);
+  const r = parseInt(normalized.slice(1, 3), 16);
+  const g = parseInt(normalized.slice(3, 5), 16);
+  const b = parseInt(normalized.slice(5, 7), 16);
+  const { h, s, l } = rgbToHsl(r, g, b);
+
+  if (s < 0.08) {
+    const clampedL = Math.max(0.12, Math.min(0.20, l));
+    const rgb = hslToRgb(h, 0.04, clampedL);
+    return rgbToHex(rgb.r, rgb.g, rgb.b);
+  }
+
+  // Retain artwork hue and rich saturation while keeping white-text contrast readable.
+  const targetL = Math.max(0.16, Math.min(0.28, 0.14 + l * 0.22));
+  const targetS = Math.min(0.88, Math.max(0.22, s));
+  const rgb = hslToRgb(h, targetS, targetL);
+  return rgbToHex(rgb.r, rgb.g, rgb.b);
 }
 
 /**
@@ -318,18 +336,15 @@ export function transformToSeamlessBackground(hexColor: string): string {
 
   // Pure grayscale or near-neutral
   if (s < 0.08) {
-    const clampedL = Math.max(0.08, Math.min(0.14, l));
-    const rgb = hslToRgb(h, 0.03, clampedL);
+    const clampedL = Math.max(0.10, Math.min(0.18, l));
+    const rgb = hslToRgb(h, 0.04, clampedL);
     return rgbToHex(rgb.r, rgb.g, rgb.b);
   }
 
-  // Accurate dark background: Keep exact hue, keep saturation true to artwork,
-  // target rich dark lightness (0.09 - 0.16) so text contrast is 100% and background
-  // is solid, deep, and perfectly matches the artwork tone
-  let targetL = 0.09 + l * 0.12;
-  targetL = Math.max(0.08, Math.min(0.16, targetL));
-
-  const targetS = Math.min(0.85, s);
+  // Rich, visible dark background: retains artwork hue & saturation across all screens
+  // (Player, Home backdrop, Artist/Playlist headers, Share cards, Mini-player) while keeping white text contrast.
+  const targetL = Math.max(0.14, Math.min(0.28, 0.12 + l * 0.24));
+  const targetS = Math.min(0.88, Math.max(0.20, s));
   const darkRgb = hslToRgb(h, targetS, targetL);
   return rgbToHex(darkRgb.r, darkRgb.g, darkRgb.b);
 }
@@ -365,7 +380,7 @@ export function ensureDarkHexColor(
 }
 
 const COLOR_CACHE_MAX_ENTRIES = 200;
-const PALETTE_CACHE_VERSION = `v5:${Platform.OS}:${Constants.executionEnvironment === "storeClient" || Constants.appOwnership === "expo" ? "expo-go" : "native"}`;
+const PALETTE_CACHE_VERSION = `v6:${Platform.OS}:${Constants.executionEnvironment === "storeClient" || Constants.appOwnership === "expo" ? "expo-go" : "native"}`;
 const STORAGE_KEY_PALETTES = `@mavrixfy_palette_cache_${PALETTE_CACHE_VERSION}`;
 const paletteCache = new Map<string, ArtworkPalette>();
 const pendingRequests = new Map<string, Promise<ArtworkPalette>>();
@@ -449,7 +464,10 @@ export function createArtworkPalette(params: {
   rawMuted?: string;
   swatches?: string[];
 }): ArtworkPalette {
-  const background = transformToSeamlessBackground(params.rawDom);
+  const domStats = getColorStats(params.rawDom);
+  const backgroundSource =
+    domStats && domStats.s >= 0.10 ? params.rawDom : params.rawVib || params.rawDom;
+  const background = transformToSeamlessBackground(backgroundSource);
   const accent = transformToVibrantAccent(params.rawVib);
   const secondaryAccent = params.rawSec
     ? transformToVibrantAccent(params.rawSec)
@@ -459,6 +477,7 @@ export function createArtworkPalette(params: {
     : background;
   const lyricsBg = getSpotifyLyricsBg(accent, params.rawVib);
   const headerBg = getSolidHeaderColor(accent, background);
+  const miniPlayerBg = getSpotifyMiniPlayerBg(backgroundSource, background);
   const ambientGradient = getArtworkAmbientGradientStops(
     accent,
     background,
@@ -485,6 +504,7 @@ export function createArtworkPalette(params: {
     ],
     lyricsBg,
     headerBg,
+    miniPlayerBg,
     ambientGradient,
   };
 }
@@ -771,18 +791,18 @@ export function dedupeAndDarkenSwatches(
   const seen = new Set<string>();
 
   if (primaryBg) {
-    const dark = transformToSeamlessBackground(primaryBg);
-    result.push(dark);
-    seen.add(dark);
+    const surface = getSpotifyMiniPlayerBg(primaryBg);
+    result.push(surface);
+    seen.add(surface);
   }
 
   for (const raw of swatches) {
     const norm = normalizeHexColor(raw);
     if (!norm) continue;
-    const dark = transformToSeamlessBackground(norm);
-    if (!seen.has(dark)) {
-      result.push(dark);
-      seen.add(dark);
+    const surface = getSpotifyMiniPlayerBg(norm);
+    if (!seen.has(surface)) {
+      result.push(surface);
+      seen.add(surface);
     }
     if (result.length >= 5) break;
   }
@@ -889,7 +909,7 @@ function mapImageColorsToPalette(result: ImageColorsResult): ArtworkPalette {
   const secondaryAccent =
     sortedByVibrancy.length > 1 ? sortedByVibrancy[1].hex : bestAccent;
 
-  // Dominant color: prioritize dominant swatch if viable, fallback to darkMuted or darkVibrant
+  // Dominant color: prioritize dominant swatch if viable, otherwise exclude rejected dominant from fallback
   const domStats = getColorStats(result.dominant);
   const isGoodDominant =
     domStats &&
@@ -899,10 +919,10 @@ function mapImageColorsToPalette(result: ImageColorsResult): ArtworkPalette {
   const bestDominant = isGoodDominant
     ? result.dominant!
     : pickColor(
-        result.dominant,
         result.darkMuted,
         result.darkVibrant,
         result.muted,
+        result.vibrant,
         result.platform === "android" ? result.average : undefined
       ) ?? DEFAULT_ARTWORK_PALETTE.background;
 

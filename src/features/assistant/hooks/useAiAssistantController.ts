@@ -3,6 +3,7 @@ import { Alert, Keyboard, Platform, ScrollView, TextInput } from "react-native";
 import Constants from "expo-constants";
 import * as Haptics from "expo-haptics";
 import { useIsFocused } from "expo-router";
+import { logMavAiQuery, logPlaylistCreate } from "@/lib/analytics";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLikedSongs, usePlayerBrowse, usePlayerRowActions } from "@/contexts/PlayerContext";
 import { auth } from "@/lib/firebase";
@@ -415,6 +416,7 @@ export function useAiAssistantController() {
           getIdToken: auth.currentUser ? () => auth.currentUser!.getIdToken() : undefined,
           onProgress: (stage) => {
             if (controller.signal.aborted || abortRef.current !== controller) return;
+        logMavAiQuery("text", resolvedSongs.length);
             setMessages((prev) =>
               prev.map((msg) =>
                 msg.id === assistantId && msg.isLoading ? { ...msg, stage } : msg
@@ -424,6 +426,7 @@ export function useAiAssistantController() {
         });
 
         if (controller.signal.aborted || abortRef.current !== controller) return;
+        logMavAiQuery("text", resolvedSongs.length);
 
         setMessages((prev) =>
           prev.map((msg) =>
@@ -648,6 +651,7 @@ export function useAiAssistantController() {
         saveSongs.map((song) => addSongToFirestorePlaylist(created.id, song))
       );
       setSaveModalOpen(false);
+      logPlaylistCreate(cleanTitle, saveSongs.length);
       showGlobalToast(`Saved "${cleanTitle}"`);
       void maybeShowInterstitialAd();
     } catch {

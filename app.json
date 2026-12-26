@@ -10,7 +10,7 @@
     "ios": {
       "scheme": "mavrixfy",
       "supportsTablet": true,
-      "icon": "./assets/images/mavrixfy_icon.png",
+      "icon": "./assets/Mavrixfy.icon",
       "bundleIdentifier": "com.mavrixfy.app",
       "buildNumber": "37002",
       "runtimeVersion": "3.7.0-37002-sdk58-native-player3-audio-details1-playlist-region1-artwork1-analytics1-deps20261224",
@@ -114,6 +114,9 @@
         "@react-native-firebase/analytics",
         { "ios": { "withoutAdIdSupport": true } }
       ],
+      "@react-native-firebase/crashlytics",
+      "@react-native-firebase/perf",
+      "@react-native-firebase/app-check",
       "expo-router",
       "expo-localization",
       [

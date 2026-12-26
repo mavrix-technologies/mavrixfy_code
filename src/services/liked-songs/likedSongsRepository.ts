@@ -1,4 +1,5 @@
 import { getAccountScope } from "@/lib/accountScope";
+import { logLikeSong } from "@/lib/analytics";
 import { db } from "@/lib/firebase";
 import { addLikedSongToFirestore,removeLikedSongFromFirestore } from "@/lib/firestore";
 import { logger } from "@/lib/logger";
@@ -228,6 +229,7 @@ async function performToggleLike(userId: string | null | undefined, song: Song, 
   // 1. Instant local UI update
   if (willBeLiked) {
     useLikedSongsStore.getState().addSongOptimistic(song);
+    logLikeSong(songId);
   } else {
     useLikedSongsStore.getState().removeSongOptimistic(songId);
   }

@@ -45,6 +45,9 @@
     "@react-native-async-storage/async-storage": "2.2.0",
     "@react-native-firebase/analytics": "^27.2.0",
     "@react-native-firebase/app": "^27.2.0",
+    "@react-native-firebase/app-check": "^27.2.0",
+    "@react-native-firebase/crashlytics": "^27.2.0",
+    "@react-native-firebase/perf": "^27.2.0",
     "@react-native-google-signin/google-signin": "^17.0.0",
     "@react-native-picker/picker": "2.11.4",
     "@react-navigation/native": "^7.5.5",
@@ -122,6 +125,7 @@
     "esbuild": "0.28.2",
     "eslint": "^10.17.0",
     "eslint-config-expo": "~58.0.4",
+    "icon-composer-mcp": "^1.1.1",
     "patch-package": "^8.0.1",
     "sharp": "^0.35.6",
     "typescript": "~6.0.3"

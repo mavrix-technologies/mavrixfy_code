@@ -1,3 +1,5 @@
+import { recordNonFatalError } from "@/lib/crashlytics";
+
 /**
  * Shared asynchronous helper utilities.
  * Consolidated to eliminate exact duplicate timeout logic across network providers.
@@ -33,9 +35,25 @@ export async function fetchWithTimeout(url: string, options: RequestInit = {}, t
 
 /** Fetch JSON with a real request deadline. Errors stay distinct from empty results. */
 export async function fetchJsonStrict<T>(url: string, signal?: AbortSignal, timeoutMs = 8000): Promise<T> {
-  const response = await fetchWithTimeout(url, { signal, headers: { Accept: "application/json" } }, timeoutMs);
-  if (!response.ok) throw new Error(`Request failed (${response.status})`);
-  return (await response.json()) as T;
+  try {
+    const response = await fetchWithTimeout(url, { signal, headers: { Accept: "application/json" } }, timeoutMs);
+    if (!response.ok) {
+      const err = new Error(`Request failed (${response.status})`);
+      recordNonFatalError(err, "api:fetchJsonStrict", {
+        endpoint: url.split("?")[0].slice(0, 100),
+        status: response.status,
+      });
+      throw err;
+    }
+    return (await response.json()) as T;
+  } catch (err) {
+    if (!(err instanceof Error && err.name === "AbortError") && !signal?.aborted) {
+      recordNonFatalError(err, "api:fetchJsonStrict", {
+        endpoint: url.split("?")[0].slice(0, 100),
+      });
+    }
+    throw err;
+  }
 }
 
 export async function fetchJson<T = any>(url: string, signal?: AbortSignal): Promise<T | null> {

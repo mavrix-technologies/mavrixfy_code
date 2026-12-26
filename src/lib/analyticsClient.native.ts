@@ -1,27 +1,51 @@
-import { NativeModules, TurboModuleRegistry } from "react-native";
+import { hasNativeFirebaseApp } from "./nativeFirebase";
 
 let analyticsModule: Promise<typeof import("@react-native-firebase/analytics")> | undefined;
 let unavailable = false;
 
-function hasNativeFirebaseApp(): boolean {
+async function getNativeAnalytics() {
+  if (unavailable || !hasNativeFirebaseApp()) {
+    unavailable = true;
+    return null;
+  }
   try {
-    return Boolean(TurboModuleRegistry.get("NativeRNFBTurboApp") ?? NativeModules.RNFBAppModule);
+    analyticsModule ??= import("@react-native-firebase/analytics");
+    return await analyticsModule;
   } catch {
-    return false;
+    unavailable = true;
+    analyticsModule = undefined;
+    return null;
   }
 }
 
 export async function sendAnalyticsEvent(name: string, params?: Record<string, unknown>) {
-  if (unavailable || !hasNativeFirebaseApp()) {
-    unavailable = true;
-    return;
-  }
+  const mod = await getNativeAnalytics();
+  if (!mod) return;
   try {
-    analyticsModule ??= import("@react-native-firebase/analytics");
-    const { getAnalytics } = await analyticsModule;
-    await getAnalytics().logEvent(name, params);
+    await mod.getAnalytics().logEvent(name, params);
   } catch {
-    unavailable = true;
-    analyticsModule = undefined;
+    // Keep analytics non-fatal.
+  }
+}
+
+export async function setAnalyticsUserProperties(properties: Record<string, string | null>) {
+  const mod = await getNativeAnalytics();
+  if (!mod) return;
+  try {
+    const analytics = mod.getAnalytics();
+    await mod.setUserProperties(analytics, properties);
+  } catch {
+    // Keep analytics non-fatal.
+  }
+}
+
+export async function setAnalyticsUserId(userId: string | null) {
+  const mod = await getNativeAnalytics();
+  if (!mod) return;
+  try {
+    const analytics = mod.getAnalytics();
+    await mod.setUserId(analytics, userId);
+  } catch {
+    // Keep analytics non-fatal.
   }
 }

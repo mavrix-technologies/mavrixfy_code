@@ -1,6 +1,8 @@
 import { getSettings } from "@/lib/storage";
 import { getAccountScope, isCurrentAccount } from "@/lib/accountScope";
 import { isYouTubeSong, peekYouTubeStream, rejectYouTubeStream } from "@/services/youtube/YouTubeMusic";
+import { logSongComplete } from "@/lib/analytics";
+import { recordNonFatalError } from "@/lib/crashlytics";
 import { logger } from "@/lib/logger";
 import type { Song } from "@/lib/musicData";
 import { updatePlaybackEngineSnapshot } from "@/services/audio/PlaybackEngine";
@@ -471,6 +473,10 @@ export function useAudioSyncListeners({
         // The native source owns reconnects. A terminal error must not trigger
         // a second retry loop that competes with its queue/selection generation.
         logger.error("[Player] PlaybackError event", error);
+        recordNonFatalError(error?.message || error || "PlaybackError", "audio:PlaybackError", {
+          trackId: failedSong?.id || error?.trackId,
+          code: error?.code,
+        });
         const errorMsg = error?.message || error?.code || "Playback failed";
         pendingPlayRequestRef.current = null;
         desiredPlayStateRef.current = false;
@@ -562,6 +568,16 @@ export function useAudioSyncListeners({
         if (!wantsPlayback() || playbackLoadingRef.current || pendingPlayRequestRef.current) return;
         if (event?.trackId && (event.trackId !== currentSongRef.current?.id ||
           (isNativeQueueSyncedRef?.current && typeof event.index === "number" && event.index !== queueIndexRef.current))) return;
+        const completedSong = currentSongRef.current;
+        if (completedSong?.id && !event?.premature) {
+          const listenDuration = Math.max(0, Math.round(event?.position ?? positionSecondsRef.current ?? 0));
+          if (listenDuration > 0) {
+            logSongComplete({
+              song_id: completedSong.id,
+              listen_duration_seconds: listenDuration,
+            });
+          }
+        }
         const endedSong = currentSongRef.current;
         // Premature remote EOF must recover the interrupted song in place instead of advancing the queue.
         if (event?.premature && endedSong) {
