@@ -7,6 +7,8 @@ jobs:
     steps:
       - name: Clone Mavrixfy Store
         run: git clone --recurse-submodules --branch develop https://github.com/mavrix-technologies/Mavrixfy-Store.git store
+      - name: Install ldid
+        run: brew install ldid
       - name: Build unsigned IPA
         working-directory: store
         run: make build fakesign ipa
