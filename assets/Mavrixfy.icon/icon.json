@@ -4,28 +4,59 @@
       "layers": [
         {
           "image-name": "foreground.svg",
-          "name": "glyph",
+          "name": "waveform",
           "glass": true,
           "position": {
-            "scale": 1.35,
+            "scale": 1.0,
             "translation-in-points": [
               0,
               0
             ]
-          }
+          },
+          "image-name-specializations": [
+            {
+              "value": "foreground.svg"
+            },
+            {
+              "appearance": "tinted",
+              "value": "foreground-tinted.svg"
+            }
+          ]
         }
       ],
-      "name": "Foreground",
+      "name": "Waveform",
       "specular": true,
       "shadow": {
         "kind": "layer-color",
-        "opacity": 0.5
+        "opacity": 0.35
       },
       "blur-material": null,
       "translucency": {
         "enabled": true,
-        "value": 0.35
-      }
+        "value": 0.25
+      },
+      "shadow-specializations": [
+        {
+          "value": {
+            "kind": "layer-color",
+            "opacity": 0.35
+          }
+        },
+        {
+          "appearance": "dark",
+          "value": {
+            "kind": "layer-color",
+            "opacity": 0.5
+          }
+        },
+        {
+          "appearance": "tinted",
+          "value": {
+            "kind": "neutral",
+            "opacity": 0.3
+          }
+        }
+      ]
     }
   ],
   "supported-platforms": {
@@ -37,19 +68,19 @@
   "fill-specializations": [
     {
       "value": {
-        "solid": "srgb:0.06275,0.07843,0.10196,1.00000"
+        "solid": "srgb:0.96078,0.96863,0.98039,1.00000"
       }
     },
     {
       "appearance": "dark",
       "value": {
-        "solid": "srgb:0.02745,0.03529,0.05098,1.00000"
+        "solid": "srgb:0.01961,0.02745,0.03922,1.00000"
       }
     },
     {
       "appearance": "tinted",
       "value": {
-        "solid": "srgb:0.06275,0.07843,0.10196,1.00000"
+        "solid": "srgb:0.03922,0.05098,0.07059,1.00000"
       }
     }
   ]

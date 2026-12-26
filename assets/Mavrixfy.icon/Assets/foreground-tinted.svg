@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Mavrixfy Tinted</title>
+  <g id="waveform">
+    <rect x="153" y="420" width="47" height="176" rx="23.5" fill="#FFFFFF"/>
+    <rect x="228" y="342" width="47" height="340" rx="23.5" fill="#FFFFFF"/>
+    <rect x="302" y="246" width="46" height="532" rx="23" fill="#FFFFFF"/>
+    <rect x="375" y="359" width="47" height="255" rx="23.5" fill="#FFFFFF"/>
+    <rect x="450" y="435" width="47" height="223" rx="23.5" fill="#FFFFFF"/>
+    <rect x="534" y="435" width="47" height="225" rx="23.5" fill="#FFFFFF"/>
+    <rect x="608" y="359" width="47" height="249" rx="23.5" fill="#FFFFFF"/>
+    <rect x="680" y="246" width="47" height="532" rx="23.5" fill="#FFFFFF"/>
+    <rect x="752" y="342" width="46" height="339" rx="23" fill="#FFFFFF"/>
+    <rect x="824" y="430" width="47" height="167" rx="23.5" fill="#FFFFFF"/>
+  </g>
+</svg>
