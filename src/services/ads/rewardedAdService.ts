@@ -10,67 +10,177 @@ import {
   tryAcquireFullScreenAd,
   type GoogleMobileAdsModule,
 } from "@/lib/googleMobileAds";
-import { logger } from "@/lib/logger";
+import { logAdEvent, reportAdLoadFailure } from "./adDiagnostics";
 
 export type RewardResult = "earned" | "unavailable" | "cancelled" | "failed";
 
+const REWARDED_EXPIRY_MS = 60 * 60 * 1000;
+const REWARDED_WAIT_TIMEOUT_MS = 10_000;
+
 type LoadedRewarded = ReturnType<GoogleMobileAdsModule["RewardedAd"]["createForAdRequest"]>;
 
-let preloadedAd: LoadedRewarded | null = null;
-let preloading = false;
-let cleanupPreload: (() => void) | null = null;
+let currentAd: LoadedRewarded | null = null;
+let loadedAt = 0;
+let isLoading = false;
+let cleanupListeners: (() => void) | null = null;
+const waiters = new Set<(ready: boolean) => void>();
 
-function clearPreloaded(): void {
-  cleanupPreload?.();
-  cleanupPreload = null;
-  preloadedAd = null;
+function notifyWaiters(ready: boolean): void {
+  waiters.forEach((cb) => cb(ready));
+  waiters.clear();
 }
 
-/** Preload one rewarded video ad so downloads / quality unlocks play immediately. */
+function destroyHeldAd(): void {
+  cleanupListeners?.();
+  cleanupListeners = null;
+  const held = currentAd;
+  currentAd = null;
+  loadedAt = 0;
+  isLoading = false;
+  if (held) {
+    try {
+      held.destroy();
+    } catch {
+      // Ignore already-destroyed errors.
+    }
+  }
+}
+
+function isAdAvailable(now = Date.now()): boolean {
+  if (!currentAd || loadedAt <= 0) return false;
+  if (now - loadedAt >= REWARDED_EXPIRY_MS || !currentAd.loaded) {
+    destroyHeldAd();
+    return false;
+  }
+  return true;
+}
+
+/** Preload one rewarded video ad using the official direct RewardedAd API (no retry storms). */
 export async function preloadRewardedAd(): Promise<void> {
-  if (preloading || preloadedAd) return;
+  if (isLoading || isAdAvailable()) return;
   const ads = getGoogleMobileAdsModule();
   if (!ads || !AD_UNITS.REWARDED) return;
 
-  preloading = true;
+  isLoading = true;
   try {
     await initializeMobileAds();
     if (!canRequestAds()) {
-      preloading = false;
+      isLoading = false;
+      notifyWaiters(false);
       return;
     }
 
+    destroyHeldAd();
+    isLoading = true;
     const ad = ads.RewardedAd.createForAdRequest(AD_UNITS.REWARDED, getAdRequestOptions());
-    const subs: (() => void)[] = [];
-    const unsubscribeAll = () => subs.splice(0).forEach((fn) => fn());
+    currentAd = ad;
 
-    subs.push(
-      ad.addAdEventListener(ads.RewardedAdEventType.LOADED, () => {
-        preloadedAd = ad;
-        preloading = false;
-      })
-    );
-    subs.push(
-      ad.addAdEventListener(ads.AdEventType.ERROR, () => {
-        unsubscribeAll();
-        if (preloadedAd === ad) clearPreloaded();
-        preloading = false;
-      })
-    );
-    subs.push(
-      ad.addAdEventListener(ads.AdEventType.PAID, (event) => {
-        if (event && typeof event === "object" && "value" in event) {
-          recordAdPaidEvent("rewarded", AD_UNITS.REWARDED, event as { currency: string; precision: number; value: number });
-        }
-      })
-    );
+    cleanupListeners = ad.addAdEventsListener(({ type, payload }) => {
+      if (currentAd !== ad) return;
+      switch (type) {
+        case ads.RewardedAdEventType.LOADED:
+          loadedAt = Date.now();
+          isLoading = false;
+          logAdEvent("rewarded", `Loaded unit=${AD_UNITS.REWARDED}`);
+          notifyWaiters(true);
+          break;
+        case ads.AdEventType.PAID:
+          if (payload && typeof payload === "object" && "value" in payload) {
+            recordAdPaidEvent("rewarded", AD_UNITS.REWARDED, payload as { currency: string; precision: number; value: number });
+          }
+          break;
+        case ads.AdEventType.ERROR:
+          reportAdLoadFailure("rewarded", AD_UNITS.REWARDED, payload);
+          destroyHeldAd();
+          notifyWaiters(false);
+          break;
+        default:
+          break;
+      }
+    });
 
-    cleanupPreload = unsubscribeAll;
+    logAdEvent("rewarded", `Loading unit=${AD_UNITS.REWARDED}`);
     ad.load();
   } catch (error) {
-    logger.warn("[Ads] Rewarded preload failed:", error);
-    preloading = false;
+    reportAdLoadFailure("rewarded", AD_UNITS.REWARDED, error);
+    destroyHeldAd();
+    notifyWaiters(false);
   }
+}
+
+function waitForLoad(timeoutMs: number): Promise<boolean> {
+  if (isAdAvailable()) return Promise.resolve(true);
+  return new Promise<boolean>((resolve) => {
+    let done = false;
+    const finish = (ready: boolean) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      waiters.delete(finish);
+      resolve(ready);
+    };
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    waiters.add(finish);
+    if (!isLoading) void preloadRewardedAd();
+  });
+}
+
+async function presentHeldAd(): Promise<RewardResult> {
+  if (!isAdAvailable() || !currentAd) return "unavailable";
+  if (!tryAcquireFullScreenAd()) return "cancelled";
+
+  const ads = getGoogleMobileAdsModule();
+  if (!ads) {
+    releaseFullScreenAd(false);
+    return "unavailable";
+  }
+
+  const ad = currentAd;
+  cleanupListeners?.();
+  cleanupListeners = null;
+  currentAd = null;
+  loadedAt = 0;
+
+  return await new Promise<RewardResult>((resolve) => {
+    let finished = false;
+    let earned = false;
+    let unsubscribe: (() => void) | null = null;
+    const finish = (result: RewardResult) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(guardTimer);
+      unsubscribe?.();
+      try {
+        ad.destroy();
+      } catch {
+        // Ignore already-destroyed errors.
+      }
+      releaseFullScreenAd(result === "earned" || result === "cancelled");
+      void preloadRewardedAd();
+      resolve(result);
+    };
+
+    const guardTimer = setTimeout(() => finish(earned ? "earned" : "failed"), 180_000);
+    unsubscribe = ad.addAdEventsListener(({ type, payload }) => {
+      if (type === ads.AdEventType.OPENED) {
+        logAdEvent("rewarded", "Shown");
+      } else if (type === ads.RewardedAdEventType.EARNED_REWARD) {
+        earned = true;
+      } else if (type === ads.AdEventType.CLOSED) {
+        finish(earned ? "earned" : "cancelled");
+      } else if (type === ads.AdEventType.ERROR) {
+        reportAdLoadFailure("rewarded_show", AD_UNITS.REWARDED, payload);
+        finish("failed");
+      }
+    });
+
+    void Promise.resolve()
+      .then(() => ad.show())
+      .catch((error) => {
+        reportAdLoadFailure("rewarded_show", AD_UNITS.REWARDED, error);
+        finish("failed");
+      });
+  });
 }
 
 export async function runRewardedAd(): Promise<RewardResult> {
@@ -79,94 +189,7 @@ export async function runRewardedAd(): Promise<RewardResult> {
   const ads = getGoogleMobileAdsModule();
   if (!ads || !AD_UNITS.REWARDED) return "unavailable";
 
-  // Fast path: show preloaded rewarded ad immediately.
-  if (preloadedAd) {
-    if (!tryAcquireFullScreenAd()) return "cancelled";
-    const ad = preloadedAd;
-    clearPreloaded();
-    return await new Promise<RewardResult>((resolve) => {
-      let finished = false;
-      let earned = false;
-      const subs: (() => void)[] = [];
-      const guardTimer = setTimeout(() => finish(earned ? "earned" : "failed"), 180000);
-      const finish = (result: RewardResult) => {
-        if (finished) return;
-        finished = true;
-        clearTimeout(guardTimer);
-        subs.splice(0).forEach((fn) => fn());
-        releaseFullScreenAd(result === "earned" || result === "cancelled");
-        void preloadRewardedAd();
-        resolve(result);
-      };
-      subs.push(ad.addAdEventListener(ads.RewardedAdEventType.EARNED_REWARD, () => { earned = true; }));
-      subs.push(ad.addAdEventListener(ads.AdEventType.CLOSED, () => finish(earned ? "earned" : "cancelled")));
-      subs.push(ad.addAdEventListener(ads.AdEventType.ERROR, () => finish("failed")));
-      void Promise.resolve()
-        .then(() => ad.show())
-        .catch((error) => {
-          logger.warn("[Ads] Preloaded rewarded ad show() failed", error);
-          finish("failed");
-        });
-    });
-  }
-
-  if (!tryAcquireFullScreenAd()) return "cancelled";
-  try {
-    return await new Promise<RewardResult>((resolve) => {
-      let finished = false;
-      let earned = false;
-      const subscriptions: (() => void)[] = [];
-      let timer: ReturnType<typeof setTimeout>;
-      const finish = (result: RewardResult) => {
-        if (finished) return;
-        finished = true;
-        clearTimeout(timer);
-        subscriptions.splice(0).forEach((unsubscribe) => unsubscribe());
-        releaseFullScreenAd(result === "earned" || result === "cancelled");
-        void preloadRewardedAd();
-        resolve(result);
-      };
-      timer = setTimeout(() => finish("failed"), 10000);
-      void (async () => {
-        try {
-          await initializeMobileAds();
-          if (finished || !canRequestAds()) {
-            finish("unavailable");
-            return;
-          }
-          const ad = ads.RewardedAd.createForAdRequest(AD_UNITS.REWARDED, getAdRequestOptions());
-          subscriptions.push(
-            ad.addAdEventListener(ads.RewardedAdEventType.LOADED, () => {
-              if (finished) return;
-              clearTimeout(timer);
-              timer = setTimeout(() => finish(earned ? "earned" : "failed"), 180000);
-              void Promise.resolve()
-                .then(() => ad.show())
-                .catch((error) => {
-                  logger.warn("[Ads] Rewarded ad could not be shown", error);
-                  finish("failed");
-                });
-            })
-          );
-          subscriptions.push(
-            ad.addAdEventListener(ads.AdEventType.PAID, (event) => {
-              if (event && typeof event === "object" && "value" in event) {
-                recordAdPaidEvent("rewarded", AD_UNITS.REWARDED, event as { currency: string; precision: number; value: number });
-              }
-            })
-          );
-          subscriptions.push(ad.addAdEventListener(ads.RewardedAdEventType.EARNED_REWARD, () => { earned = true; }));
-          subscriptions.push(ad.addAdEventListener(ads.AdEventType.CLOSED, () => finish(earned ? "earned" : "cancelled")));
-          subscriptions.push(ad.addAdEventListener(ads.AdEventType.ERROR, () => finish("failed")));
-          ad.load();
-        } catch (error) {
-          logger.warn("[Ads] Rewarded ad request failed", error);
-          finish("failed");
-        }
-      })();
-    });
-  } catch {
-    releaseFullScreenAd(false);
-    return "failed";
-  }
+  if (isAdAvailable()) return presentHeldAd();
+  const ready = await waitForLoad(REWARDED_WAIT_TIMEOUT_MS);
+  return ready ? presentHeldAd() : "failed";
 }

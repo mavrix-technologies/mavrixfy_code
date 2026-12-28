@@ -1,6 +1,6 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Image } from "expo-image";
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
 import AdMobBanner from "@/components/AdMobBanner";
@@ -11,142 +11,120 @@ import {
   useCanRequestAds,
   getAdRequestOptions,
   getGoogleMobileAdsModule,
-
   recordAdPaidEvent,
-  type GoogleNativeAd,
+  type GoogleMobileAdsModule,
 } from "@/lib/googleMobileAds";
-import { logger } from "@/lib/logger";
+import { logAdEvent, reportAdLoadFailure } from "@/services/ads/adDiagnostics";
 
 const NATIVE_VIDEO_AD_UNIT_ID = AD_UNITS.NATIVE_VIDEO;
-const NATIVE_VIDEO_RETRY_COOLDOWN_MS = 20_000;
-let lastNativeVideoFailureAt = 0;
 const APP_BRAND_ICON = require("../../assets/images/mavrixfy_icon.png");
 
 interface AdMobNativeVideoProps {
   loadDelayMs?: number;
   horizontalMargin?: number;
   showDevPreview?: boolean;
-  /** Fall back to an inline adaptive banner when NativeAd has no fill (prevents $0 slots). */
+  /** Fall back to an inline adaptive banner when NativeAd has no fill. */
   fallbackToBanner?: boolean;
 }
 
-const AdMobNativeVideo = memo(function AdMobNativeVideo({
-  loadDelayMs = 0,
-  horizontalMargin = 16,
-  showDevPreview = false,
-  fallbackToBanner = true,
-}: AdMobNativeVideoProps) {
-  const allowed = useCanRequestAds();
-  const isAppActive = useAppIsActive();
-  const Colors = useAppColors();
+function DevNativePreview({
+  horizontalMargin,
+}: {
+  horizontalMargin: number;
+}) {
   const styles = useStyles();
-  const [nativeAd, setNativeAd] = useState<GoogleNativeAd | null>(null);
-  const [adLoaded, setAdLoaded] = useState(false);
-  const [adError, setAdError] = useState(false);
-
-  useEffect(() => {
-    if (!allowed || !isAppActive) return;
-    if (lastNativeVideoFailureAt > 0 && Date.now() - lastNativeVideoFailureAt < NATIVE_VIDEO_RETRY_COOLDOWN_MS) {
-      setAdError(true);
-      return;
-    }
-    setAdError(false);
-    setNativeAd(null);
-    let active = true;
-    let loadedAd: GoogleNativeAd | null = null;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-
-    const loadNativeVideoAd = async () => {
-      try {
-        const adsModule = getGoogleMobileAdsModule();
-        if (!adsModule || !NATIVE_VIDEO_AD_UNIT_ID) {
-          if (active) setAdError(true);
-          return;
-        }
-
-        const { NativeAd, NativeAdEventType } = adsModule;
-        const ad = await NativeAd.createForAdRequest(NATIVE_VIDEO_AD_UNIT_ID, {
-          ...getAdRequestOptions(),
-          startVideoMuted: true,
-        });
-
-        if (!active) {
-          ad.destroy();
-          return;
-        }
-
-        ad.addAdEventListener(NativeAdEventType.PAID, (event) => {
-          recordAdPaidEvent("native_video", NATIVE_VIDEO_AD_UNIT_ID, event);
-        });
-
-        lastNativeVideoFailureAt = 0;
-        loadedAd = ad;
-        setNativeAd(ad);
-        setAdLoaded(true);
-      } catch (err) {
-        logger.warn("[Ads] Failed to load native video ad:", err);
-        lastNativeVideoFailureAt = Date.now();
-        if (active) setAdError(true);
-      }
-    };
-
-    if (loadDelayMs <= 0) {
-      void loadNativeVideoAd();
-    } else {
-      timer = setTimeout(loadNativeVideoAd, loadDelayMs);
-    }
-
-    return () => {
-      active = false;
-      if (timer) clearTimeout(timer);
-      if (loadedAd) {
-        loadedAd.removeAllAdEventListeners();
-        loadedAd.destroy();
-      }
-    };
-  }, [loadDelayMs, allowed, isAppActive]);
-
-  const adsModule = nativeAd ? getGoogleMobileAdsModule() : null;
-
-  if (!allowed || adError || !NATIVE_VIDEO_AD_UNIT_ID || !nativeAd || !adsModule || !adLoaded) {
-    if (__DEV__ && showDevPreview && !adError) {
-      return (
-        <View style={[styles.container, { marginHorizontal: horizontalMargin }]}>
-          <View style={[styles.mediaView, styles.devPreviewMedia]}>
-            <View style={styles.devPreviewBadge}>
-              <Text style={styles.devPreviewBadgeText}>AD · TEST PREVIEW</Text>
+  return (
+    <View style={[styles.container, { marginHorizontal: horizontalMargin }]}>
+      <View style={[styles.mediaView, styles.devPreviewMedia]}>
+        <View style={styles.devPreviewBadge}>
+          <Text style={styles.devPreviewBadgeText}>AD · TEST PREVIEW</Text>
+        </View>
+        <Text style={styles.devPreviewMediaTitle}>Native Video Ad</Text>
+        <Text style={styles.devPreviewMediaSub}>
+          Live Google test video loads in dev-client &amp; release builds
+        </Text>
+      </View>
+      <View style={styles.infoRow}>
+        <Image source={APP_BRAND_ICON} style={styles.logoImage} contentFit="cover" />
+        <View style={styles.textColumn}>
+          <View style={styles.titleRow}>
+            <View style={styles.badgeContainer}>
+              <Text style={styles.badgeText}>AD</Text>
             </View>
-            <Text style={styles.devPreviewMediaTitle}>Native Video Ad</Text>
-            <Text style={styles.devPreviewMediaSub}>
-              Live Google test video loads in dev-client &amp; release builds
+            <Text style={styles.titleText} numberOfLines={1}>
+              Sponsored
             </Text>
           </View>
-          <View style={styles.infoRow}>
-            <Image source={APP_BRAND_ICON} style={styles.logoImage} contentFit="cover" />
-            <View style={styles.textColumn}>
-              <View style={styles.titleRow}>
-                <View style={styles.badgeContainer}>
-                  <Text style={styles.badgeText}>AD</Text>
-                </View>
-                <Text style={styles.titleText} numberOfLines={1}>
-                  Sponsored
-                </Text>
-              </View>
-              <Text style={styles.subtitleText} numberOfLines={2}>
-                AdMob Native Video slot
-              </Text>
-            </View>
-            <Text style={styles.actionButtonText}>Learn More</Text>
-          </View>
+          <Text style={styles.subtitleText} numberOfLines={2}>
+            AdMob Native Video slot
+          </Text>
         </View>
-      );
-    }
+        <Text style={styles.actionButtonText}>Learn More</Text>
+      </View>
+    </View>
+  );
+}
 
-    if (adError && fallbackToBanner) {
-      return <AdMobBanner variant="inline" horizontalMargin={horizontalMargin} />;
-    }
+/**
+ * Uses the official react-native-google-mobile-ads v17 `useNativeAd` hook,
+ * which owns lifecycle cleanup, StrictMode coalescing, and no-fill vs error status.
+ */
+function LoadedNativeVideoSlot({
+  adsModule,
+  horizontalMargin,
+  fallbackToBanner,
+  showDevPreview,
+  autoLoad,
+}: {
+  adsModule: GoogleMobileAdsModule;
+  horizontalMargin: number;
+  fallbackToBanner: boolean;
+  showDevPreview: boolean;
+  autoLoad: boolean;
+}) {
+  const Colors = useAppColors();
+  const styles = useStyles();
+  const requestOptions = useMemo(
+    () => ({
+      ...getAdRequestOptions(),
+      startVideoMuted: true,
+    }),
+    []
+  );
 
-    return null;
+  const { status, nativeAd, error } = adsModule.useNativeAd({
+    adUnitId: NATIVE_VIDEO_AD_UNIT_ID,
+    requestOptions,
+    autoLoad,
+  });
+
+  useEffect(() => {
+    if (status === "loaded" && nativeAd) {
+      logAdEvent("native_video", `Loaded responseId=${nativeAd.responseId}`);
+      const sub = nativeAd.addAdEventListener(adsModule.NativeAdEventType.PAID, (event) => {
+        recordAdPaidEvent("native_video", NATIVE_VIDEO_AD_UNIT_ID, event);
+      });
+      return () => sub.remove();
+    }
+    return undefined;
+  }, [adsModule, nativeAd, status]);
+
+  useEffect(() => {
+    if ((status === "no-fill" || status === "error") && error) {
+      reportAdLoadFailure("native_video", NATIVE_VIDEO_AD_UNIT_ID, error);
+    }
+  }, [status, error]);
+
+  if (status === "no-fill" || status === "error") {
+    return fallbackToBanner ? (
+      <AdMobBanner variant="inline" horizontalMargin={horizontalMargin} />
+    ) : null;
+  }
+
+  if (status !== "loaded" || !nativeAd) {
+    return __DEV__ && showDevPreview ? (
+      <DevNativePreview horizontalMargin={horizontalMargin} />
+    ) : null;
   }
 
   const { NativeAdView, NativeAsset, NativeAssetType, NativeMediaView } = adsModule;
@@ -230,6 +208,40 @@ const AdMobNativeVideo = memo(function AdMobNativeVideo({
         </View>
       </NativeAdView>
     </View>
+  );
+}
+
+const AdMobNativeVideo = memo(function AdMobNativeVideo({
+  loadDelayMs = 0,
+  horizontalMargin = 16,
+  showDevPreview = false,
+  fallbackToBanner = true,
+}: AdMobNativeVideoProps) {
+  const allowed = useCanRequestAds();
+  const isAppActive = useAppIsActive();
+  const [readyToLoad, setReadyToLoad] = useState(loadDelayMs <= 0);
+  const adsModule = allowed && NATIVE_VIDEO_AD_UNIT_ID ? getGoogleMobileAdsModule() : null;
+
+  useEffect(() => {
+    if (loadDelayMs <= 0 || !allowed || readyToLoad) return;
+    const timer = setTimeout(() => setReadyToLoad(true), loadDelayMs);
+    return () => clearTimeout(timer);
+  }, [allowed, loadDelayMs, readyToLoad]);
+
+  if (!allowed || !NATIVE_VIDEO_AD_UNIT_ID || !adsModule) {
+    return __DEV__ && showDevPreview ? (
+      <DevNativePreview horizontalMargin={horizontalMargin} />
+    ) : null;
+  }
+
+  return (
+    <LoadedNativeVideoSlot
+      adsModule={adsModule}
+      horizontalMargin={horizontalMargin}
+      fallbackToBanner={fallbackToBanner}
+      showDevPreview={showDevPreview}
+      autoLoad={readyToLoad && isAppActive}
+    />
   );
 });
 

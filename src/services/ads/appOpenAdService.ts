@@ -11,123 +11,135 @@ import {
   tryAcquireFullScreenAd,
   type GoogleMobileAdsModule,
 } from "@/lib/googleMobileAds";
-import { logger } from "@/lib/logger";
 import { getPlaybackEngineSnapshot, isPlaybackRequested } from "@/services/audio/PlaybackEngine";
+import { logAdEvent, reportAdLoadFailure } from "./adDiagnostics";
 
 // Google's official App Open ad expiration window is 4 hours.
-const APP_OPEN_EXPIRY_MS = 4 * 60 * 60 * 1000;
-// Warm-resume cooldown so returning quickly from a notification or payment app isn't annoying.
+export const APP_OPEN_EXPIRY_MS = 4 * 60 * 60 * 1000;
 const RESUME_COOLDOWN_MS = 30 * 60 * 1000;
-// Only treat a resume as a real re-open if the app was backgrounded long enough.
 const MIN_BACKGROUND_MS = 30 * 1000;
-// Cold-open wait budget right after splash logo finishes (so offline/no-fill never stalls launch).
-const COLD_OPEN_WAIT_TIMEOUT_MS = 3500;
+const COLD_OPEN_WAIT_TIMEOUT_MS = 4000;
 
-type LoadedFullScreenAd = ReturnType<GoogleMobileAdsModule["AppOpenAd"]["createForAdRequest"]>;
+type LoadedAppOpenAd = ReturnType<GoogleMobileAdsModule["AppOpenAd"]["createForAdRequest"]>;
 
-let preloadedAd: LoadedFullScreenAd | null = null;
-let preloadedAt = 0;
-let preloading = false;
+let currentAd: LoadedAppOpenAd | null = null;
+let loadedAt = 0;
+let isLoading = false;
 let coldOpenAttempted = false;
 let lastAppOpenShownAt = 0;
-let cleanupPreloadListeners: (() => void) | null = null;
-const loadWaiters = new Set<(ready: boolean) => void>();
+let cleanupListeners: (() => void) | null = null;
+const waiters = new Set<(ready: boolean) => void>();
 
-function notifyLoadWaiters(ready: boolean): void {
-  loadWaiters.forEach((cb) => cb(ready));
-  loadWaiters.clear();
+function notifyWaiters(ready: boolean): void {
+  waiters.forEach((cb) => cb(ready));
+  waiters.clear();
 }
 
-function clearPreloaded(): void {
-  cleanupPreloadListeners?.();
-  cleanupPreloadListeners = null;
-  preloadedAd = null;
-  preloadedAt = 0;
-}
-
-function isPreloadedFresh(): boolean {
-  return Boolean(preloadedAd && preloadedAt > 0 && Date.now() - preloadedAt < APP_OPEN_EXPIRY_MS);
-}
-
-/** Preload an App Open ad for the launch screen or the next foreground session. */
-export async function preloadAppOpenAd(): Promise<void> {
-  if (preloading || isPreloadedFresh()) return;
-  const ads = getGoogleMobileAdsModule();
-  if (!ads) return;
-
-  if (!hasDedicatedAppOpenUnit()) return;
-  const unitId = AD_UNITS.APP_OPEN;
-
-  preloading = true;
-  try {
-    await initializeMobileAds();
-    if (!canRequestAds()) {
-      preloading = false;
-      notifyLoadWaiters(false);
-      return;
+function destroyHeldAd(): void {
+  cleanupListeners?.();
+  cleanupListeners = null;
+  const held = currentAd;
+  currentAd = null;
+  loadedAt = 0;
+  isLoading = false;
+  if (held) {
+    try {
+      held.destroy();
+    } catch {
+      // Ignore already-destroyed errors.
     }
-
-    clearPreloaded();
-    const ad = ads.AppOpenAd.createForAdRequest(unitId, getAdRequestOptions());
-
-    const subs: (() => void)[] = [];
-    const unsubscribeAll = () => subs.splice(0).forEach((fn) => fn());
-
-    subs.push(
-      ad.addAdEventListener(ads.AdEventType.LOADED, () => {
-        preloadedAd = ad;
-        preloadedAt = Date.now();
-        preloading = false;
-        notifyLoadWaiters(true);
-      })
-    );
-    subs.push(
-      ad.addAdEventListener(ads.AdEventType.ERROR, (error) => {
-        logger.warn(`[Ads] Launch ad (app_open) failed to load:`, error);
-        unsubscribeAll();
-        if (preloadedAd === ad) clearPreloaded();
-        preloading = false;
-        notifyLoadWaiters(false);
-      })
-    );
-    subs.push(
-      ad.addAdEventListener(ads.AdEventType.PAID, (event) => {
-        if (event && typeof event === "object" && "value" in event) {
-          recordAdPaidEvent("app_open", unitId, event as { currency: string; precision: number; value: number });
-        }
-      })
-    );
-
-    cleanupPreloadListeners = unsubscribeAll;
-    ad.load();
-  } catch (error) {
-    logger.warn("[Ads] Launch ad preload threw:", error);
-    preloading = false;
-    notifyLoadWaiters(false);
   }
 }
 
-function waitForPreload(timeoutMs: number): Promise<boolean> {
-  if (isPreloadedFresh()) return Promise.resolve(true);
+function isAdAvailable(now = Date.now()): boolean {
+  if (!currentAd || loadedAt <= 0) return false;
+  if (now - loadedAt >= APP_OPEN_EXPIRY_MS || !currentAd.loaded) {
+    destroyHeldAd();
+    return false;
+  }
+  return true;
+}
+
+export function isAppOpenAdLoaded(): boolean {
+  return isAdAvailable();
+}
+
+/**
+ * Official Google AppOpenAdManager-style preload: holds at most one fresh ad,
+ * destroys on error/expiry, and does not run background retry loops.
+ */
+export async function preloadAppOpenAd(): Promise<void> {
+  if (isLoading || isAdAvailable()) return;
+  const ads = getGoogleMobileAdsModule();
+  if (!ads || !hasDedicatedAppOpenUnit()) return;
+
+  const unitId = AD_UNITS.APP_OPEN;
+  isLoading = true;
+  try {
+    await initializeMobileAds();
+    if (!canRequestAds()) {
+      isLoading = false;
+      notifyWaiters(false);
+      return;
+    }
+
+    destroyHeldAd();
+    isLoading = true;
+    const ad = ads.AppOpenAd.createForAdRequest(unitId, getAdRequestOptions());
+    currentAd = ad;
+
+    cleanupListeners = ad.addAdEventsListener(({ type, payload }) => {
+      if (currentAd !== ad) return;
+      switch (type) {
+        case ads.AdEventType.LOADED:
+          loadedAt = Date.now();
+          isLoading = false;
+          logAdEvent("app_open", `Loaded unit=${unitId}`);
+          notifyWaiters(true);
+          break;
+        case ads.AdEventType.PAID:
+          if (payload && typeof payload === "object" && "value" in payload) {
+            recordAdPaidEvent("app_open", unitId, payload as { currency: string; precision: number; value: number });
+          }
+          break;
+        case ads.AdEventType.ERROR:
+          reportAdLoadFailure("app_open", unitId, payload);
+          destroyHeldAd();
+          notifyWaiters(false);
+          break;
+        default:
+          break;
+      }
+    });
+
+    logAdEvent("app_open", `Loading unit=${unitId}`);
+    ad.load();
+  } catch (error) {
+    reportAdLoadFailure("app_open", unitId, error);
+    destroyHeldAd();
+    notifyWaiters(false);
+  }
+}
+
+function waitForLoad(timeoutMs: number): Promise<boolean> {
+  if (isAdAvailable()) return Promise.resolve(true);
   return new Promise<boolean>((resolve) => {
     let done = false;
     const finish = (ready: boolean) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
-      loadWaiters.delete(finish);
+      waiters.delete(finish);
       resolve(ready);
     };
     const timer = setTimeout(() => finish(false), timeoutMs);
-    loadWaiters.add(finish);
-    if (!preloading) {
-      void preloadAppOpenAd();
-    }
+    waiters.add(finish);
+    if (!isLoading) void preloadAppOpenAd();
   });
 }
 
-async function presentLoadedAppOpenAd(): Promise<boolean> {
-  if (!canRequestAds() || !isPreloadedFresh() || !preloadedAd) return false;
+async function presentHeldAd(): Promise<boolean> {
+  if (!canRequestAds() || !isAdAvailable() || !currentAd) return false;
   if (!tryAcquireFullScreenAd()) return false;
 
   const ads = getGoogleMobileAdsModule();
@@ -136,51 +148,53 @@ async function presentLoadedAppOpenAd(): Promise<boolean> {
     return false;
   }
 
-  const ad = preloadedAd;
-  clearPreloaded();
+  const ad = currentAd;
+  cleanupListeners?.();
+  cleanupListeners = null;
+  currentAd = null;
+  loadedAt = 0;
 
   return await new Promise<boolean>((resolve) => {
     let settled = false;
-    const subs: (() => void)[] = [];
-    let guardTimer: ReturnType<typeof setTimeout>;
-
+    let unsubscribe: (() => void) | null = null;
     const finish = (shown: boolean) => {
       if (settled) return;
       settled = true;
       clearTimeout(guardTimer);
-      subs.splice(0).forEach((fn) => fn());
-      releaseFullScreenAd(shown);
-      if (shown) {
-        lastAppOpenShownAt = Date.now();
+      unsubscribe?.();
+      try {
+        ad.destroy();
+      } catch {
+        // Ignore already-destroyed errors.
       }
-      // Immediately preload the next launch ad for instant warm-resume shows.
+      releaseFullScreenAd(shown);
+      if (shown) lastAppOpenShownAt = Date.now();
       void preloadAppOpenAd();
       resolve(shown);
     };
 
-    guardTimer = setTimeout(() => finish(true), 60000);
-    subs.push(ad.addAdEventListener(ads.AdEventType.CLOSED, () => finish(true)));
-    subs.push(
-      ad.addAdEventListener(ads.AdEventType.ERROR, (error) => {
-        logger.warn(`[Ads] Launch ad (app_open) failed while showing:`, error);
+    const guardTimer = setTimeout(() => finish(true), 60_000);
+    unsubscribe = ad.addAdEventsListener(({ type, payload }) => {
+      if (type === ads.AdEventType.OPENED) {
+        logAdEvent("app_open", "Shown");
+      } else if (type === ads.AdEventType.CLOSED) {
+        finish(true);
+      } else if (type === ads.AdEventType.ERROR) {
+        reportAdLoadFailure("app_open_show", AD_UNITS.APP_OPEN, payload);
         finish(false);
-      })
-    );
+      }
+    });
 
     void Promise.resolve()
       .then(() => ad.show())
       .catch((error) => {
-        logger.warn(`[Ads] Launch ad (app_open) show() rejected:`, error);
+        reportAdLoadFailure("app_open_show", AD_UNITS.APP_OPEN, error);
         finish(false);
       });
   });
 }
 
-/**
- * Show one App Open ad straight from the opening
- * splash screen (at most once per app process launch). Never interrupts login,
- * onboarding, or active audio playback.
- */
+/** Offer one App Open ad on cold start (never interrupts login, onboarding, or music playback). */
 export async function showAppOpenAdOnColdStart(waitTimeoutMs = COLD_OPEN_WAIT_TIMEOUT_MS): Promise<boolean> {
   if (coldOpenAttempted || !hasDedicatedAppOpenUnit()) return false;
   coldOpenAttempted = true;
@@ -191,16 +205,12 @@ export async function showAppOpenAdOnColdStart(waitTimeoutMs = COLD_OPEN_WAIT_TI
     return false;
   }
 
-  const ready = await waitForPreload(waitTimeoutMs);
-  if (!ready) return false;
-  if (isPlaybackRequested(getPlaybackEngineSnapshot())) return false;
-  return presentLoadedAppOpenAd();
+  const ready = await waitForLoad(waitTimeoutMs);
+  if (!ready || isPlaybackRequested(getPlaybackEngineSnapshot())) return false;
+  return presentHeldAd();
 }
 
-/**
- * Show an App Open ad when returning from background after MIN_BACKGROUND_MS,
- * respecting RESUME_COOLDOWN_MS and active playback state.
- */
+/** Offer an App Open ad on warm resume after MIN_BACKGROUND_MS, respecting cooldown and playback. */
 export async function maybeShowAppOpenAdOnResume(backgroundDurationMs: number): Promise<boolean> {
   if (backgroundDurationMs < MIN_BACKGROUND_MS) return false;
   if (isFullScreenAdShowing()) return false;
@@ -209,14 +219,14 @@ export async function maybeShowAppOpenAdOnResume(backgroundDurationMs: number): 
   const now = Date.now();
   const lastAnyFullScreen = Math.max(lastAppOpenShownAt, getLastFullScreenAdClosedAt());
   if (lastAnyFullScreen > 0 && now - lastAnyFullScreen < RESUME_COOLDOWN_MS) {
-    if (!isPreloadedFresh()) void preloadAppOpenAd();
+    if (!isAdAvailable(now)) void preloadAppOpenAd();
     return false;
   }
 
-  if (!isPreloadedFresh()) {
+  if (!isAdAvailable(now)) {
     void preloadAppOpenAd();
     return false;
   }
 
-  return presentLoadedAppOpenAd();
+  return presentHeldAd();
 }

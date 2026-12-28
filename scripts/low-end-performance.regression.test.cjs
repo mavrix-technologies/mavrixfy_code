@@ -150,6 +150,7 @@ function adsFixture({ fail = false, expoGo = false } = {}) {
     react: { useSyncExternalStore: () => false },
     "@/lib/analytics": { logEvent: () => {} },
     "@/lib/logger": { logger: { warn() {} } },
+    "@/services/ads/adDiagnostics": { logAdEvent: () => {} },
     "expo-constants": { default: { executionEnvironment: expoGo ? "store" : "bare" },
       ExecutionEnvironment: { StoreClient: "store" }, __esModule: true },
     "react-native": { Platform: { OS: "android" }, AppState: { currentState: "active", addEventListener: () => ({ remove() {} }) } },
@@ -296,7 +297,7 @@ test("Expo Go samples real JPEG artwork pixels instead of showing a black placeh
 });
 
 test("banner delay prevents a native ad from mounting before initialization and cancels unmounted work", async () => {
-  const slots = []; let cursor = 0, effect, timer, delay, moduleReads = 0;
+  const slots = []; let cursor = 0, effects = [], timers = [], moduleReads = 0;
   const Banner = load("src/components/AdMobBanner.tsx", {
     "@/constants/admob": { AD_UNITS: { BANNER: "test" } },
     "@/contexts/AppearanceContext": { createThemedStyles: fn => () => fn({}), useAppColors: () => ({}) },
@@ -309,27 +310,36 @@ test("banner delay prevents a native ad from mounting before initialization and 
       getGoogleMobileAdsModule: () => { moduleReads++; return { BannerAd: "BannerAd", BannerAdSize: { LARGE_ANCHORED_ADAPTIVE_BANNER: "adaptive", INLINE_ADAPTIVE_BANNER: "inline" } }; },
     },
     "@/lib/logger": { logger: { warn() {} } },
-    react: { memo: fn => fn, useEffect: fn => { effect = fn; }, useMemo: fn => fn(), useRef: v => ({ current: v }),
+    "@/services/ads/adDiagnostics": {
+      logAdEvent: () => {},
+      reportAdLoadFailure: () => ({ isConfigError: false, isNoFill: true, category: "no_fill" }),
+    },
+    react: { memo: fn => fn, useEffect: fn => { effects.push(fn); }, useMemo: fn => fn(),
       useState: initial => { const i = cursor++; if (!(i in slots)) slots[i] = initial;
         return [slots[i], next => { slots[i] = next; }]; } },
     "react-native": { StyleSheet: { create: value => value }, View: "View", Text: "Text", useWindowDimensions: () => ({ width: 390, height: 844 }) },
     "react/jsx-runtime": { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) },
-  }, "", { setTimeout: (fn, ms) => { timer = fn; delay = ms; return 1; }, clearTimeout: () => { timer = null; } }).default;
-  const render = () => { cursor = 0; return Banner({ loadDelayMs: 1200 }); };
+  }, "", {
+    setTimeout: (fn, ms) => { const entry = { fn, ms, cleared: false }; timers.push(entry); return entry; },
+    clearTimeout: entry => { if (entry) entry.cleared = true; },
+  }).default;
+  const render = () => { cursor = 0; effects = []; return Banner({ loadDelayMs: 1200 }); };
   assert.equal(render(), null);
-  let cleanup = effect();
-  assert.equal(delay, 1200);
+  let cleanups = effects.map(fn => fn()).filter(Boolean);
+  assert.equal(timers[0].ms, 1200);
   assert.equal(moduleReads, 0);
-  cleanup();
-  assert.equal(timer, null);
-  cleanup = effect();
-  timer();
+  cleanups.forEach(fn => fn());
+  assert.equal(timers[0].cleared, true);
+  timers = [];
+  render();
+  cleanups = effects.map(fn => fn()).filter(Boolean);
+  timers[0].fn();
   assert.equal(moduleReads, 1);
   const ad = render();
   const slot = ad.props.children.props.children[1];
   assert.equal(slot.props.children.type, "BannerAd");
   assert.equal(moduleReads, 1);
-  cleanup();
+  cleanups.forEach(fn => fn());
 });
 
 test("both mini-player bars clamp progress and keep their layout width fixed across playback ticks", () => {

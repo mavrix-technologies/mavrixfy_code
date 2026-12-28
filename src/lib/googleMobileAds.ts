@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { logEvent } from "@/lib/analytics";
 import { logger } from "@/lib/logger";
+import { logAdEvent } from "@/services/ads/adDiagnostics";
 import Constants, { ExecutionEnvironment } from "expo-constants";
 import { AppState, Platform } from "react-native";
 
@@ -124,10 +125,28 @@ export function recordAdPaidEvent(format: string, unitId: string, event: AdPaidP
   });
 }
 
-function updateConsentState(mod: GoogleMobileAdsModule, info: Awaited<ReturnType<GoogleMobileAdsModule["AdsConsent"]["getConsentInfo"]>>) {
-  canRequestAdsFlag = info.canRequestAds;
+type ConsentInfo = Awaited<ReturnType<GoogleMobileAdsModule["AdsConsent"]["getConsentInfo"]>>;
+
+function updateConsentState(mod: GoogleMobileAdsModule, info: ConsentInfo) {
+  canRequestAdsFlag = Boolean(info?.canRequestAds);
   privacyOptionsRequired =
-    info.privacyOptionsRequirementStatus === mod.AdsConsentPrivacyOptionsRequirementStatus.REQUIRED;
+    info?.privacyOptionsRequirementStatus === mod.AdsConsentPrivacyOptionsRequirementStatus.REQUIRED;
+}
+
+async function resolveNonPersonalizedPreference(mod: GoogleMobileAdsModule): Promise<boolean> {
+  try {
+    const gdprApplies =
+      typeof mod.AdsConsent.getGdprApplies === "function"
+        ? await mod.AdsConsent.getGdprApplies()
+        : false;
+    if (!gdprApplies) return false;
+    if (typeof mod.AdsConsent.getUserChoices !== "function") return true;
+    const choices = await mod.AdsConsent.getUserChoices();
+    return !choices.selectPersonalisedAds || !choices.storeAndAccessInformationOnDevice;
+  } catch (error) {
+    logger.warn("[Ads] Could not read UMP user choices; defaulting to non-personalized:", error);
+    return true;
+  }
 }
 
 export async function requiresAdPrivacyOptions(): Promise<boolean> {
@@ -145,6 +164,8 @@ export async function showAdPrivacyOptions(): Promise<void> {
   } finally {
     try {
       updateConsentState(mod, await mod.AdsConsent.getConsentInfo());
+      const npaFromUmp = canRequestAdsFlag ? await resolveNonPersonalizedPreference(mod) : true;
+      nonPersonalizedOnly = Platform.OS === "ios" ? nonPersonalizedOnly || npaFromUmp : npaFromUmp;
     } catch (error) {
       canRequestAdsFlag = false;
       logger.warn("[Ads] Could not refresh UMP consent:", error);
@@ -167,29 +188,61 @@ function waitForActiveApp(): Promise<void> {
   });
 }
 
+function isNullActivityError(error: unknown): boolean {
+  const text = error instanceof Error ? `${error.message} ${(error as { code?: unknown }).code ?? ""}` : String(error ?? "");
+  return /null-activity|current Activity was null/i.test(text);
+}
+
+async function runUmpGather(mod: GoogleMobileAdsModule): Promise<ConsentInfo> {
+  if (typeof mod.AdsConsent.gatherConsent === "function") {
+    return mod.AdsConsent.gatherConsent();
+  }
+  await mod.AdsConsent.requestInfoUpdate();
+  return mod.AdsConsent.loadAndShowConsentFormIfRequired();
+}
+
 async function gatherConsentAndTracking(mod: GoogleMobileAdsModule): Promise<void> {
   if (consentResolved) return;
 
   let gathered = false;
-  try {
-    await waitForActiveApp();
-    updateConsentState(mod, await mod.AdsConsent.gatherConsent());
-    gathered = true;
-  } catch (error) {
-    logger.warn("[Ads] UMP consent update failed:", error);
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
     try {
-      updateConsentState(mod, await mod.AdsConsent.getConsentInfo());
-    } catch {
-      canRequestAdsFlag = false;
+      await waitForActiveApp();
+      updateConsentState(mod, await runUmpGather(mod));
+      gathered = true;
+      break;
+    } catch (error) {
+      logAdEvent("UMP", `Consent attempt ${attempt} failed`, {
+        message: error instanceof Error ? error.message : String(error),
+      });
+      logger.warn("[Ads] UMP consent update failed:", error);
+      if (attempt < 2 && isNullActivityError(error)) {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        continue;
+      }
+      // Official UMP fallback: honor cached consent from a prior session if update fails (e.g. offline).
+      try {
+        updateConsentState(mod, await mod.AdsConsent.getConsentInfo());
+      } catch {
+        canRequestAdsFlag = false;
+      }
+      break;
     }
   }
-  // Allow retrying UMP consent on the next online attempt if this call failed (e.g. offline launch).
-  if (!gathered) return;
-  consentResolved = true;
 
-  if (Platform.OS !== "ios") return;
-  nonPersonalizedOnly = true;
-  if (!canRequestAdsFlag) return;
+  if (gathered) {
+    consentResolved = true;
+  }
+
+  nonPersonalizedOnly = canRequestAdsFlag ? await resolveNonPersonalizedPreference(mod) : true;
+  logAdEvent("UMP", "Consent check complete", {
+    gathered,
+    canRequestAds: canRequestAdsFlag,
+    nonPersonalizedOnly,
+    privacyOptionsRequired,
+  });
+
+  if (Platform.OS !== "ios" || !canRequestAdsFlag) return;
 
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -204,15 +257,16 @@ async function gatherConsentAndTracking(mod: GoogleMobileAdsModule): Promise<voi
         permission = await tracking.requestTrackingPermissionsAsync();
       }
     }
-    nonPersonalizedOnly = !permission.granted;
+    nonPersonalizedOnly = nonPersonalizedOnly || !permission.granted;
   } catch (error) {
+    nonPersonalizedOnly = true;
     logger.warn("[Ads] ATT permission check failed:", error);
   }
 }
 
 /**
- * Initialize Google Mobile Ads once (with UMP consent + iOS ATT first).
- * Safe to call repeatedly across components and services.
+ * Official Google Mobile Ads initialization sequence:
+ * gather UMP consent (+ iOS ATT) first, initialize only when canRequestAds() is true.
  */
 export function initializeMobileAds(): Promise<void> {
   if (adsInitialized) return Promise.resolve();
@@ -224,7 +278,7 @@ export function initializeMobileAds(): Promise<void> {
     try {
       await gatherConsentAndTracking(mod);
       if (!canRequestAdsFlag) {
-        logger.warn("[Ads] Consent does not allow requesting ads right now.");
+        logAdEvent("Init", "Skipping MobileAds.initialize(): canRequestAds is false");
         return;
       }
 
@@ -237,8 +291,12 @@ export function initializeMobileAds(): Promise<void> {
       });
       await mobileAds().initialize();
       adsInitialized = true;
+      logAdEvent("Init", "Google Mobile Ads initialized", { nonPersonalizedOnly, testMode: __DEV__ });
       notifyConsentChanged();
     } catch (e) {
+      logAdEvent("Init", "Failed to initialize AdMob", {
+        message: e instanceof Error ? e.message : String(e),
+      });
       logger.warn("[Ads] Failed to initialize AdMob:", e);
     }
   })().finally(() => {

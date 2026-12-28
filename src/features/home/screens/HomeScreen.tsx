@@ -160,7 +160,7 @@ const HomeFeedSectionRow = React.memo(function HomeFeedSectionRow({
     case "artists":
       return <HomeArtistsSection artists={featuredArtists} />;
     case "ad-native":
-      return !loadingMainContent ? <AdMobNativeVideo loadDelayMs={1000} /> : null;
+      return !loadingMainContent ? <AdMobNativeVideo loadDelayMs={1000} fallbackToBanner={false} /> : null;
     case "ad-banner":
       return !loadingMainContent ? <AdMobBanner variant="inline" loadDelayMs={1400} /> : null;
     case "category":

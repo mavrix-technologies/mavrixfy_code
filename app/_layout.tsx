@@ -342,6 +342,7 @@ function useRootLayoutNavigation(launchComplete: boolean) {
     void preloadRewardedAd();
     const subscription = AppState.addEventListener("change", (nextState) => {
       if (nextState === "background" || nextState === "inactive") {
+        if (isFullScreenAdShowing()) return;
         if (backgroundedAtRef.current === null) {
           backgroundedAtRef.current = Date.now();
         }
@@ -487,7 +488,7 @@ export default function RootLayout() {
   useEffect(() => {
     if (!launchReady || !appearanceReady || launchAdStartedRef.current || !launchSnapshot.allowLaunchAd) return;
     launchAdStartedRef.current = true;
-    void showAppOpenAdOnColdStart(1500)
+    void showAppOpenAdOnColdStart(4000)
       .catch(() => false)
       .finally(() => {
         setLaunchAdFinished(true);

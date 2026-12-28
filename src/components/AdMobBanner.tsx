@@ -6,17 +6,18 @@ import {
   useCanRequestAds,
   getAdRequestOptions,
   getGoogleMobileAdsModule,
-
   recordAdPaidEvent,
   type GoogleMobileAdsModule,
 } from "@/lib/googleMobileAds";
-import { logger } from "@/lib/logger";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { logAdEvent, reportAdLoadFailure } from "@/services/ads/adDiagnostics";
+import { memo, useEffect, useMemo, useState } from "react";
 import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 // Never fall back to AD_UNITS.NATIVE — mismatched unit formats always fail in AdMob.
 const BANNER_AD_UNIT_ID = AD_UNITS.BANNER;
-const RETRY_BACKOFF_MS = 30000;
+// Minimum spacing across screens so rapid navigation cannot flood AdMob with banner requests.
+const MIN_BANNER_MOUNT_INTERVAL_MS = 60_000;
+let lastBannerMountAt = 0;
 
 export type AdMobBannerVariant = "anchored" | "inline";
 
@@ -27,6 +28,12 @@ interface AdMobBannerProps {
   horizontalMargin?: number;
 }
 
+/**
+ * Official declarative <BannerAd> wrapper.
+ * - One native AdView per mounted slot (no retry loops, no key-remount storms).
+ * - AdMob Console controls automatic refresh (30-60s+); JS never polls or force-retries failures.
+ * - Throttles new banner mounts across screens to at least 60s apart.
+ */
 const AdMobBanner = memo(function AdMobBanner({
   loadDelayMs = 0,
   variant = "anchored",
@@ -42,42 +49,32 @@ const AdMobBanner = memo(function AdMobBanner({
 
   const [isLoaded, setIsLoaded] = useState(false);
   const [hasError, setHasError] = useState(false);
-  const [attempt, setAttempt] = useState(0);
   const [adsModule, setAdsModule] = useState<GoogleMobileAdsModule | null>(null);
-  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const retriedRef = useRef(false);
 
-  const requestOptions = useMemo(() => allowed ? getAdRequestOptions() : undefined, [allowed]);
+  const requestOptions = useMemo(() => (allowed ? getAdRequestOptions() : undefined), [allowed]);
   // Account for horizontal card margin + 2px border so adaptive banners fit cleanly without clipping.
   const innerWidth = Math.max(280, Math.floor(windowWidth - horizontalMargin * 2 - 2));
 
   useEffect(() => {
-    if (!isOnline || !isAppActive) return;
-    if (hasError && retriedRef.current) {
-      // Coming back online in the foreground gives a failed slot one clean reload.
-      retriedRef.current = false;
-      setHasError(false);
-      setIsLoaded(false);
-      setAttempt((prev) => prev + 1);
-    }
-  }, [hasError, isAppActive, isOnline]);
-
-  useEffect(() => {
+    if (!allowed || adsModule || !isOnline || !isAppActive) return;
     let cancelled = false;
     const timer = setTimeout(() => {
-      if (!cancelled && allowed) setAdsModule(getGoogleMobileAdsModule());
+      if (cancelled) return;
+      const now = Date.now();
+      if (lastBannerMountAt > 0 && now - lastBannerMountAt < MIN_BANNER_MOUNT_INTERVAL_MS) {
+        return;
+      }
+      lastBannerMountAt = now;
+      logAdEvent(`banner_${variant}`, `Mounting BannerAd unit=${BANNER_AD_UNIT_ID}`);
+      setAdsModule(getGoogleMobileAdsModule());
     }, Math.max(0, loadDelayMs));
     return () => {
       cancelled = true;
       clearTimeout(timer);
-      if (retryTimerRef.current) {
-        clearTimeout(retryTimerRef.current);
-        retryTimerRef.current = null;
-      }
     };
-  }, [loadDelayMs, attempt, allowed]);
+  }, [loadDelayMs, allowed, adsModule, isOnline, isAppActive, variant]);
 
-  if (!allowed || !adsModule || !BANNER_AD_UNIT_ID || hasError) {
+  if (!allowed || !adsModule || !BANNER_AD_UNIT_ID) {
     return null;
   }
 
@@ -92,7 +89,7 @@ const AdMobBanner = memo(function AdMobBanner({
       style={[
         styles.outer,
         { marginHorizontal: horizontalMargin },
-        !isLoaded && styles.hidden,
+        (!isLoaded || hasError) && styles.hidden,
       ]}
     >
       <View style={styles.card}>
@@ -104,31 +101,27 @@ const AdMobBanner = memo(function AdMobBanner({
         </View>
         <View style={styles.adSlot}>
           <BannerAd
-            key={`banner-${variant}-${attempt}`}
+            key={`banner-${variant}`}
             unitId={BANNER_AD_UNIT_ID}
             size={adSize}
             width={innerWidth}
             maxHeight={variant === "inline" ? maxHeight : undefined}
             requestOptions={requestOptions}
-            onAdLoaded={() => {
+            onAdLoaded={(dimensions) => {
               setIsLoaded(true);
               setHasError(false);
-              retriedRef.current = false;
+              logAdEvent(`banner_${variant}`, "Loaded", {
+                width: dimensions?.width,
+                height: dimensions?.height,
+              });
             }}
             onPaid={(event) => {
               recordAdPaidEvent(`banner_${variant}`, BANNER_AD_UNIT_ID, event);
             }}
             onAdFailedToLoad={(error) => {
-              logger.warn(`[Ads] Banner (${variant}) failed to load:`, error);
+              reportAdLoadFailure(`banner_${variant}`, BANNER_AD_UNIT_ID, error);
               setIsLoaded(false);
               setHasError(true);
-              if (!retriedRef.current && isOnline && isAppActive) {
-                retriedRef.current = true;
-                retryTimerRef.current = setTimeout(() => {
-                  setHasError(false);
-                  setAttempt((prev) => prev + 1);
-                }, RETRY_BACKOFF_MS);
-              }
             }}
           />
         </View>
@@ -146,6 +139,8 @@ const useStyles = createThemedStyles((Colors) =>
     },
     hidden: {
       position: "absolute",
+      left: 0,
+      right: 0,
       opacity: 0,
       height: 0,
       overflow: "hidden",
