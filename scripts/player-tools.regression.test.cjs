@@ -8,11 +8,11 @@ const react = { memo: fn => fn, useState: value => [typeof value === 'function' 
   createElement: (type, props, ...children) => ({ type, props: { ...props, children } }) };
 const native = { View: 'View', Text: 'Text', Pressable: 'Pressable', ScrollView: 'ScrollView',
   StyleSheet: { create: value => value, absoluteFillObject: {} }, Platform: { OS: 'ios', Version: '18' } };
-function load(file, deps) {
+function load(file, deps, globals = {}) {
   const module = { exports: {} };
   vm.runInNewContext(ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true,
-  } }).outputText, { React: react, module, exports: module.exports, require: withAppearanceMocks(function resolveTestDependency(name) {
+  } }).outputText, { React: react, module, exports: module.exports, ...globals, require: withAppearanceMocks(function resolveTestDependency(name) {
     if (name === "@/constants/colors") return require("../src/constants/colors.ts");
     if (name === "@/lib/colorMath") return require("../src/lib/colorMath.ts"); if (name.startsWith("@expo/vector-icons/")) return { __esModule: true, default: resolveTestDependency("@expo/vector-icons")[name.split("/").pop()] };
 
@@ -37,17 +37,50 @@ test('playback status distinguishes buffering, reconnecting and verification fai
   assert.match(label({ error: 'Network failure' }), /tap Play to retry/);
 });
 
-function playbackInfoFixture({ quality, engine, sample }) {
+function playbackInfoFixture({ quality, engine, sample, isAdmin = true, isDev = false }) {
+  const enabledCalls = [];
   const { PlaybackInfo } = load('src/features/player/components/PlaybackInfo.tsx', {
-    '../hooks/useActiveAudioRendition': { useActiveAudioRendition: () => sample.current },
+    '../hooks/useActiveAudioRendition': {
+      useActiveAudioRendition: (enabled) => {
+        enabledCalls.push(enabled);
+        return sample.current;
+      },
+    },
     react, 'react-native': native,
+    '@/contexts/AuthContext': { useAuth: () => ({ user: isAdmin ? { isAdmin: true } : { isAdmin: false } }) },
     '@/contexts/PlayerContextDefs': { usePlayerActions: () => ({ playbackQuality: quality }) },
     '@/services/audio/PlaybackEngine': { usePlaybackEngineSelector: selector => selector(engine) },
     '@/services/audio/playbackStatusLabel': load('src/services/audio/playbackStatusLabel.ts', {}),
     '@/services/audio/audioDiagnostics': require('../src/services/audio/audioDiagnostics.ts'),
-  });
-  return { PlaybackInfo, label: () => nodes(PlaybackInfo({})).find(node => node.type === 'Text')?.props?.children?.[0] ?? null };
+  }, { __DEV__: isDev });
+  return {
+    PlaybackInfo,
+    enabledCalls,
+    label: () => nodes(PlaybackInfo({})).find(node => node.type === 'Text')?.props?.children?.[0] ?? null,
+  };
 }
+
+test('Player hides playback format text from public users while keeping status labels and dev/admin visibility', () => {
+  const url = 'https://aac.saavncdn.com/audio.m4a?signature=private';
+  const engine = { currentSong: { id: 'track', source: 'youtube', audioUrl: url } };
+  const quality = { trackId: 'track', renditionUrl: url, requested: 'high', actualBitrate: 320, codec: 'aac' };
+  const sample = { current: { trackId: 'track', url, diagnostics: { codec: 'audio/mp4a-latm', bitrate: 301500 } } };
+
+  const publicView = playbackInfoFixture({ quality, engine, sample, isAdmin: false, isDev: false });
+  assert.equal(publicView.label(), null);
+  assert.equal(publicView.enabledCalls.at(-1), false);
+  engine.isBuffering = true;
+  assert.equal(publicView.label(), 'Buffering…');
+  delete engine.isBuffering;
+
+  const devView = playbackInfoFixture({ quality, engine, sample, isAdmin: false, isDev: true });
+  assert.equal(devView.label(), 'JioSaavn · AAC · 302 kbps');
+  assert.equal(devView.enabledCalls.at(-1), true);
+
+  const adminView = playbackInfoFixture({ quality, engine, sample, isAdmin: true, isDev: false });
+  assert.equal(adminView.label(), 'JioSaavn · AAC · 302 kbps');
+  assert.equal(adminView.enabledCalls.at(-1), true);
+});
 
 test('Player shows the actual JioSaavn rendition in one clean line even when catalog listing came from YouTube', () => {
   const url = 'https://aac.saavncdn.com/audio.m4a?signature=private';

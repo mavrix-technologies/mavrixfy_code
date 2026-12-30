@@ -1,4 +1,5 @@
 import { useAppColors } from "@/contexts/AppearanceContext";
+import { useAuth } from "@/contexts/AuthContext";
 import { playbackStatusLabel } from "@/services/audio/playbackStatusLabel";
 import { memo } from "react";
 import { StyleSheet, Text } from "react-native";
@@ -17,16 +18,27 @@ export const PlaybackInfo = memo(function PlaybackInfo({
   enabled?: boolean;
 }) {
   const Colors = useAppColors();
+  const { user } = useAuth();
+  const canViewFormat = (typeof __DEV__ !== "undefined" && __DEV__) || Boolean(user?.isAdmin);
   const color = colorProp ?? Colors.subtext;
   const { playbackQuality } = usePlayerActions();
   const currentSong = usePlaybackEngineSelector((state) => state.currentSong);
   const status = usePlaybackEngineSelector(playbackStatusLabel);
-  const rendition = useActiveAudioRendition(enabled, currentSong?.id, currentSong?.audioUrl, status);
-  const details = describeActiveAudio(currentSong?.id, currentSong?.audioUrl, playbackQuality, rendition);
-  const source = details.source !== "Unknown" ? details.source : undefined;
-  const rate = details.bitrate === "Unknown" ? undefined
-    : details.bitrateOrigin === "source" ? `≈${details.bitrate}` : details.bitrate;
-  const label = status ?? ([source, details.codec, rate].filter(Boolean).join(" · ") || null);
+  const rendition = useActiveAudioRendition(
+    enabled && canViewFormat,
+    currentSong?.id,
+    currentSong?.audioUrl,
+    status
+  );
+  let formatLabel: string | null = null;
+  if (canViewFormat && !status) {
+    const details = describeActiveAudio(currentSong?.id, currentSong?.audioUrl, playbackQuality, rendition);
+    const source = details.source !== "Unknown" ? details.source : undefined;
+    const rate = details.bitrate === "Unknown" ? undefined
+      : details.bitrateOrigin === "source" ? `≈${details.bitrate}` : details.bitrate;
+    formatLabel = [source, details.codec, rate].filter(Boolean).join(" · ") || null;
+  }
+  const label = status ?? formatLabel;
 
   if (!label) return null;
 
