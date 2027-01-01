@@ -12,7 +12,7 @@ function load(file) {
   const module = { exports: {} };
   vm.runInNewContext(esbuild.buildSync({ entryPoints: [path.join(root, file)], bundle: true, platform: 'node', format: 'cjs', write: false,
     external: ['@react-native-async-storage/async-storage'] }).outputFiles[0].text,
-    { module, exports: module.exports, console, fetch, URLSearchParams, AbortController, setTimeout, clearTimeout,
+    { module, exports: module.exports, console, fetch, URL, URLSearchParams, AbortController, setTimeout, clearTimeout,
       require: name => {
         if (name === '@react-native-async-storage/async-storage') return { getItem: async () => null, setItem: async () => {} };
         throw Error(`Unexpected preview dependency: ${name}`);

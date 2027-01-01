@@ -586,6 +586,14 @@ test("a confirmed native buffer stall retries once at the existing position and 
   assert.deepEqual(f.calls.at(-1), ["pause"]);
 });
 
+test("stall recovery follows a backward seek even when the previous progress event is ahead", async () => {
+  const f = stalledNativeFixture();
+  f.state.position = 8;
+  f.events.get("state")({ state: "buffering", trackId: "b" });
+  await f.elapse();
+  assert.deepEqual(f.attempts, [["b", 8]]);
+});
+
 test("a delayed buffer check cannot resume playback after Pause or a new selection", async () => {
   for (const change of ["pause", "selection", "ready"]) {
     const f = stalledNativeFixture();
@@ -1010,6 +1018,19 @@ test("native JioSaavn terminal error retains position and falls back; paused int
   }
 });
 
+test("late EOF from a different occurrence cannot advance the active queue", async () => {
+  const f = fixture({ queueIds: ["a", "a", "b"], activeIndex: 1 });
+  const selections = [];
+  f.options.playSongRef.current = song => selections.push(song.id);
+  f.options.desiredPlayStateRef.current = true;
+  f.listen();
+  await f.events.get("ended")({ trackId: "a", index: 0, position: 180 });
+  await f.events.get("ended")({ trackId: "b", index: 1, position: 180 });
+  assert.deepEqual(selections, []);
+  await f.events.get("ended")({ trackId: "a", index: 1, position: 180 });
+  assert.deepEqual(selections, ["b"]);
+});
+
 test("premature native queue end recovers the interrupted track instead of auto-changing songs", async () => {
   const f = fixture({ activeIndex: 0, youtube: true });
   const reloaded = [];
@@ -1051,6 +1072,44 @@ test("refresh source-required recovers mid-song stream errors even if an earlier
   assert.equal(resolved[0][0].id, "b");
   assert.equal(resolved[0][2], 48);
   assert.equal(resolved[0][3], 9);
+});
+
+test("background refresh at 65 seconds replaces the active YouTube source once and honors a pending pause", async () => {
+  for (const pause of [false, true]) {
+    const replacement = deferred();
+    const f = fixture({ youtube: true, resolveUrl: song => {
+      f.calls.push(["resolve", song.id]);
+      return replacement.promise;
+    } });
+    const request = { requestId: 19, index: 1, trackId: "b", position: 65, refresh: true };
+    const queue = await f.options.TrackPlayer.getQueue();
+    queue[1].url = "";
+    Object.assign(f.options.TrackPlayer, {
+      getPlaybackSnapshot: async () => ({ queue, index: 1, position: 65, duration: 95, sourceRequest: request }),
+      beginTrackChange: token => f.calls.push(["begin", token]),
+      updateCurrentTrack: async (index, track) => f.calls.push(["update", index, track.id, track.url]),
+      seekTo: async position => f.calls.push(["seek", position]),
+      finishSourceRequest: async token => f.calls.push(["finish", token]),
+    });
+    f.listen();
+    await tick();
+    f.options.desiredPlayStateRef.current = true;
+    await Promise.all(f.foreground.map(listener => listener("background")));
+    f.events.get("source-required")(request);
+    f.events.get("source-required")(request);
+    await tick();
+    if (pause) f.events.get("remote-pause")();
+    replacement.resolve("https://audio.example/new");
+    await tick();
+    assert.deepEqual(f.calls, [
+      ["reject-source"], ["begin", 19], ["resolve", "b"],
+      ["update", 1, "b", "https://audio.example/new"], ["seek", 65],
+      [pause ? "pause" : "play"], ["finish", 19],
+    ]);
+    assert.equal(f.options.currentSongRef.current.id, "b");
+    assert.equal(f.options.desiredPlayStateRef.current, !pause);
+    f.cleanups.forEach(cleanup => cleanup());
+  }
 });
 
 test("superseded song selection aborts the previous resolution signal", async () => {

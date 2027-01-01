@@ -9,6 +9,18 @@ final class NativePlayback {
   static let shared = NativePlayback()
   let player = AVQueuePlayer()
   var emit: ((String, [String: Any]) -> Void)?
+  private var emitterOwner: UUID?
+
+  func attachEmitter(_ owner: UUID, listener: @escaping (String, [String: Any]) -> Void) {
+    emitterOwner = owner
+    emit = listener
+  }
+
+  func detachEmitter(_ owner: UUID) {
+    guard emitterOwner == owner else { return }
+    emitterOwner = nil
+    emit = nil
+  }
   private var tracks = [[String: Any]]()
   private var itemIndices = [ObjectIdentifier: Int]()
   private let queueWindowSize = 3

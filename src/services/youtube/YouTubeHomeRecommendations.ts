@@ -41,7 +41,7 @@ export async function getYouTubeHomeRecommendations(
 ): Promise<YouTubeRecommendationFeed> {
   const scope = getAccountScope();
   const isCurrent = () => !signal.aborted && isCurrentAccount(scope);
-  const assertCurrent = () => { if (!isCurrent()) throw new Error("YouTube request cancelled"); };
+  const assertCurrent = () => { if (!isCurrent()) throw new Error("Mavrixfy request cancelled"); };
   assertCurrent();
 
   const region = normalizeIsoCountryCode(country) ?? getActiveContentCountry();

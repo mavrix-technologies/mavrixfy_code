@@ -1,6 +1,6 @@
 # Mavrixfy native playback
 
-Android uses Media3 ExoPlayer 1.9.0 and a MediaLibraryService. iOS uses
+Android uses Media3 ExoPlayer 1.11.2 and a MediaLibraryService. iOS uses
 AVQueuePlayer (an AVPlayer subclass), AVAudioSession and MPRemoteCommandCenter.
 Expo development builds and production builds use the same local Expo module.
 The application uses Expo SDK 58 / React Native 0.88.

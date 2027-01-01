@@ -17,11 +17,16 @@ struct NativePlaybackTests {
     let engine = NativePlayback.shared
     engine.player.isMuted = true
     var events = [(String, [String: Any])]()
-    engine.emit = { events.append(($0, $1)) }
+    let first = UUID(), replacement = UUID()
+    engine.attachEmitter(first) { _, _ in preconditionFailure("Old bridge received an event") }
+    engine.attachEmitter(replacement) { events.append(($0, $1)) }
+    engine.detachEmitter(first)
+    precondition(engine.emit != nil, "Old teardown detached the replacement bridge")
     let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".wav")
     defer {
       _ = try? engine.command("reset", [:])
-      engine.emit = nil
+      engine.detachEmitter(replacement)
+      precondition(engine.emit == nil)
       try? FileManager.default.removeItem(at: url)
     }
 

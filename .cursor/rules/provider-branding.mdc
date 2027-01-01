@@ -1,0 +1,34 @@
+---
+description: Never expose JioSaavn, Saavn, YouTube Music, or YouTube names in user-facing UI, errors, or fallback copy; replace with Mavrixfy or neutral labels
+alwaysApply: true
+---
+
+# Provider Branding Policy
+
+Never expose upstream music provider names (`JioSaavn`, `Saavn`, `YouTube Music`, `YT Music`, `YouTube`) in any user-facing surface (UI copy, fallbacks, error messages, toasts, alerts, accessibility labels).
+
+## Replacement Rules
+
+- Replace brand/service fallbacks with `Mavrixfy` or `Mavrixfy Music` (e.g., `"YouTube Music"` → `"Mavrixfy Music"`).
+- Replace catalog/playlist/error labels with neutral wording (e.g., `"JioSaavn Playlist"` → `"Playlist"`, `"YouTube playlist..."` → `"Playlist..."`, `"JioSaavn catalog returned..."` → `"Music catalog returned..."`).
+- Keep playback format/source diagnostics (`source · codec · bitrate`) restricted to `__DEV__` or `user?.isAdmin` (see `src/features/player/components/PlaybackInfo.tsx`).
+
+## What Must Stay Untouched
+
+- Internal API endpoints, hostnames (`saavn.com`, `jiosaavn.com`, `youtube.com`), IDs, cache keys (`jiosaavn:...`, `:JIOSAAVN`), and routing params.
+- Blocklist/filter strings (`"youtube music"` in match/recommendation policies) and search query terms.
+- Dev/admin-only diagnostics and internal code identifiers/filenames.
+
+## Example
+
+```ts
+// ❌ BAD
+description: item.subtitle?.toString() || "YouTube Music",
+description: raw.description || "JioSaavn Playlist",
+throw new Error("YouTube playlist continuation expired. Please reopen the playlist.");
+
+// ✅ GOOD
+description: item.subtitle?.toString() || "Mavrixfy Music",
+description: raw.description || "Playlist",
+throw new Error("Playlist session expired. Please reopen the playlist.");
+```

@@ -78,7 +78,7 @@ function loadTsModule(filePath, overrides = {}) {
       fn();
       return 1;
     },
-    cancelAnimationFrame: () => {},
+    cancelAnimationFrame: () => { },
     console,
     process,
   });
@@ -160,6 +160,7 @@ test("HomeAmbientBackdrop sustains chill pastel glow in light mode even for dark
       ARTWORK_AMBIENT_GRADIENT_LOCATIONS: [0, 0.4, 0.75, 1],
       ARTWORK_AMBIENT_TRANSITION_DURATION_MS: 0,
     },
+    "@/services/festivalPresets": require("../src/services/festivalPresets.ts"),
     "@/services/festivalThemeService": {},
     "react-native-reanimated": {
       __esModule: true,
@@ -375,9 +376,9 @@ test("PlaylistHero and BrowseCategoryCard render chill pastel washes without har
         isLiked: false,
       },
       songs: [],
-      onPlayAll: () => {},
-      onShufflePlay: () => {},
-      onLike: () => {},
+      onPlayAll: () => { },
+      onShufflePlay: () => { },
+      onLike: () => { },
     })
   );
   const heroGradients = collectNodes(heroTree).filter((n) => n.type === "LinearGradient");
@@ -412,7 +413,7 @@ test("PlaylistHero and BrowseCategoryCard render chill pastel washes without har
     m.BrowseCategoryCard({
       category: { id: "rock", title: "Rock", color: "#540804", imageUrl: "https://example.test/rock.jpg" },
       index: 0,
-      onPress: () => {},
+      onPress: () => { },
     })
   );
   const cardStyles = cardTree.props.style({ pressed: false });

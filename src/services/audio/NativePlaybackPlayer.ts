@@ -7,9 +7,16 @@ import { Event, type NativeTrack } from "./playbackContract";
 import type { Song } from "@/lib/musicData";
 export { Event, RepeatMode, State } from "./playbackContract";
 
-export type AudioDiagnostics = { codec?: string; bitrate?: number; sampleRate?: number; channelCount?: number; bitDepth?: number; outputSampleRate?: number; outputChannels?: number; equalizerActive?: boolean; compressionActive?: boolean; originalSoundEnabled?: boolean; volume?: number; trackId?: string };
+export type AudioDiagnostics = {
+  codec?: string; bitrate?: number; sampleRate?: number; channelCount?: number; bitDepth?: number;
+  outputSampleRate?: number; outputChannels?: number; equalizerActive?: boolean; compressionActive?: boolean;
+  originalSoundEnabled?: boolean; volume?: number; trackId?: string;
+  serviceAttached?: boolean; serviceStartFailed?: boolean;
+  lastPlayWhenReadyReason?: number | null;
+  lastRecovery?: { reason: string; attempt: number; position: number; httpStatus?: number | null } | null;
+};
 type Snapshot = { queue: NativeTrack[]; index: number; state: string; position: number; duration: number; buffered?: number; playWhenReady: boolean; equalizerAvailable: boolean; audioDiagnostics?: AudioDiagnostics;
-  sourceRequest?: { requestId: number; index: number; trackId: string; position: number } | null; supportsSourceRequests?: boolean };
+  sourceRequest?: { requestId: number; index: number; trackId: string; position: number; refresh?: boolean } | null; supportsSourceRequests?: boolean };
 type Bridge = {
   setup(): Promise<Snapshot>;
   command(name: string, args: Record<string, unknown>): Promise<Snapshot>;

@@ -10,6 +10,7 @@
  */
 
 import * as Network from "expo-network";
+import { onlineManager } from "@tanstack/react-query";
 import {
 createContext,
 use,
@@ -51,9 +52,15 @@ export function NetworkProvider({ children }: { children: ReactNode }) {
       const online =
         state.isConnected === true &&
         (state.isInternetReachable !== false || Platform.OS === "android");
-      if (isCurrent()) setIsOnline(online);
+      if (isCurrent()) {
+        setIsOnline(online);
+        onlineManager.setOnline(online);
+      }
     } catch {
-      if (isCurrent()) setIsOnline(true);
+      if (isCurrent()) {
+        setIsOnline(true);
+        onlineManager.setOnline(true);
+      }
     } finally {
       if (isCurrent()) setIsChecking(false);
     }
@@ -68,10 +75,12 @@ export function NetworkProvider({ children }: { children: ReactNode }) {
 
     // Push-based subscription for network state transitions
     const subscription = Network.addNetworkStateListener((state) => {
+      if (!mounted.current) return;
       // A push event supersedes any older async check still in flight.
       revision.current += 1;
       const online = state.isConnected === true && state.isInternetReachable !== false;
       setIsOnline(online);
+      onlineManager.setOnline(online);
       setIsChecking(false);
     });
 

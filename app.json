@@ -13,7 +13,7 @@
       "icon": "./assets/Mavrixfy.icon",
       "bundleIdentifier": "com.mavrixfy.app",
       "buildNumber": "40001",
-      "runtimeVersion": "4.0.0-40001-sdk58-native-player3-audio-details1-playlist-region1-artwork1-analytics1-deps20261224",
+      "runtimeVersion": "4.0.0-40001-sdk58-native-player3-audio-details1-playlist-region1-artwork1-analytics1-deps20261230",
       "bitcode": false,
       "usesAppleSignIn": true,
       "infoPlist": {
@@ -77,7 +77,7 @@
       "scheme": "mavrixfy",
       "package": "com.mavrixfy.app",
       "versionCode": 40001,
-      "runtimeVersion": "4.0.0-40001-sdk58-native-player4-audio-details1-playlist-region1-auto-quality1-analytics1-deps20261224",
+      "runtimeVersion": "4.0.0-40001-sdk58-native-player4-audio-details1-playlist-region1-auto-quality1-analytics1-deps20261230",
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/mavrixfy_icon_foreground.png",
@@ -86,7 +86,6 @@
       },
       "permissions": [
         "INTERNET",
-        "ACCESS_COARSE_LOCATION",
         "ACCESS_NETWORK_STATE",
         "WAKE_LOCK",
         "FOREGROUND_SERVICE",
@@ -97,6 +96,7 @@
         "com.google.android.gms.permission.AD_ID"
       ],
       "blockedPermissions": [
+        "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION",
         "android.permission.BLUETOOTH",
         "android.permission.BLUETOOTH_ADMIN",
@@ -119,17 +119,6 @@
       "@react-native-firebase/app-check",
       "expo-router",
       "expo-localization",
-      [
-        "expo-location",
-        {
-          "locationWhenInUsePermission": "Mavrixfy uses your approximate location to suggest playlists in your country.",
-          "locationAlwaysPermission": false,
-          "locationAlwaysAndWhenInUsePermission": false,
-          "motionUsagePermission": false,
-          "locationFullAccuracyPermission": false,
-          "isIosReducedAccuracyByDefault": true
-        }
-      ],
       "expo-secure-store",
       "expo-status-bar",
       [

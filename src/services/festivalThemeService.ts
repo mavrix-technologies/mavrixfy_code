@@ -1,6 +1,14 @@
+import { type LocalSeasonalThemeConfig } from "@/config/seasonalTheme";
 import { db } from "@/lib/firebase";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { doc,onSnapshot } from "firebase/firestore";
+import { doc, onSnapshot } from "firebase/firestore";
+import {
+  formatFestivalBadgeText,
+  getFestivalPreset,
+  isWithinFestivalWindow,
+  type FestivalDecorationKind,
+  type FestivalPresetId,
+} from "./festivalPresets";
 
 export interface CustomCategoryItem {
   id: string;
@@ -25,6 +33,11 @@ export interface FestivalItemData {
 export interface FestivalThemeConfig {
   enabled: boolean;
   activeFestival?: string;
+  preset?: FestivalPresetId;
+  decoration?: FestivalDecorationKind;
+  countdownTarget?: string;
+  startAt?: string;
+  endAt?: string;
   subTitle: string;
   mainTitle: string;
   badgeText: string;
@@ -81,11 +94,40 @@ export const DEFAULT_FESTIVAL_THEME: FestivalThemeConfig = {
 };
 
 let gCachedTheme: FestivalThemeConfig = DEFAULT_FESTIVAL_THEME;
+const themeListeners = new Set<(theme: FestivalThemeConfig) => void>();
+
+export function getActiveFestivalThemeSnapshot(): FestivalThemeConfig {
+  return gCachedTheme;
+}
+
+export function subscribeActiveFestivalTheme(
+  listener: (theme: FestivalThemeConfig) => void
+): () => void {
+  themeListeners.add(listener);
+  return () => {
+    themeListeners.delete(listener);
+  };
+}
+
+export function publishActiveFestivalTheme(theme: FestivalThemeConfig): void {
+  gCachedTheme = theme;
+  themeListeners.forEach((listener) => listener(theme));
+}
+
+export function resolveLocalSeasonalTheme(
+  config?: LocalSeasonalThemeConfig | null,
+  nowMs = Date.now()
+): FestivalThemeConfig | null {
+  if (!config || !config.enabled) return null;
+  if (!isWithinFestivalWindow(config.startAt, config.endAt, nowMs)) return null;
+  return resolveFestivalThemeConfig(config, undefined, false, nowMs);
+}
 
 export function resolveFestivalThemeConfig(
   publicSource?: Record<string, any>,
   devSource?: Record<string, any>,
-  isDevOrAdmin: boolean = false
+  isDevOrAdmin: boolean = false,
+  nowMs = Date.now()
 ): FestivalThemeConfig {
   if (!publicSource && !devSource) {
     return DEFAULT_FESTIVAL_THEME;
@@ -149,13 +191,27 @@ export function resolveFestivalThemeConfig(
     return val ? val : undefined;
   };
 
-  const activeKey = getString("activeFestival");
+  const startAt = getOptString("startAt");
+  const endAt = getOptString("endAt");
+  if (!isWithinFestivalWindow(startAt, endAt, nowMs)) {
+    return {
+      ...DEFAULT_FESTIVAL_THEME,
+      enabled: false,
+    };
+  }
+
+  const presetDef = getFestivalPreset(getOptString("preset") || getOptString("activeFestival"));
+  const activeKey = getString("activeFestival", presetDef?.id ?? "");
   const backgroundImageUrl = getOptString("backgroundImageUrl") || null;
-  const mainTitle = getString("mainTitle");
-  const subTitleText = getString("subTitle");
-  const badgeText = getString("badgeText");
-  const themeAccentColor = getString("themeAccentColor", "#ffb900");
-  const targetQuery = getString("targetQuery", mainTitle);
+  const mainTitle = getString("mainTitle", presetDef?.mainTitle ?? "");
+  const subTitleText = getString("subTitle", presetDef?.subTitle ?? "");
+  const countdownTarget = getOptString("countdownTarget") || presetDef?.countdownTarget;
+  const badgeFallback = getString("badgeText", presetDef?.badgeText ?? "");
+  const badgeText = formatFestivalBadgeText(badgeFallback, countdownTarget, nowMs);
+  const themeAccentColor = getString("themeAccentColor", presetDef?.themeAccentColor ?? "#ffb900");
+  const targetQuery = getString("targetQuery", presetDef?.targetQuery ?? mainTitle);
+  const rawDecoration = getOptString("decoration");
+  const decoration = (rawDecoration as FestivalDecorationKind | undefined) ?? presetDef?.decoration;
 
   // Single Unified Color: activeColor applies to title, menu tabs, icons, and indicator!
   // (menuColor and titleColor are merged into activeColor for a simple, unified theme)
@@ -197,6 +253,11 @@ export function resolveFestivalThemeConfig(
   return {
     enabled: true,
     activeFestival: activeKey,
+    preset: presetDef?.id,
+    decoration,
+    countdownTarget,
+    startAt,
+    endAt,
     subTitle: subTitleText,
     mainTitle,
     badgeText,

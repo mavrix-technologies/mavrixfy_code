@@ -8,10 +8,12 @@ function fixture() {
   const state = [];
   const effects = [];
   const requests = [];
+  const connectivity = [];
   let listener;
   let removed = false;
   const module = { exports: {} };
   const imports = {
+    '@tanstack/react-query': { onlineManager: { setOnline: value => connectivity.push(value) } },
     react: {
       createContext: () => ({ Provider: 'Provider' }),
       useState: initial => { const index = state.length; state.push(initial); return [initial, value => { state[index] = value; }]; },
@@ -29,8 +31,20 @@ function fixture() {
   }).outputText, { module, exports: module.exports, require: name => imports[name] });
   const provider = module.exports.NetworkProvider({ children: null });
   const cleanup = effects[0]();
-  return { state, requests, check: provider.props.value.recheck, cleanup, push: value => listener(value), removed: () => removed };
+  return { state, requests, connectivity, check: provider.props.value.recheck, cleanup, push: value => listener(value), removed: () => removed };
 }
+
+test('TanStack gets the latest connectivity only, including recovery, until cleanup', async () => {
+  const f = fixture();
+  f.push({ isConnected: false });
+  f.requests[0].resolve({ isConnected: true, isInternetReachable: true });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(f.connectivity, [false]);
+  f.push({ isConnected: true, isInternetReachable: true });
+  f.cleanup();
+  f.push({ isConnected: false });
+  assert.deepEqual(f.connectivity, [false, true]);
+});
 
 test('a newer offline notification cannot be overwritten by the startup network check', async () => {
   const f = fixture();

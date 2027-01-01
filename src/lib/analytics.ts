@@ -4,10 +4,17 @@ import {
   setAnalyticsUserProperties,
 } from "./analyticsClient";
 
+export type AnalyticsUserType = "guest" | "registered" | "admin";
+
 let currentScreenName = "unknown";
+let currentUserType: AnalyticsUserType = "guest";
 
 export function getCurrentScreenName(): string {
   return currentScreenName;
+}
+
+export function getCurrentUserType(): AnalyticsUserType {
+  return currentUserType;
 }
 
 export function logEvent(eventName: string, params?: Record<string, unknown>) {
@@ -21,8 +28,20 @@ export function setUserProperties(properties: Record<string, string | number | n
     if (value === undefined) continue;
     normalized[key] = value === null ? null : String(value).slice(0, 36);
   }
+  if (
+    normalized.user_type === "guest" ||
+    normalized.user_type === "registered" ||
+    normalized.user_type === "admin"
+  ) {
+    currentUserType = normalized.user_type;
+  }
   if (Object.keys(normalized).length === 0) return;
   void setAnalyticsUserProperties(normalized).catch(() => {});
+}
+
+export function setUserType(userType: AnalyticsUserType) {
+  currentUserType = userType;
+  setUserProperties({ user_type: userType });
 }
 
 export function setUserId(userId: string | null) {
@@ -82,17 +101,35 @@ export function logSongComplete(params: {
   });
 }
 
-export function logSearch(searchTerm: string, resultsCount: number) {
-  logEvent("search", {
-    search_term: searchTerm.slice(0, 100),
-    results_count: Math.max(0, Math.round(resultsCount)),
+export function logDownloadComplete(params: {
+  song_id: string;
+  source_screen?: string;
+  user_type?: AnalyticsUserType;
+  quality?: string;
+}) {
+  logEvent("download_complete", {
+    song_id: params.song_id.slice(0, 100),
+    source_screen: (params.source_screen || currentScreenName).slice(0, 100),
+    user_type: params.user_type || currentUserType,
+    ...(params.quality ? { quality: params.quality.slice(0, 40) } : {}),
   });
 }
 
-export function logPlaylistCreate(playlistName: string, songCount: number) {
+export function logSearch(searchTerm: string, resultsCount: number, sourceScreen?: string) {
+  logEvent("search", {
+    search_term: searchTerm.slice(0, 100),
+    results_count: Math.max(0, Math.round(resultsCount)),
+    source_screen: (sourceScreen || currentScreenName).slice(0, 100),
+    user_type: currentUserType,
+  });
+}
+
+export function logPlaylistCreate(playlistName: string, songCount: number, sourceScreen?: string) {
   logEvent("playlist_create", {
     playlist_name: playlistName.slice(0, 100),
     song_count: Math.max(0, Math.round(songCount)),
+    source_screen: (sourceScreen || currentScreenName).slice(0, 100),
+    user_type: currentUserType,
   });
 }
 

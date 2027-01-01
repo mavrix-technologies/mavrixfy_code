@@ -29,23 +29,21 @@ export async function issueOfflineLicense(
     >(getFunctions(app, "us-central1"), "issueOfflineLicense");
 
     const result = await issue({ songId, deviceId, quality });
-    if (result.data?.issuedByServer && result.data.status === "active") {
-      return result.data;
+    const license = result.data;
+    const tiers: DownloadQuality[] = ["low", "medium", "high", "lossless"];
+    const expiry = Date.parse(license?.expiresAt);
+    if (license?.issuedByServer !== true || license.status !== "active" ||
+        license.songId !== songId || license.deviceId !== deviceId ||
+        !tiers.includes(license.quality) || tiers.indexOf(license.quality) > tiers.indexOf(quality) ||
+        !Number.isFinite(expiry) || expiry <= Date.now()) {
+      throw new Error("Invalid offline license. Try again.");
     }
-  } catch (err: any) {
-    const errCode = String(err?.code || "").replace(/^functions\//, "");
-    const errMsg = String(err?.message || "");
-
-    // If the server explicitly denied or exhausted quota, rethrow the error
-    if (errCode === "permission-denied" || errCode === "resource-exhausted" || errCode === "unauthenticated") {
-      throw err;
-    }
-
-    // Function not deployed / HTTP 404 (functions/not-found or not-found)
-    logger.warn(
-      "[LicenseSync] Cloud Function issueOfflineLicense unavailable or not found, issuing local offline license",
-      errCode || errMsg
-    );
+    return license;
+  } catch (err) {
+    // Only the legacy missing-function response permits local grace.
+    const code = err && typeof err === "object" && "code" in err ? err.code : undefined;
+    if (code !== "functions/not-found" && code !== "not-found") throw err;
+    logger.warn("[LicenseSync] Offline license function not found, using local grace");
   }
 
   // Graceful fallback: Issue an active client-side license (valid for 30 days)
@@ -70,10 +68,10 @@ export async function refreshLicenses(uid: string): Promise<Set<string>> {
   const revoked = new Set<string>();
 
   try {
-    if (!db) return revoked;
+    if (!db || scope.accountId !== uid) return revoked;
     const deviceId = await getDeviceId();
     const snapshot = await getDocs(collection(db, "users", uid, "offlineLicenses"));
-    if (snapshot.empty) return revoked;
+    if (snapshot.empty || !isCurrentAccount(scope)) return revoked;
 
     const serverLicenses = new Map<string, IssuedLicense>();
     for (const doc of snapshot.docs) {
@@ -97,18 +95,22 @@ export async function refreshLicenses(uid: string): Promise<Set<string>> {
       }
     }
 
-    await Promise.all(
-      toRenew.map(async (item) => {
+    // Each callable reads the active license collection. Bound concurrent transactions.
+    const renewNext = async () => {
+      while (toRenew.length) {
         if (!isCurrentAccount(scope)) return;
+        const item = toRenew.pop();
+        if (!item) return;
         try {
           const renewed = await issueOfflineLicense(uid, item.songId, item.quality);
           if (!isCurrentAccount(scope)) return;
-          await patchDownload(item.songId, { licenseExpiresAt: renewed.expiresAt });
+          if (renewed.issuedByServer) await patchDownload(item.songId, { licenseExpiresAt: renewed.expiresAt });
         } catch {
           // Ignore renewal errors during background refresh
         }
-      })
-    );
+      }
+    };
+    await Promise.all([renewNext(), renewNext()]);
   } catch (err) {
     logger.warn("[LicenseSync] refreshLicenses failed or skipped", err);
   }

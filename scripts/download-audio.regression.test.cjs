@@ -169,12 +169,16 @@ test('a delayed local-file validation cannot return a previous account download'
   assert.equal(await pending, null);
 });
 
-function queueFixture({ source, cachedStream, selectMirror, onPause, onCancel, fetchResponse, promote, readHeader } = {}) {
-  const items = new Map(), transfers = [], timers = new Map(), errors = [], warnings = [], invalidated = [], deletedFiles = [];
+function queueFixture({ source, cachedStream, selectMirror, onPause, onCancel, fetchResponse, promote, readHeader, screenName = '/player' } = {}) {
+  const items = new Map(), transfers = [], timers = new Map(), errors = [], warnings = [], invalidated = [], deletedFiles = [], analyticsEvents = [];
   let now = Date.now();
   let writes = 0;
   let sequence = 0;
   const queue = load('src/lib/downloads/downloadQueue.ts', {
+    '@/lib/analytics': {
+      getCurrentScreenName: () => screenName,
+      logDownloadComplete: payload => analyticsEvents.push({ name: 'download_complete', params: payload }),
+    },
     './downloadMirrors': { selectFastDownloadMirror: selectMirror || (async mirrors => mirrors[0]) },
     '@/lib/audioFormats': formats,
     '@/lib/accountScope': { getAccountScope: () => ({ accountId: 'user' }), isCurrentAccount: () => true },

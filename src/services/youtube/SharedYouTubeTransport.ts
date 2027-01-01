@@ -54,7 +54,7 @@ export const sharedYouTubeTransport: YouTubeNative = {
       const yt = await youtube(country); check();
       const page = await yt.music.getExplore(); check();
       const feed = parseHomeShelves(page.sections || [], "explore");
-      if (!feed.sections.length) throw new Error("YouTube Music Explore is unavailable.");
+      if (!feed.sections.length) throw new Error("Music Explore is unavailable.");
       return feed;
     });
   },
@@ -146,7 +146,7 @@ export const sharedYouTubeTransport: YouTubeNative = {
               coverUrl: youTubeArtworkUrl(bestYouTubeThumbnail(item.thumbnail)),
               kind: "playlist",
               songCount: Number.parseInt(item.item_count || "", 10) || 0,
-              description: item.subtitle?.toString() || "YouTube Music",
+              description: item.subtitle?.toString() || "Mavrixfy Music",
               url: `https://music.youtube.com/playlist?list=${encodeURIComponent(playlistId)}`,
             });
             if (playlists.length >= 12) break;
@@ -208,7 +208,7 @@ export const sharedYouTubeTransport: YouTubeNative = {
             coverUrl: youTubeArtworkUrl(bestYouTubeThumbnail(item.thumbnails)),
             kind: "playlist",
             songCount: Number.parseInt(item.item_count || "", 10) || 0,
-            description: (item.author?.name || item.authors?.map(a => a.name).join(", ") || "YouTube Music").replace(/\s+/g, " ").trim(),
+            description: (item.author?.name || item.authors?.map(a => a.name).join(", ") || "Mavrixfy Music").replace(/\s+/g, " ").trim(),
             url: `https://music.youtube.com/playlist?list=${encodeURIComponent(playlistId)}`,
           });
           if (playlists.length >= 12) break;
@@ -460,7 +460,7 @@ export const sharedYouTubeTransport: YouTubeNative = {
       const yt = await youtube(country); check();
       const previous = cursor ? continuations.get(cursor) : undefined;
       if (cursor && (!previous || previous.playlistId !== playlistId || Date.now() - previous.at > 180000))
-        throw new Error("YouTube playlist continuation expired. Please reopen the playlist.");
+        throw new Error("Playlist session expired. Please reopen the playlist.");
       if (!cursor && /^MPRE/.test(playlistId)) {
         const album = await yt.music.getAlbum(playlistId); check();
         const header = album.header;

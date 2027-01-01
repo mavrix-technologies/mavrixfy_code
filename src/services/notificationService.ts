@@ -334,14 +334,10 @@ function resolveNotificationRoute(data: Record<string, unknown> | undefined): st
     (typeof data.url === "string" && data.url) ||
     (typeof data.link === "string" && data.link) ||
     "";
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  if (trimmed.startsWith("/")) return trimmed;
-  if (/^mavrixfy:\/\//i.test(trimmed)) {
-    const path = trimmed.replace(/^mavrixfy:\/\//i, "");
-    return path.startsWith("/") ? path : `/${path}`;
-  }
-  return `/${trimmed}`;
+  const path = raw.trim().replace(/^mavrixfy:\/\//i, "");
+  // Expo Router treats a leading double slash as an external HTTPS target.
+  if (!path || path.startsWith("//") || path.includes("\\") || /^[a-z][a-z\d+.-]*:/i.test(path)) return null;
+  return path.startsWith("/") ? path : `/${path}`;
 }
 
 /**
@@ -350,8 +346,10 @@ function resolveNotificationRoute(data: Record<string, unknown> | undefined): st
 export function setupNotificationResponseHandler(onNavigate: (route: string) => void): () => void {
   const Notifications = getNotifications();
   if (!Notifications) return () => {};
+  let active = true;
 
   const handleResponse = (response: { notification?: { request?: { identifier?: string; content?: { data?: Record<string, unknown> } } } } | null | undefined) => {
+    if (!active) return;
     const request = response?.notification?.request;
     if (!request) return;
     const id = request.identifier;
@@ -376,6 +374,7 @@ export function setupNotificationResponseHandler(onNavigate: (route: string) => 
 
   const subscription = Notifications.addNotificationResponseReceivedListener(handleResponse);
   return () => {
+    active = false;
     subscription.remove();
   };
 }

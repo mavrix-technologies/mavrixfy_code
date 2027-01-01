@@ -162,7 +162,7 @@ export async function request<T>(id: string, run: (check: () => void, signal: Ab
   const controller = new AbortController();
   requests.set(id, controller);
   const check = () => {
-    if (controller.signal.aborted) throw new Error("YouTube request cancelled");
+    if (controller.signal.aborted) throw new Error("Mavrixfy request cancelled");
   };
   try {
     const result = await run(check, controller.signal);

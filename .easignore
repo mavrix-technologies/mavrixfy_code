@@ -106,6 +106,9 @@ attached_assets/
 .env.*
 !.env.example
 android/local.properties
+android/keystore.properties
+**/keystore.properties
+graphify-out/
 *.jks
 *.keystore
 *.p12

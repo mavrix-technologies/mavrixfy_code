@@ -5,26 +5,27 @@ import {
   resolveLightAmbientPalette,
 } from "@/lib/colorMath";
 import {
-ARTWORK_AMBIENT_GRADIENT_LOCATIONS,
-ARTWORK_AMBIENT_TRANSITION_DURATION_MS,
-colorWithAlpha,
-extractArtworkColors,
-getArtworkAmbientGradientStops,
-type ArtworkAmbientGradientStops,
+  ARTWORK_AMBIENT_GRADIENT_LOCATIONS,
+  ARTWORK_AMBIENT_TRANSITION_DURATION_MS,
+  colorWithAlpha,
+  extractArtworkColors,
+  getArtworkAmbientGradientStops,
+  type ArtworkAmbientGradientStops,
 } from "@/lib/colorExtractor";
+import { resolveFestivalModePalette } from "@/services/festivalPresets";
 import { type FestivalThemeConfig } from "@/services/festivalThemeService";
 import { LinearGradient } from "expo-linear-gradient";
-import React,{ useEffect,useRef,useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { StyleSheet } from "react-native";
-import Animated,{
-Easing,
-interpolate,
-ReduceMotion,
-useAnimatedStyle,
-useReducedMotion,
-useSharedValue,
-withTiming,
-type SharedValue,
+import Animated, {
+  Easing,
+  interpolate,
+  ReduceMotion,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+  type SharedValue,
 } from "react-native-reanimated";
 
 import { usePlaybackNowPlaying } from "@/services/audio/PlaybackEngine";
@@ -188,15 +189,33 @@ export const HomeAmbientBackdrop = React.memo(function HomeAmbientBackdrop({
   }, [coverUrl, isFestivalMode, opacityA, opacityB, background, darkMode, defaultGradient]);
 
   const festiveAccent = themeConfig?.themeAccentColor || "#014D52";
+  const festivalPalette = isFestivalMode
+    ? resolveFestivalModePalette(themeConfig?.preset, darkMode, festiveAccent)
+    : null;
+  const festivalGradientColors = festivalPalette && themeConfig?.preset
+    ? (darkMode
+      ? ([
+        festivalPalette.headerTop,
+        festivalPalette.headerMid,
+        colorWithAlpha(festivalPalette.headerMid, 0.72),
+        background,
+      ] as const)
+      : ([
+        festivalPalette.headerTop,
+        festivalPalette.headerMid,
+        background,
+        background,
+      ] as const))
+    : ([
+      colorWithAlpha(festiveAccent, darkMode ? 0.38 : 0.16),
+      colorWithAlpha(festiveAccent, darkMode ? 0.14 : 0.08),
+      darkMode ? "rgba(11, 15, 20, 0.85)" : background,
+      background,
+    ] as const);
   const backdrop = isFestivalMode ? (
     <Animated.View style={[styles.smallerFestiveGlowContainer, scrollTranslateStyle]} pointerEvents="none">
       <LinearGradient
-        colors={[
-          colorWithAlpha(festiveAccent, darkMode ? 0.38 : 0.16),
-          colorWithAlpha(festiveAccent, darkMode ? 0.14 : 0.08),
-          darkMode ? "rgba(11, 15, 20, 0.85)" : background,
-          background,
-        ]}
+        colors={festivalGradientColors}
         locations={ARTWORK_AMBIENT_GRADIENT_LOCATIONS}
         start={GRADIENT_START}
         end={GRADIENT_END}

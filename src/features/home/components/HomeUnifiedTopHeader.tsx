@@ -3,6 +3,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { colorWithAlpha } from "@/lib/colorExtractor";
 import { blendHexColors, getContrastRatio } from "@/lib/colorMath";
 import { triggerImpact } from "@/lib/haptics";
+import { resolveFestivalModePalette } from "@/services/festivalPresets";
 import { type FestivalThemeConfig } from "@/services/festivalThemeService";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
@@ -28,6 +29,7 @@ import {
   type MusicCategoryItem,
 } from "../constants/homeNavConstants";
 import { CategoryTabItem, HomeAiMenuPill } from "./CategoryTabItem";
+import { FestivalDecorationOverlay } from "./FestivalDecorationOverlay";
 import { HomeTopBarRow } from "./HomeTopBarRow";
 
 export { UNIFIED_HEADER_MENU_HEIGHT, UNIFIED_HEADER_TOP_BAR_HEIGHT };
@@ -86,18 +88,34 @@ export const HomeUnifiedTopHeader = React.memo(function HomeUnifiedTopHeader({
 
   const titleText = themeConfig?.titleText?.trim() || "MAVRIXFY";
   const isFestival = themeConfig?.enabled === true;
-  const festiveAccent = isFestival ? themeConfig?.themeAccentColor || "#014D52" : null;
+  const festivalPalette = isFestival
+    ? resolveFestivalModePalette(
+      themeConfig?.preset,
+      Boolean(Colors.darkMode),
+      themeConfig?.themeAccentColor || "#014D52",
+    )
+    : null;
+  const festiveHeaderTop = festivalPalette?.headerTop ?? null;
+  const festiveHeaderBottom = festivalPalette
+    ? (themeConfig?.backgroundImageUrl?.trim()
+      ? festivalPalette.headerMid
+      : blendHexColors(festivalPalette.headerTop, festivalPalette.headerMid, 0.14))
+    : null;
 
-  const headerBackdrop = blendHexColors(Colors.background, Colors.black, 0.16);
+  const headerBackdrop = festiveHeaderTop || blendHexColors(Colors.background, Colors.black, 0.16);
   const readableHeaderColor = (color: string | undefined, fallback: string) =>
     color && getContrastRatio(color, headerBackdrop) >= 4.5 ? color : fallback;
 
-  const defaultText = Colors.text;
+  const defaultText = festivalPalette?.titleColor ?? Colors.text;
   const activeColor = isFestival
-    ? readableHeaderColor(themeConfig?.activeColor ?? festiveAccent ?? undefined, defaultText)
-    : defaultText;
-  const titleColor = isFestival ? readableHeaderColor(themeConfig?.titleColor, activeColor) : defaultText;
-  const headerIconColor = isFestival ? readableHeaderColor(themeConfig?.headerIconColor, activeColor) : defaultText;
+    ? readableHeaderColor(themeConfig?.activeColor ?? festivalPalette?.accent, defaultText)
+    : Colors.text;
+  const titleColor = isFestival
+    ? readableHeaderColor(themeConfig?.titleColor, festivalPalette?.titleColor ?? activeColor)
+    : Colors.text;
+  const headerIconColor = isFestival
+    ? readableHeaderColor(themeConfig?.headerIconColor, festivalPalette?.iconColor ?? activeColor)
+    : Colors.text;
 
   const handleProfilePress = useCallback(() => {
     if (Platform.OS !== "web") {
@@ -225,10 +243,20 @@ export const HomeUnifiedTopHeader = React.memo(function HomeUnifiedTopHeader({
         item={item}
         active={selectedCategory === item.id}
         index={index}
+        activeBackgroundColor={festivalPalette?.activePillBg}
+        activeTextColor={festivalPalette?.activePillText}
+        inactiveBackgroundColor={
+          festivalPalette
+            ? Colors.darkMode
+              ? "rgba(255, 255, 255, 0.14)"
+              : "rgba(255, 255, 255, 0.72)"
+            : undefined
+        }
+        inactiveTextColor={festivalPalette?.titleColor}
         onPress={handleCategoryPress}
       />
     ),
-    [handleCategoryPress, selectedCategory]
+    [Colors.darkMode, festivalPalette, handleCategoryPress, selectedCategory]
   );
 
   const aiMenuHeader = useMemo(
@@ -250,15 +278,22 @@ export const HomeUnifiedTopHeader = React.memo(function HomeUnifiedTopHeader({
         pointerEvents="none"
       />
 
-      {festiveAccent && (
+      {festiveHeaderTop && festiveHeaderBottom && (
         <Animated.View
           style={[StyleSheet.absoluteFillObject, festivalOverlayAnimatedStyle]}
           pointerEvents="none"
         >
           <LinearGradient
-            colors={[colorWithAlpha(festiveAccent, 0.98), festiveAccent, festiveAccent]}
-            locations={[0, 0.35, 1]}
+            colors={[colorWithAlpha(festiveHeaderTop, 0.99), festiveHeaderTop, festiveHeaderBottom]}
+            locations={[0, 0.52, 1]}
             style={StyleSheet.absoluteFillObject}
+          />
+          <FestivalDecorationOverlay
+            decoration={themeConfig?.decoration}
+            darkMode={Boolean(Colors.darkMode)}
+            accentColor={festivalPalette?.accent}
+            secondaryColor={festivalPalette?.secondaryAccent}
+            active={isFestival}
           />
         </Animated.View>
       )}

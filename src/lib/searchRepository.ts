@@ -457,7 +457,7 @@ export async function searchRepository(
                       image: raw.image || [],
                       songCount: Number(raw.songCount) || 0,
                       url: raw.url,
-                      description: raw.description || "JioSaavn Playlist",
+                      description: raw.description || "Playlist",
                       language: raw.language,
                     });
                   }

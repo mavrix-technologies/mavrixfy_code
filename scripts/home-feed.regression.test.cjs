@@ -213,6 +213,8 @@ test('a late cached festival theme cannot replace a newer live update', async ()
 test('festival image errors and dimensions belong to their source URL', () => {
   const jsx = (type, props) => ({ type, props });
   const h = harness('src/features/home/components/FestivalHeaderBanner.tsx', {
+    'expo-router': { useRouter: () => ({}) },
+    './festivalAssets': { getBundledFestivalHeroSource: () => null },
     'react/jsx-runtime': { jsx, jsxs: jsx },
     '@/lib/useVisibleImageAnimation': { useVisibleImageAnimation: () => ({ imageRef: {}, animationActive: false }) },
     'expo-image': { Image: 'Image' }, 'expo-linear-gradient': { LinearGradient: 'Gradient' },
@@ -239,6 +241,7 @@ test('leaving festival mode resumes a cancelled ambient extraction for the curre
   const calls = [], pendingB = deferred(); let cover = 'a', festival = false;
   const jsx = (type, props) => ({ type, props });
   const h = harness('src/features/home/components/HomeAmbientBackdrop.tsx', react => ({
+    '@/services/festivalPresets': require('../src/services/festivalPresets.ts'),
     'react/jsx-runtime': { jsx, jsxs: jsx },
     '@/constants/colors': require('../src/constants/colors.ts'),
     '../constants/aiFlowColors': require('../src/features/home/constants/aiFlowColors.ts'),

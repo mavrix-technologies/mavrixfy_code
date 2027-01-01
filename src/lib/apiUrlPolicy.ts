@@ -15,7 +15,7 @@ export function getApiCandidateBaseUrls(configuredUrl: string): string[] {
 }
 
 export function isPrivateHost(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  const host = hostname.toLowerCase().replace(/^\[|\]$|\.$/g, "");
   return (
     host === "localhost" ||
     host.endsWith(".localhost") ||
@@ -27,7 +27,7 @@ export function isPrivateHost(hostname: string): boolean {
     host.startsWith("192.168.") ||
     host.startsWith("169.254.") ||
     /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
-    /^(fc|fd|fe80):/i.test(host) ||
+    /^(?:f[cd][0-9a-f]{2}|fe[89ab][0-9a-f]):/i.test(host) ||
     host.startsWith("::ffff:") ||
     host.endsWith(".local")
   );

@@ -72,7 +72,7 @@ function recoveryDelay(signal: AbortSignal) {
   return new Promise<void>((resolve, reject) => {
     const abort = () => {
       clearTimeout(timer);
-      reject(new Error("YouTube request cancelled"));
+      reject(new Error("Mavrixfy request cancelled"));
     };
     const timer = setTimeout(() => {
       signal.removeEventListener("abort", abort);
@@ -449,7 +449,7 @@ export function resolveYouTubeMediaStream(videoId: string, quality: string, id: 
           latencyMs: Date.now() - startedAt,
         };
         if (failure.code === "LOGIN_REQUIRED") {
-          if (/confirm.*not a bot/i.test(failure.message)) blockVerification("YouTube requires verification for this session.");
+          if (/confirm.*not a bot/i.test(failure.message)) blockVerification("Music service requires verification for this session.");
           throw failure;
         }
         if (failure.code === "RATE_LIMITED") {

@@ -1,7 +1,6 @@
 package com.mavrixfy.playback
 
 import android.content.Context
-import android.content.Intent
 import android.media.MediaRouter2
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -36,17 +35,13 @@ class MavrixfyPlaybackModule : Module() {
     Function("canUseHighAutoQuality") { canUseHighAutoQuality(appContext.reactContext) }
     AsyncFunction("setup") {
       binding.attach(engine)
-      val context = requireNotNull(appContext.reactContext)
-      runCatching { context.startService(Intent(context, PlaybackService::class.java)) }
+      engine.requestPlaybackService()
       engine.snapshot()
     }.runOnQueue(Queues.MAIN)
     AsyncFunction("command") { name: String, args: Map<String, Any?> ->
       // Media3 may stop its service after a long paused session. A new Play
       // reconnects the OS session without replacing the process-wide player.
-      if (name == "play") {
-        val context = requireNotNull(appContext.reactContext)
-        runCatching { context.startService(Intent(context, PlaybackService::class.java)) }
-      }
+      if (name == "play") engine.requestPlaybackService()
       engine.command(name, args)
     }.runOnQueue(Queues.MAIN)
     AsyncFunction("snapshot") { engine.snapshot() }.runOnQueue(Queues.MAIN)

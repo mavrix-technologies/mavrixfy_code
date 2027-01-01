@@ -7,9 +7,11 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
 const token = "a".repeat(160);
 function load(path, globals = {}) {
   const module = { exports: {} };
-  vm.runInNewContext(ts.transpileModule(fs.readFileSync(path, "utf8"), { compilerOptions: {
-    module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022,
-  } }).outputText, { module, exports: module.exports, ...globals });
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync(path, "utf8"), {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022,
+    }
+  }).outputText, { module, exports: module.exports, ...globals });
   return module.exports;
 }
 function fixture() {
@@ -60,8 +62,10 @@ test("different videos reuse the live minter but receive separately bound proofs
 test("real BgUtils Base64 padding is accepted and normalized", async () => {
   const f = fixture();
   const pending = f.manager.mint("abcdefghijk", "visitor"); await tick();
-  f.manager.attach(command => f.manager.receive({ id: command.id, ok: true,
-    ...(command.operation === "bootstrap" ? { expiresAt: 1600000 } : { token: token + "==" }) }));
+  f.manager.attach(command => f.manager.receive({
+    id: command.id, ok: true,
+    ...(command.operation === "bootstrap" ? { expiresAt: 1600000 } : { token: token + "==" })
+  }));
   assert.equal(await pending, token);
   assert.equal(f.manager.failureReason, "none");
 });
@@ -211,8 +215,10 @@ test("a replacement minter failure stops without a third engine or orphaned requ
   let mounted = f.manager.snapshot();
   const failMint = command => {
     f.commands.push(command);
-    f.manager.receive({ id: command.id, ok: command.operation === "bootstrap",
-      expiresAt: 1600000, stage: "mint" });
+    f.manager.receive({
+      id: command.id, ok: command.operation === "bootstrap",
+      expiresAt: 1600000, stage: "mint"
+    });
   };
   f.manager.subscribe(() => {
     const generation = f.manager.snapshot();
@@ -232,7 +238,7 @@ test("repeated cold renderer crashes cool down without silently retrying new eng
     f.manager.engineFailed();
     assert.equal(await pending, null);
   }
-  assert.equal(f.manager.failureReason, "YouTube attestation renderer unavailable");
+  assert.equal(f.manager.failureReason, "Mavrixfy attestation renderer unavailable");
   assert.equal(await f.manager.mint("abcdefghijk", "visitor"), null);
   assert.equal(f.challenges(), 3);
   assert.equal(f.timers.size, 0);
@@ -255,22 +261,27 @@ test("committed WebView bundle executes the real BgUtils snapshot/integrity/mint
   const script = youtubePoTokenHtml.match(/<script>([\s\S]*)<\/script>/)[1];
   const replies = [], bindings = [], requests = [], timers = new Map();
   let nextTimer = 0;
-  const context = vm.createContext({ Date, URL, TextEncoder, TextDecoder, atob, btoa, navigator: { userAgent: "native-webview-UA" },
+  const context = vm.createContext({
+    Date, URL, TextEncoder, TextDecoder, atob, btoa, navigator: { userAgent: "native-webview-UA" },
     setTimeout: callback => { const id = ++nextTimer; timers.set(id, callback); return id; }, clearTimeout: id => timers.delete(id),
     bound: id => bindings.push(id),
   });
   context.window = context;
-  context.ReactNativeWebView = { postMessage: json => {
-    const message = JSON.parse(json);
-    if (message.type !== "http") { replies.push(message); return; }
-    requests.push(message);
-    const body = message.url === "https://www.youtube.com/" ? pageFixture() :
-      message.method === "GET" ? interpreter : JSON.stringify([btoa("integrity"), 3600, 300, ""]);
-    context.receiveAttestationHttp({ id: message.id, status: 200, body });
-  } };
-  context.document = { createElement: () => ({ remove() {} }), head: {
-    appendChild: element => vm.runInContext(element.textContent, context),
-  } };
+  context.ReactNativeWebView = {
+    postMessage: json => {
+      const message = JSON.parse(json);
+      if (message.type !== "http") { replies.push(message); return; }
+      requests.push(message);
+      const body = message.url === "https://www.youtube.com/" ? pageFixture() :
+        message.method === "GET" ? interpreter : JSON.stringify([btoa("integrity"), 3600, 300, ""]);
+      context.receiveAttestationHttp({ id: message.id, status: 200, body });
+    }
+  };
+  context.document = {
+    createElement: () => ({ remove() { } }), head: {
+      appendChild: element => vm.runInContext(element.textContent, context),
+    }
+  };
   vm.runInContext(script, context);
   const interpreter = `if (window.yt.config_.EVENT_ID !== 'page-event') throw new Error('Wrong page context');
   window.fakeVM = { a: function(program, ready) {
@@ -296,8 +307,12 @@ test("committed WebView bundle executes the real BgUtils snapshot/integrity/mint
 });
 
 function pageFixture({ event = "page-event", program = "opaque }) }; ,] ' \\" } = {}) {
-  const response = JSON.stringify({ bgChallenge: { program, globalName: "fakeVM",
-    interpreterUrl: { privateDoNotAccessOrElseTrustedResourceUrlWrappedValue: "//www.google.com/js/th/program_123.js" } } });
+  const response = JSON.stringify({
+    bgChallenge: {
+      program, globalName: "fakeVM",
+      interpreterUrl: { privateDoNotAccessOrElseTrustedResourceUrlWrappedValue: "//www.google.com/js/th/program_123.js" }
+    }
+  });
   // Match YouTube's single-quoted, hex-escaped embedded JSON and trailing comma.
   const encoded = response.replace(/./gs, char => `\\x${char.charCodeAt(0).toString(16).padStart(2, "0")}`);
   return `<script>ytcfg.set(${JSON.stringify({ EVENT_ID: event, OTHER: "keep" })});</script>` +
@@ -316,7 +331,7 @@ test("page-bound challenge keeps the matching EVENT_ID and opaque strings intact
 test("missing or mixed page context fails instead of falling back to att/get", async () => {
   const { extractPageAttestation } = await import("./helpers/youtube-page-attestation.mjs");
   for (const html of [pageFixture({ event: "" }), '<script>ytcfg.set({"EVENT_ID":"event"});</script>',
-    pageFixture().replace("other:true", "other:(globalThis.executed=true)")]) {
+  pageFixture().replace("other:true", "other:(globalThis.executed=true)")]) {
     assert.throws(() => extractPageAttestation(html));
   }
   assert.equal(globalThis.executed, undefined);

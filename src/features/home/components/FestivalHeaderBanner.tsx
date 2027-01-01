@@ -1,21 +1,25 @@
 import { useVisibleImageAnimation } from "@/lib/useVisibleImageAnimation";
+import { useAppColors } from "@/contexts/AppearanceContext";
 import { type FestivalThemeConfig } from "@/services/festivalThemeService";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
+import { useRouter } from "expo-router";
 import React, { useCallback, useState } from "react";
 import { type SharedValue } from "react-native-reanimated";
 import {
   ActivityIndicator,
   PixelRatio,
+  Pressable,
   StyleSheet,
   Text,
   useWindowDimensions,
   View,
 } from "react-native";
 import { getFestivalArtworkUrl } from "./festivalArtwork";
+import { getBundledFestivalHeroSource } from "./festivalAssets";
 
-// Module-level aspect ratio cache to avoid recalculating on re-renders across the app lifecycle
-const gBannerAspectRatioCache: Record<string, number> = {};
+// Keep the most recently displayed banner across remounts without retaining every remote URL.
+let lastBanner: { url: string; ratio: number } | null = null;
 
 // Fallback aspect ratio (16:9 is the universal standard for mobile media banners)
 const DEFAULT_BANNER_ASPECT_RATIO = 16 / 9;
@@ -32,6 +36,8 @@ export const FestivalHeaderBanner = React.memo(function FestivalHeaderBanner({
   contentTopOffset = 0,
 }: FestivalHeaderBannerProps) {
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const { darkMode } = useAppColors();
+  const router = useRouter();
   const screenWidth = windowWidth || 390;
   const screenHeight = windowHeight || 844;
 
@@ -45,44 +51,41 @@ export const FestivalHeaderBanner = React.memo(function FestivalHeaderBanner({
   const [measuredImage, setMeasuredImage] = useState<{ url: string; ratio: number } | null>(null);
   const [loadedSource, setLoadedSource] = useState<string | null>(null);
   const [failedSource, setFailedSource] = useState<string | null>(null);
-  const measuredRatio = measuredImage?.url === backgroundImageUrl ? measuredImage?.ratio
-    : backgroundImageUrl ? gBannerAspectRatioCache[backgroundImageUrl] : undefined;
+  const [failedBundle, setFailedBundle] = useState<string | null>(null);
+  const remote = imageSource && imageSource !== failedSource ? imageSource : null;
+  const bundled = remote ? null : getBundledFestivalHeroSource(themeConfig?.preset, darkMode);
+  const bundleKey = bundled ? `bundled:${themeConfig?.preset}:${darkMode}` : null;
+  const sourceKey = remote ?? (failedBundle === bundleKey ? null : bundleKey);
+  const measuredRatio = measuredImage?.url === sourceKey ? measuredImage?.ratio
+    : lastBanner?.url === sourceKey ? lastBanner?.ratio : undefined;
   const effectiveRatio = configuredRatio && configuredRatio > 0 ? configuredRatio : measuredRatio || DEFAULT_BANNER_ASPECT_RATIO;
-  const isLoaded = loadedSource === imageSource;
-  const hasError = imageSource !== null && failedSource === imageSource;
+  const isLoaded = loadedSource === sourceKey;
   const rawHeight = Math.round(screenWidth / effectiveRatio);
   const minHeight = 140;
   const maxHeight = Math.round(Math.min(screenHeight * 0.42, 330));
   const bannerHeight = Math.max(minHeight, Math.min(rawHeight, maxHeight));
 
-  const { imageRef, animationActive } = useVisibleImageAnimation(imageSource, scrollY,
+  const { imageRef, animationActive } = useVisibleImageAnimation(sourceKey, scrollY,
     contentTopOffset + bannerHeight);
 
   // Handle successful image load
   const handleLoad = useCallback(
     (e: { source: { width: number; height: number } }) => {
       const { width, height } = e.source;
-      setLoadedSource(imageSource);
-      setFailedSource(previous => previous === imageSource ? null : previous);
-
-      if (width > 0 && height > 0) {
-        const ratio = width / height;
-        if (backgroundImageUrl) {
-          gBannerAspectRatioCache[backgroundImageUrl] = ratio;
-          setMeasuredImage({ url: backgroundImageUrl, ratio });
-        }
+      setLoadedSource(sourceKey);
+      if (sourceKey && width > 0 && height > 0) {
+        lastBanner = { url: sourceKey, ratio: width / height };
+        setMeasuredImage(lastBanner);
       }
     },
-    [backgroundImageUrl, imageSource]
+    [sourceKey]
   );
 
   const handleError = useCallback(() => {
-    if (imageSource && imageSource !== backgroundImageUrl) {
-      setFailedOptimizedSource(imageSource);
-      return;
-    }
-    setFailedSource(imageSource);
-  }, [imageSource, backgroundImageUrl]);
+    if (!remote) setFailedBundle(bundleKey);
+    else if (remote !== backgroundImageUrl) setFailedOptimizedSource(remote);
+    else setFailedSource(remote);
+  }, [remote, backgroundImageUrl, bundleKey]);
 
   if (!themeConfig || !themeConfig.enabled) {
     return null;
@@ -93,7 +96,9 @@ export const FestivalHeaderBanner = React.memo(function FestivalHeaderBanner({
   const badgeText = themeConfig?.badgeText?.trim() || "";
   const accentColor = themeConfig?.themeAccentColor || "#014D52";
 
-  const hasImage = Boolean(backgroundImageUrl && backgroundImageUrl.length > 0 && !hasError);
+  const hasImage = Boolean(sourceKey);
+  const query = themeConfig.targetQuery?.trim();
+  const Banner = query ? Pressable : View;
   const hasAnyText = subTitle.length > 0 || mainTitle.length > 0 || badgeText.length > 0;
 
   // Don't render an empty banner if there's neither an image nor text
@@ -105,8 +110,9 @@ export const FestivalHeaderBanner = React.memo(function FestivalHeaderBanner({
   // Clamped between 140px and 42% screen height (max 330px on larger phones)
 
   return (
-    <View
-      accessibilityRole="image"
+    <Banner
+      onPress={query ? () => router.push({ pathname: "/search", params: { q: query } }) : undefined}
+      accessibilityRole={query ? "button" : "image"}
       accessibilityLabel={mainTitle ? `${mainTitle} Special Music Showcase` : "Festival Showcase"}
       style={[
         styles.seamlessHeroRoot,
@@ -136,14 +142,14 @@ export const FestivalHeaderBanner = React.memo(function FestivalHeaderBanner({
       {hasImage && (
         <Image
           ref={imageRef}
-          source={{ uri: imageSource! }}
+          source={remote ? { uri: remote } : bundled}
           style={StyleSheet.absoluteFillObject}
           contentFit="cover"
           contentPosition="center"
           priority="high"
           cachePolicy="memory-disk"
           allowDownscaling={true}
-          recyclingKey={backgroundImageUrl!}
+          recyclingKey={sourceKey}
           autoplay={animationActive}
           transition={250}
           onLoad={handleLoad}
@@ -185,7 +191,7 @@ export const FestivalHeaderBanner = React.memo(function FestivalHeaderBanner({
           )}
         </View>
       )}
-    </View>
+    </Banner>
   );
 });
 

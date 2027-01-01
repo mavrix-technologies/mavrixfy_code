@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { isPrivateHost } from "@/lib/apiUrlPolicy";
 import {
   getCoreTrackTitle,
   hasRomanizedLyrics,
@@ -141,7 +142,10 @@ async function fetchFromBini(
       if (controller.signal.aborted) break;
       if (typeof hit.lyricsUrl !== "string") continue;
       try {
-        const ttmlRes = await fetch(hit.lyricsUrl, {
+        const documentUrl = new URL(hit.lyricsUrl);
+        if (documentUrl.protocol !== "https:" || documentUrl.username || documentUrl.password ||
+            !documentUrl.hostname || isPrivateHost(documentUrl.hostname)) continue;
+        const ttmlRes = await fetch(documentUrl.href, {
           signal: controller.signal,
           headers: { Accept: "text/xml, application/xml, */*" },
         });

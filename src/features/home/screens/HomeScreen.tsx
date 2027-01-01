@@ -12,25 +12,26 @@ import { triggerImpact } from "@/lib/haptics";
 import { globalHomeScrollRef } from "@/lib/homeScrollRef";
 import { ImpactFeedbackStyle } from "expo-haptics";
 import {
-AccessibilityInfo,
-FlatList,
-Platform,
-RefreshControl,
-StyleSheet,
-View,
-type ListRenderItemInfo,
-type LayoutChangeEvent,
+  AccessibilityInfo,
+  FlatList,
+  Platform,
+  RefreshControl,
+  StyleSheet,
+  View,
+  type ListRenderItemInfo,
+  type LayoutChangeEvent,
 } from "react-native";
-import Animated,{
-useAnimatedReaction,
-useAnimatedScrollHandler,
-useAnimatedStyle,
-useSharedValue,
-withTiming,
+import Animated, {
+  useAnimatedReaction,
+  useAnimatedScrollHandler,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { blendHexColors, getContrastRatio } from "@/lib/colorMath";
+import { resolveFestivalModePalette } from "@/services/festivalPresets";
 import {
   useOptionalSharedTabHeaderStore,
   useSyncSharedTabHeader,
@@ -40,8 +41,8 @@ import { getQuickPicksForCategory } from "@/data/providers/QuickPicksProvider";
 import { FestivalHeaderBanner } from "../components/FestivalHeaderBanner";
 import { HomeAnnouncementBanner } from "../components/HomeAnnouncementBanner";
 import {
-getCachedMiniPlayerBannerConfig,
-subscribeToMiniPlayerBannerConfig,
+  getCachedMiniPlayerBannerConfig,
+  subscribeToMiniPlayerBannerConfig,
 } from "@/lib/miniPlayerBannerConfig";
 import { HomeAmbientBackdrop } from "../components/HomeAmbientBackdrop";
 import { HomeHorizontalSection } from "../components/HomeHorizontalSection";
@@ -50,13 +51,13 @@ import { HomeRefreshIndicator } from "../components/HomeRefreshIndicator";
 import { HomeRecentlyPlayed } from "../components/HomeRecentlyPlayed";
 import { HomeArtistsSection } from "../components/HomeArtistsSection";
 import {
-HomeLoadingSkeleton,
-HomeQuickPicksSkeleton,
-HomeSectionSkeleton,
+  HomeLoadingSkeleton,
+  HomeQuickPicksSkeleton,
+  HomeSectionSkeleton,
 } from "../components/HomeSkeletons";
 import {
-HomeUnifiedTopHeader,
-UNIFIED_HEADER_TOTAL_HEIGHT,
+  HomeUnifiedTopHeader,
+  UNIFIED_HEADER_TOTAL_HEIGHT,
 } from "../components/HomeUnifiedTopHeader";
 import { AppShowcaseModal } from "@/components/AppShowcaseModal";
 import { useFestivalTheme } from "../hooks/useFestivalTheme";
@@ -68,8 +69,8 @@ import { useAppShowcasePrompt } from "../hooks/useAppShowcasePrompt";
 import { startPerfTrace, type PerfTraceHandle } from "@/lib/performance";
 import { useHomeAnnouncement } from "../hooks/useHomeAnnouncement";
 import {
-HOME_CATEGORY_TITLES,
-useHomeSectionData,
+  HOME_CATEGORY_TITLES,
+  useHomeSectionData,
 } from "../hooks/useHomeSectionData";
 
 import { buildHomeSections, type HomeListItem } from "../hooks/buildHomeSections";
@@ -225,7 +226,7 @@ function useHomeScreenData({
   const youtubeArtists = youtube.data?.artists;
   const featuredArtists = useMemo(() =>
     youtubeArtists?.length ? youtubeArtists : [],
-  [youtubeArtists]);
+    [youtubeArtists]);
   const hasVisibleContent = hasContent || featuredArtists.length > 0 || Boolean(youtube.data);
   const homeLoadTraceRef = useRef<PerfTraceHandle | null>(null);
   useEffect(() => {
@@ -311,7 +312,7 @@ function useHomeScreenData({
     if (!isOnline || refreshInFlightRef.current) return;
     refreshInFlightRef.current = true;
     setPullRefreshing(true);
-    void triggerImpact(ImpactFeedbackStyle.Light).catch(() => {});
+    void triggerImpact(ImpactFeedbackStyle.Light).catch(() => { });
     if (isNativeHome) AccessibilityInfo.announceForAccessibility("Refreshing Home");
     try {
       const refreshCatalog = isNativeHome && selectedCategory !== "Spotify" && selectedCategory !== "Recently Played";
@@ -325,7 +326,7 @@ function useHomeScreenData({
       const completed = results.some(result => result.status === "fulfilled" && !result.value?.isError);
       if (completed) {
         setRefreshRevision(value => value + 1);
-        void triggerImpact(ImpactFeedbackStyle.Soft).catch(() => {});
+        void triggerImpact(ImpactFeedbackStyle.Soft).catch(() => { });
       }
       if (isNativeHome) AccessibilityInfo.announceForAccessibility(completed ? "Home refreshed" : "Could not refresh Home");
     } finally {
@@ -437,6 +438,17 @@ export function HomeScreen() {
   } = useHomeScreenData({ topInset });
 
   const festivalTheme = useFestivalTheme();
+  const festivalPalette = useMemo(
+    () =>
+      festivalTheme?.enabled === true
+        ? resolveFestivalModePalette(
+          festivalTheme.preset,
+          Boolean(Colors.darkMode),
+          festivalTheme.themeAccentColor || "#014D52",
+        )
+        : null,
+    [Colors.darkMode, festivalTheme],
+  );
   useAnimatedReaction(
     () => scrollY.value > 36,
     (elevated, previous) => {
@@ -446,25 +458,45 @@ export function HomeScreen() {
   );
   const sharedHeaderConfig = useMemo(() => {
     const isFestival = festivalTheme?.enabled === true;
-    const festiveAccent = isFestival ? festivalTheme?.themeAccentColor || "#014D52" : undefined;
-    const headerBackdrop = blendHexColors(Colors.background, Colors.black, 0.16);
+    const festiveHeaderTop = isFestival
+      ? festivalPalette?.headerTop || festivalTheme?.themeAccentColor || "#014D52"
+      : undefined;
+    const headerBackdrop = festiveHeaderTop || blendHexColors(Colors.background, Colors.black, 0.16);
     const readable = (color: string | undefined, fallback: string) =>
       color && getContrastRatio(color, headerBackdrop) >= 4.5 ? color : fallback;
+    const defaultTitle = festivalPalette?.titleColor ?? Colors.text;
     const activeColor = isFestival
-      ? readable(festivalTheme?.activeColor ?? festiveAccent, Colors.text)
+      ? readable(festivalTheme?.activeColor ?? festivalPalette?.accent, defaultTitle)
       : Colors.text;
     return {
       title: festivalTheme?.titleText?.trim() || "MAVRIXFY",
       titleFontSize: 16.5,
       titleLetterSpacing: 2.2,
-      titleColor: isFestival ? readable(festivalTheme?.titleColor, activeColor) : Colors.text,
-      iconColor: isFestival ? readable(festivalTheme?.headerIconColor, activeColor) : Colors.text,
-      backgroundColor: festiveAccent,
+      titleColor: isFestival
+        ? readable(festivalTheme?.titleColor, festivalPalette?.titleColor ?? activeColor)
+        : Colors.text,
+      iconColor: isFestival
+        ? readable(festivalTheme?.headerIconColor, festivalPalette?.iconColor ?? activeColor)
+        : Colors.text,
+      backgroundColor: festiveHeaderTop,
+      festivalDecoration: isFestival ? festivalTheme?.decoration : undefined,
+      festivalAccent: festivalPalette?.accent,
+      festivalSecondaryAccent: festivalPalette?.secondaryAccent,
       elevated: isHeaderElevated,
       showHairline: false,
       onTitleRefresh: isOnline && !pullRefreshing ? refreshHome : undefined,
     };
-  }, [Colors.background, Colors.black, Colors.text, festivalTheme, isHeaderElevated, isOnline, pullRefreshing, refreshHome]);
+  }, [
+    Colors.background,
+    Colors.black,
+    Colors.text,
+    festivalPalette,
+    festivalTheme,
+    isHeaderElevated,
+    isOnline,
+    pullRefreshing,
+    refreshHome,
+  ]);
   useSyncSharedTabHeader("index", sharedHeaderConfig);
   const announcement = useHomeAnnouncement(bannerConfig, scrollY,
     noticeHeight > 0 && isOnline && !isChecking && hasVisibleContent && !loadingMainContent && !refreshing);
@@ -484,98 +516,105 @@ export function HomeScreen() {
   return (
     <View style={styles.container}>
       <HomeRefreshProgress.Provider value={refreshMotion}>
-      {!isOnline && <OfflineBanner />}
+        {!isOnline && <OfflineBanner />}
 
-      <HomeAmbientBackdrop
-        themeConfig={festivalTheme}
-        scrollY={scrollY}
-        homeRefreshRevision={refreshRevision}
-        homeRefreshProgress={refreshProgress}
-        homeRefreshActivity={refreshActivity}
-        refreshing={pullRefreshing}
-      />
+        <HomeAmbientBackdrop
+          themeConfig={festivalTheme}
+          scrollY={scrollY}
+          homeRefreshRevision={refreshRevision}
+          homeRefreshProgress={refreshProgress}
+          homeRefreshActivity={refreshActivity}
+          refreshing={pullRefreshing}
+        />
 
-      <HomeUnifiedTopHeader
-        topInset={topInset}
-        selectedCategory={selectedCategory}
-        onSelectCategory={handleSelectCategory}
-        scrollY={scrollY}
-        themeConfig={festivalTheme}
-        hideTopBar={usesSharedHeader}
-        onRefresh={isOnline && !pullRefreshing ? refreshHome : undefined}
-        announcementHeight={animatedNoticeHeight}
-        announcement={hasTopBanner ? (
-          <Animated.View style={[styles.noticeClip, noticeSpacerStyle]} pointerEvents={announcement.visible ? "auto" : "none"}>
-            <Animated.View style={noticeSlideStyle}>
-              <View onLayout={handleNoticeLayout}>
-                <HomeAnnouncementBanner
-                  config={bannerConfig}
-                  scrollY={scrollY}
-                  hiddenAfter={noticeHeight}
-                  presented={announcement.visible}
-                  onDismiss={announcement.dismiss}
-                  edgeBackgroundColor={festivalTheme?.enabled ? festivalTheme.themeAccentColor : undefined}
-                />
-              </View>
+        <HomeUnifiedTopHeader
+          topInset={topInset}
+          selectedCategory={selectedCategory}
+          onSelectCategory={handleSelectCategory}
+          scrollY={scrollY}
+          themeConfig={festivalTheme}
+          hideTopBar={usesSharedHeader}
+          onRefresh={isOnline && !pullRefreshing ? refreshHome : undefined}
+          announcementHeight={animatedNoticeHeight}
+          announcement={hasTopBanner ? (
+            <Animated.View style={[styles.noticeClip, noticeSpacerStyle]} pointerEvents={announcement.visible ? "auto" : "none"}>
+              <Animated.View style={noticeSlideStyle}>
+                <View onLayout={handleNoticeLayout}>
+                  <HomeAnnouncementBanner
+                    config={bannerConfig}
+                    scrollY={scrollY}
+                    hiddenAfter={noticeHeight}
+                    presented={announcement.visible}
+                    onDismiss={announcement.dismiss}
+                    edgeBackgroundColor={
+                      festivalTheme?.enabled
+                        ? festivalPalette?.headerTop || festivalTheme.themeAccentColor
+                        : undefined
+                    }
+                  />
+                </View>
+              </Animated.View>
             </Animated.View>
-          </Animated.View>
-        ) : undefined}
-      />
+          ) : undefined}
+        />
 
-      <Animated.FlatList
-        ref={attachHomeList}
-        testID="home-vertical-feed"
-        data={sectionData}
-        keyExtractor={homeSectionKeyExtractor}
-        renderItem={renderSectionItem}
-        ListHeaderComponent={
-          <View>
-            <Animated.View style={noticeSpacerStyle} pointerEvents="none" />
-            {festivalTheme?.enabled ? (
-              <View style={styles.listHeaderWrap}>
-                <View
-                  style={[
-                    styles.overscrollFill,
-                    {
-                      backgroundColor: festivalTheme.themeAccentColor || "#ffb900",
-                    },
-                  ]}
-                  pointerEvents="none"
-                />
-                <FestivalHeaderBanner
-                  themeConfig={festivalTheme}
-                  scrollY={scrollY}
-                  contentTopOffset={topInset + (announcement.visible ? noticeHeight : 0) + UNIFIED_HEADER_TOTAL_HEIGHT}
-                />
-              </View>
-            ) : null}
-          </View>
-        }
-        ListEmptyComponent={loading ? <HomeLoadingSkeleton /> : undefined}
-        style={styles.scroll}
-        contentContainerStyle={contentContainerStyle}
-        showsVerticalScrollIndicator={false}
-        onScroll={scrollHandler}
-        refreshControl={
-          <RefreshControl
-            refreshing={pullRefreshing}
-            onRefresh={refreshHome}
-            enabled={isOnline}
-            tintColor="transparent"
-            colors={["transparent"]}
-            progressBackgroundColor="transparent"
-            progressViewOffset={Platform.OS === "android" ? ANDROID_HIDDEN_REFRESH_OFFSET : refreshTop}
-          />
-        }
-        scrollEventThrottle={16}
-        initialNumToRender={3}
-        maxToRenderPerBatch={3}
-        updateCellsBatchingPeriod={50}
-        windowSize={5}
-        removeClippedSubviews={false}
-      />
-      {pullRefreshing ? <HomeRefreshIndicator progress={refreshActivity} top={refreshTop + 8} /> : null}
-      <AppShowcaseModal />
+        <Animated.FlatList
+          ref={attachHomeList}
+          testID="home-vertical-feed"
+          data={sectionData}
+          keyExtractor={homeSectionKeyExtractor}
+          renderItem={renderSectionItem}
+          ListHeaderComponent={
+            <View>
+              <Animated.View style={noticeSpacerStyle} pointerEvents="none" />
+              {festivalTheme?.enabled ? (
+                <View style={styles.listHeaderWrap}>
+                  <View
+                    style={[
+                      styles.overscrollFill,
+                      {
+                        backgroundColor:
+                          festivalPalette?.headerTop ||
+                          festivalTheme.themeAccentColor ||
+                          "#014D52",
+                      },
+                    ]}
+                    pointerEvents="none"
+                  />
+                  <FestivalHeaderBanner
+                    themeConfig={festivalTheme}
+                    scrollY={scrollY}
+                    contentTopOffset={topInset + (announcement.visible ? noticeHeight : 0) + UNIFIED_HEADER_TOTAL_HEIGHT}
+                  />
+                </View>
+              ) : null}
+            </View>
+          }
+          ListEmptyComponent={loading ? <HomeLoadingSkeleton /> : undefined}
+          style={styles.scroll}
+          contentContainerStyle={contentContainerStyle}
+          showsVerticalScrollIndicator={false}
+          onScroll={scrollHandler}
+          refreshControl={
+            <RefreshControl
+              refreshing={pullRefreshing}
+              onRefresh={refreshHome}
+              enabled={isOnline}
+              tintColor="transparent"
+              colors={["transparent"]}
+              progressBackgroundColor="transparent"
+              progressViewOffset={Platform.OS === "android" ? ANDROID_HIDDEN_REFRESH_OFFSET : refreshTop}
+            />
+          }
+          scrollEventThrottle={16}
+          initialNumToRender={3}
+          maxToRenderPerBatch={3}
+          updateCellsBatchingPeriod={50}
+          windowSize={5}
+          removeClippedSubviews={false}
+        />
+        {pullRefreshing ? <HomeRefreshIndicator progress={refreshActivity} top={refreshTop + 8} /> : null}
+        <AppShowcaseModal />
       </HomeRefreshProgress.Provider>
     </View>
   );

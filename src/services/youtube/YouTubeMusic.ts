@@ -56,11 +56,11 @@ function getTransport(): YouTubeNative {
 async function invoke<T>(operation: (module: YouTubeNative, id: string) => Promise<T>, signal?: AbortSignal): Promise<T> {
   const module = getTransport();
   const id = `yt-${++sequence}`;
-  if (signal?.aborted) throw new Error("YouTube request cancelled");
+  if (signal?.aborted) throw new Error("Mavrixfy request cancelled");
   let timer: ReturnType<typeof setTimeout> | undefined;
   let abort: () => void = () => {};
   const cancelled = new Promise<never>((_, reject) => {
-    abort = () => { module.cancel(id); reject(new Error("YouTube request cancelled")); };
+    abort = () => { module.cancel(id); reject(new Error("Mavrixfy request cancelled")); };
     signal?.addEventListener("abort", abort, { once: true });
     timer = setTimeout(() => { module.cancel(id); reject(new Error("Mavrixfy Music request timed out. Please retry.")); }, 26000);
   });
@@ -68,7 +68,7 @@ async function invoke<T>(operation: (module: YouTubeNative, id: string) => Promi
   finally { clearTimeout(timer); signal?.removeEventListener("abort", abort); }
 }
 export function normalizeYouTubeTrack(track: NativeTrack): Song {
-  if (!/^[\w-]{11}$/.test(track.videoId)) throw new Error("Invalid YouTube video ID");
+  if (!/^[\w-]{11}$/.test(track.videoId)) throw new Error("Invalid Mavrixfy video ID");
   return { id: `youtube_${track.videoId}`, source: "youtube", youtubeVideoId: track.videoId, videoId: track.videoId,
     title: track.title || "Mavrixfy Music track", artist: track.artist || "Mavrixfy Music", album: track.album || "", genre: "", duration: Number.isFinite(track.duration) ? Math.max(0, track.duration) : 0,
     ...(track.playCount != null ? { playCount: track.playCount } : {}),
@@ -86,7 +86,7 @@ export function clearYouTubeSearchCache() { searchCacheGeneration++; searchCache
 const searchCache = new Map<string, { at: number; results: SearchResults }>();
 const suggestionCache = new Map<string, { at: number; items: string[] }>();
 export async function searchYouTubeSuggestions(query: string, signal?: AbortSignal, country?: string): Promise<string[]> {
-  if (signal?.aborted) throw new Error("YouTube request cancelled");
+  if (signal?.aborted) throw new Error("Mavrixfy request cancelled");
   const normalized = query.trim().replace(/\s+/g, " ");
   if (!normalized) return [];
   const region = normalizeIsoCountryCode(country) ?? getActiveContentCountry();
@@ -116,7 +116,7 @@ export async function searchYouTubeSuggestions(query: string, signal?: AbortSign
   return items;
 }
 export async function searchYouTubeMusic(query: string, filter: ResultFilter, signal?: AbortSignal, country?: string): Promise<SearchResults> {
-  if (signal?.aborted) throw new Error("YouTube request cancelled");
+  if (signal?.aborted) throw new Error("Mavrixfy request cancelled");
   if (!query.trim()) return { songs: [], playlists: [], albums: [], artists: [] };
   const region = normalizeIsoCountryCode(country) ?? getActiveContentCountry();
   const key = `${region}:${filter}:${query.trim().toLowerCase()}`;
@@ -181,7 +181,7 @@ export function clearYouTubeHomeCache(feed: "all" | "home" | "explore" = "all") 
   if (feed !== "home") { exploreCacheGeneration++; exploreCache.clear(); }
 }
 export async function loadYouTubeHome(signal?: AbortSignal, onFirstPage?: (feed: YouTubeHome) => void, country?: string): Promise<YouTubeHome> {
-  if (signal?.aborted) throw new Error("YouTube request cancelled");
+  if (signal?.aborted) throw new Error("Mavrixfy request cancelled");
   const region = normalizeIsoCountryCode(country) ?? getActiveContentCountry();
   const cached = homeCache.get(region);
   if (cached && Date.now() - cached.at < 1200000) { onFirstPage?.(cached.data); return cached.data; }
@@ -205,7 +205,7 @@ function normalizeHome(data: { songs: NativeTrack[]; playlists: NativePlaylist[]
   };
 }
 export async function loadYouTubePlaylistCharts(country?: string, signal?: AbortSignal): Promise<YouTubeHome> {
-  if (signal?.aborted) throw new Error("YouTube request cancelled");
+  if (signal?.aborted) throw new Error("Mavrixfy request cancelled");
   const region = normalizeIsoCountryCode(country) ?? getActiveContentCountry();
   return normalizeHome(await invoke((module, id) => module.playlistCharts(region, id), signal));
 }
@@ -232,10 +232,10 @@ export async function loadYouTubePlaylistSuggestions(country: string, signal?: A
       if (signal?.aborted) throw error;
     }
   }
-  throw new Error("YouTube Music playlists are unavailable");
+  throw new Error("Playlists are unavailable");
 }
 export async function loadYouTubeMoodsAndGenres(signal?: AbortSignal, country?: string): Promise<{ id: string; title: string }[]> {
-  if (signal?.aborted) throw new Error("YouTube request cancelled");
+  if (signal?.aborted) throw new Error("Mavrixfy request cancelled");
   const region = normalizeIsoCountryCode(country) ?? getActiveContentCountry();
   return invoke((module, id) => (module.moodsAndGenres ? module.moodsAndGenres(id, region) : Promise.resolve([])), signal);
 }
@@ -244,7 +244,7 @@ export async function loadYouTubeOfficialGenrePlaylists(
   signal?: AbortSignal,
   country?: string
 ): Promise<YouTubeHomeSection[]> {
-  if (signal?.aborted) throw new Error("YouTube request cancelled");
+  if (signal?.aborted) throw new Error("Mavrixfy request cancelled");
   const region = normalizeIsoCountryCode(country) ?? getActiveContentCountry();
   const sections = await invoke(
     (module, id) => (module.officialGenrePlaylists ? module.officialGenrePlaylists(genres, id, region) : Promise.resolve([])),
@@ -263,7 +263,7 @@ export async function loadYouTubeOfficialFeaturedPlaylists(
   signal?: AbortSignal,
   country?: string
 ): Promise<YouTubeHomeSection[]> {
-  if (signal?.aborted) throw new Error("YouTube request cancelled");
+  if (signal?.aborted) throw new Error("Mavrixfy request cancelled");
   if (!queries.length) return [];
   const region = normalizeIsoCountryCode(country) ?? getActiveContentCountry();
   const sections = await invoke(
@@ -279,7 +279,7 @@ export async function loadYouTubeOfficialFeaturedPlaylists(
     .filter(section => section.playlists.length > 0);
 }
 export async function loadYouTubeExplore(signal?: AbortSignal, country?: string): Promise<YouTubeHome> {
-  if (signal?.aborted) throw new Error("YouTube request cancelled");
+  if (signal?.aborted) throw new Error("Mavrixfy request cancelled");
   const region = normalizeIsoCountryCode(country) ?? getActiveContentCountry();
   const cached = exploreCache.get(region);
   if (cached && Date.now() - cached.at < 1200000) return cached.data;
@@ -309,14 +309,14 @@ export async function loadYouTubePlaylist(id: string, signal?: AbortSignal, onFi
         if (songs.length) onFirstPage({ name, coverUrl, songCount: songCount || songs.length, songs });
       }
       if (!cursor) { const songs = normalizeTracks(all); return { name, coverUrl, songCount: songCount || songs.length, songs }; }
-      if (seen.has(cursor)) throw new Error("YouTube playlist returned a repeated page.");
+      if (seen.has(cursor)) throw new Error("Playlist returned a repeated page.");
       seen.add(cursor);
     }
-    throw new Error("YouTube playlist is too large to load completely.");
+    throw new Error("Playlist is too large to load completely.");
   } finally { if (cursor) transport?.discardPlaylistCursor?.(cursor); }
 }
 export async function previewYouTubePlaylist(id: string, signal?: AbortSignal, limit = 6): Promise<Song[]> {
-  if (signal?.aborted) throw new Error("YouTube request cancelled");
+  if (signal?.aborted) throw new Error("Mavrixfy request cancelled");
   const cacheKey = `${id}:${limit}`;
   const cached = previewCache.get(cacheKey);
   if (cached && Date.now() - cached.at < 1200000) return cached.songs;
@@ -390,9 +390,9 @@ function invokeYouTubeStreamWithBudget(
     });
 }
 function racePromiseWithSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) return Promise.reject(new Error("YouTube request cancelled"));
+  if (signal.aborted) return Promise.reject(new Error("Mavrixfy request cancelled"));
   return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(new Error("YouTube request cancelled"));
+    const onAbort = () => reject(new Error("Mavrixfy request cancelled"));
     signal.addEventListener("abort", onAbort, { once: true });
     promise.then(
       (value) => {
@@ -413,7 +413,7 @@ export async function resolveYouTubeStream(
   preferJioSaavn = false,
   signal?: AbortSignal
 ): Promise<YouTubeStream> {
-  if (signal?.aborted) throw new Error("YouTube request cancelled");
+  if (signal?.aborted) throw new Error("Mavrixfy request cancelled");
   const requestedQuality = quality || "medium";
   const hasKnownDuration = Number.isFinite(song.duration) && song.duration > 0;
   const cached = peekYouTubeStream(song, requestedQuality);
@@ -435,7 +435,7 @@ export async function resolveYouTubeStream(
   const videoId = song.youtubeVideoId || song.videoId || song.id.replace(/^youtube_/, "");
   let fallbackTriedThisCall = false;
   const tryJioSaavnFallback = async (): Promise<YouTubeStream | null> => {
-    if (signal?.aborted) throw new Error("YouTube request cancelled");
+    if (signal?.aborted) throw new Error("Mavrixfy request cancelled");
     if (fallbackTriedThisCall) return null;
     fallbackTriedThisCall = true;
     if (Date.now() - (rejectedAlternates.get(`${song.id}:JIOSAAVN`) || 0) < 60_000) return null;
@@ -443,10 +443,10 @@ export async function resolveYouTubeStream(
       const mod = await import("../audio/preferredJioSaavnStream");
       if (typeof mod.fallbackToJioSaavnStream !== "function") return null;
       const fallback = await mod.fallbackToJioSaavnStream(song, videoId, requestedQuality, signal);
-      if (signal?.aborted) throw new Error("YouTube request cancelled");
+      if (signal?.aborted) throw new Error("Mavrixfy request cancelled");
       return fallback;
     } catch (err) {
-      if (signal?.aborted || (err instanceof Error && err.message === "YouTube request cancelled")) throw err;
+      if (signal?.aborted || (err instanceof Error && err.message === "Mavrixfy request cancelled")) throw err;
       return null;
     }
   };
@@ -471,13 +471,13 @@ export async function resolveYouTubeStream(
         } else {
           preferredAlternate = (await mod.preferredJioSaavnStream(song, videoId, signal)) ?? await tryJioSaavnFallback();
         }
-        if (signal?.aborted) throw new Error("YouTube request cancelled");
+        if (signal?.aborted) throw new Error("Mavrixfy request cancelled");
         // YouTube's standard compatible AAC (itag 140) is ~128-130kbps, so any
         // verified >=160kbps JioSaavn match beats or matches it with zero bot risk.
         const alternateTargetBitrate = 160000;
         if (preferredAlternate && (requestedQuality === "low" || preferredAlternate.bitrate >= alternateTargetBitrate)) return preferredAlternate;
       } catch (err) {
-        if (signal?.aborted || (err instanceof Error && err.message === "YouTube request cancelled")) throw err;
+        if (signal?.aborted || (err instanceof Error && err.message === "Mavrixfy request cancelled")) throw err;
         // Optional source availability must not prevent original playback.
       }
     }
@@ -486,7 +486,7 @@ export async function resolveYouTubeStream(
       const original = await invokeYouTubeStreamWithBudget(videoId, requestedQuality, signal);
       return preferredAlternate && preferredAlternate.bitrate > original.bitrate ? preferredAlternate : original;
     } catch (ytError) {
-      if (signal?.aborted || (ytError instanceof Error && ytError.message === "YouTube request cancelled")) throw ytError;
+      if (signal?.aborted || (ytError instanceof Error && ytError.message === "Mavrixfy request cancelled")) throw ytError;
       if (preferredAlternate) return preferredAlternate;
       const fallback = await tryJioSaavnFallback();
       if (fallback) return fallback;
@@ -494,7 +494,7 @@ export async function resolveYouTubeStream(
     }
   })().then((stream) => {
     if (!stream.url.startsWith("https://") || stream.expiresAt <= Date.now()) throw new Error("Audio stream expired");
-    if (signal?.aborted) throw new Error("YouTube request cancelled");
+    if (signal?.aborted) throw new Error("Mavrixfy request cancelled");
     if (canSharePending && pending.get(key) !== promise) throw new Error("Audio stream request superseded");
     stream.requestedQuality = requestedQuality;
     stream.preferJioSaavn = preferJioSaavn;

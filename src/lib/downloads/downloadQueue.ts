@@ -10,6 +10,7 @@ import { getAccountScope,isCurrentAccount } from "@/lib/accountScope";
  * - When a slot frees up, the next pending song is automatically started.
  */
 
+import { getCurrentScreenName, logDownloadComplete } from "@/lib/analytics";
 import { getMusicApiUrl } from "@/lib/api-config";
 import { audioFileExtension, isManifestOrDocument, readFlacStreamInfo } from "@/lib/audioFormats";
 import { getAudioUrlByQuality } from "@/lib/downloads/audioQuality";
@@ -79,6 +80,7 @@ const startingSet = new Set<string>();
 const enqueueing = new Set<string>();
 const retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const wifiOnlySongs = new Set<string>();
+const queuedSourceScreens = new Map<string, string>();
 let networkListener: { remove: () => void } | null = null;
 const PROGRESS_UPDATE_INTERVAL_MS = 250;
 
@@ -408,7 +410,16 @@ async function executeDownload(songId: string): Promise<void> {
       failedAt: null,
     }, "downloading");
 
-    if (completedItem) emitQueueEvent("completed", songId, completedItem);
+    if (completedItem) {
+      const sourceScreen = queuedSourceScreens.get(songId) || getCurrentScreenName();
+      queuedSourceScreens.delete(songId);
+      logDownloadComplete({
+        song_id: songId,
+        source_screen: sourceScreen,
+        quality: completedItem.quality,
+      });
+      emitQueueEvent("completed", songId, completedItem);
+    }
     else {
       const { deleteAsync } = await import("expo-file-system/legacy");
       await deleteAsync(file.uri, { idempotent: true }).catch(() => {});
@@ -536,6 +547,7 @@ export async function enqueueDownload(
     const queuedItem: DownloadItem = { ...item, status, failureReason: hasSpace ? null : "Insufficient storage" };
     await saveDownload(queuedItem);
     if (suspended || !isCurrentAccount(scope) || getDownloadSync(songId) !== queuedItem) return;
+    queuedSourceScreens.set(songId, getCurrentScreenName());
     emitQueueEvent("status", songId, queuedItem);
     if (status !== "queued") return;
     pendingQueue.push(songId);
@@ -628,6 +640,7 @@ export async function restoreInterruptedDownloads(prefs: DownloadPreferences): P
 export async function cancelDownload(songId: string): Promise<void> {
   pausedTransfers.delete(songId);
   wifiOnlySongs.delete(songId);
+  queuedSourceScreens.delete(songId);
   clearRetryTimer(songId);
   // Remove from pending queue
   const pendingIdx = pendingQueue.indexOf(songId);
@@ -658,6 +671,7 @@ export async function suspendDownloadQueue(): Promise<void> {
   pausedTransfers.clear();
   pendingQueue.length = 0;
   wifiOnlySongs.clear();
+  queuedSourceScreens.clear();
   networkListener?.remove();
   networkListener = null;
   for (const songId of retryTimers.keys()) clearRetryTimer(songId);

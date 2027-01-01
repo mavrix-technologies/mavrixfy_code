@@ -628,7 +628,7 @@ async function fetchDirectJioSaavnResults(query: string, signal: AbortSignal): P
     "User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36",
     Referer: "https://www.jiosaavn.com/",
   });
-  if (!response.ok) throw new Error(`JioSaavn catalog returned ${response.status}`);
+  if (!response.ok) throw new Error(`Music catalog returned ${response.status}`);
   const results = parseSearchResultsPayload(await response.json());
   if (results.length > 0) {
     if (recentDirectSearchCache.size >= 40) {

@@ -48,7 +48,7 @@ export class YouTubePoTokenManager {
   }
   engineFailed(generation = this.generation) {
     if (generation !== this.generation) return;
-    this.failureReason = "YouTube attestation renderer unavailable";
+    this.failureReason = "Mavrixfy attestation renderer unavailable";
     if (++this.failures >= 3) this.cooldownUntil = Date.now() + 15 * 60000;
     this.replaceEngine();
   }
@@ -61,7 +61,7 @@ export class YouTubePoTokenManager {
     this.tokens.clear();
     for (const pending of this.commands.values()) {
       clearTimeout(pending.timer);
-      pending.reject(new Error("YouTube attestation engine closed"));
+      pending.reject(new Error("Mavrixfy attestation engine closed"));
     }
     this.commands.clear();
     this.publish();
@@ -73,14 +73,14 @@ export class YouTubePoTokenManager {
     this.reset();
   }
   private call(command: Omit<PoCommand, "id">, timeout: number) {
-    if (timeout <= 0) return Promise.reject<Reply>(new Error("YouTube attestation timed out"));
+    if (timeout <= 0) return Promise.reject<Reply>(new Error("Mavrixfy attestation timed out"));
     this.active = true;
     const id = ++this.sequence;
     const request = { ...command, id };
     return new Promise<Reply>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.commands.delete(id);
-        reject(new Error("YouTube attestation timed out"));
+        reject(new Error("Mavrixfy attestation timed out"));
       }, timeout);
       this.commands.set(id, { command: request, resolve, reject, timer });
       const send = this.bridge;

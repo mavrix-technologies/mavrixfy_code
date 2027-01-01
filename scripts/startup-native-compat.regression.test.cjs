@@ -16,7 +16,7 @@ test('iOS permits native landscape requests while retaining portrait launch orie
   assert.equal(orientationPlugin[1].initialOrientation, 'PORTRAIT_UP');
 });
 
-function notificationFixture(platform, expoGo) {
+function notificationFixture(platform, expoGo, notifications = {}) {
   let imports = 0, handlers = 0;
   const module = { exports: {} };
   const deps = {
@@ -34,7 +34,7 @@ function notificationFixture(platform, expoGo) {
   }).outputText, { module, exports: module.exports, require: name => {
     if (name === 'expo-notifications') {
       imports++;
-      return { setNotificationHandler() { handlers++; }, getPermissionsAsync: async () => ({ status: 'granted' }) };
+      return { setNotificationHandler() { handlers++; }, getPermissionsAsync: async () => ({ status: 'granted' }), ...notifications };
     }
     if (!(name in deps)) throw Error(name); return deps[name];
   } });
@@ -55,6 +55,45 @@ for (const platform of ['ios', 'android']) {
     assert.deepEqual(f.counts(), { imports: 1, handlers: 1 });
   });
 }
+
+test('notification taps stay in the app and retain valid search and custom-scheme paths', () => {
+  let respond;
+  const service = notificationFixture('android', false, {
+    addNotificationResponseReceivedListener(fn) { respond = fn; return { remove() {} }; },
+  });
+  const routes = [];
+  const detach = service.setupNotificationResponseHandler(route => routes.push(route));
+  for (const route of ['//example.invalid', 'mavrixfy:////example.invalid', 'https://example.invalid',
+    '/\\example.invalid', 'queue', '/(tabs)/library', 'mavrixfy://search?q=a%20b', 'mavrixfy:///artist/123']) {
+    respond({ notification: { request: { content: { data: { route } } } } });
+  }
+  detach();
+  assert.deepEqual(routes, ['/queue', '/(tabs)/library', '/search?q=a%20b', '/artist/123']);
+});
+
+test('a stale initial notification read cannot navigate or consume a remounted listener’s tap', async () => {
+  const reads = [];
+  let respond;
+  let removed = 0;
+  const service = notificationFixture('ios', false, {
+    getLastNotificationResponseAsync() { return new Promise(resolve => reads.push(resolve)); },
+    addNotificationResponseReceivedListener(fn) { respond = fn; return { remove() { removed++; } }; },
+  });
+  const routes = [];
+  const tap = { notification: { request: { identifier: 'same', content: { data: { screen: '/queue' } } } } };
+  const first = service.setupNotificationResponseHandler(() => routes.push('stale'));
+  first();
+  const second = service.setupNotificationResponseHandler(route => routes.push(route));
+  reads[0](tap);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(routes, []);
+  reads[1](tap);
+  await new Promise(resolve => setImmediate(resolve));
+  respond(tap);
+  second();
+  assert.equal(removed, 2);
+  assert.deepEqual(routes, ['/queue']);
+});
 
 test('Home worklets use closure tracking instead of ignored native dependency arrays', () => {
   for (const file of [

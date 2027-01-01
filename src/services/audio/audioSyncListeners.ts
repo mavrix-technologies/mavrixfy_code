@@ -145,7 +145,9 @@ export function useAudioSyncListeners({
           const track = state.queue[state.index];
           if (!isCurrent() || state.state !== State.Buffering || !state.playWhenReady || !track?.url ||
             track.id !== song.id || state.sourceRequest) return;
-          const position = Math.max(positionSecondsRef.current, Number.isFinite(state.position) ? state.position : 0, 0);
+          // The latest native clock may be behind the last JS sample after a backward seek.
+          const position = Number.isFinite(state.position) && state.position >= 0
+            ? state.position : Math.max(0, positionSecondsRef.current);
           const retry = stallRetryRef.current;
           if (retry?.songId !== song.id || position > retry.position + 5) {
             stallRetryRef.current = { songId: song.id, position };

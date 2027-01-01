@@ -12,6 +12,7 @@ function loadLyricsService(fetchImpl = async () => { throw new Error("Unexpected
   const dependencies = {
     "@react-native-async-storage/async-storage": storage,
     "./lyricsParser": loadLyricsParser(),
+    "@/lib/apiUrlPolicy": require("../src/lib/apiUrlPolicy.ts"),
     "@/utils/stringUtils": {
       unescapeHtml: value => String(value || "")
         .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
@@ -131,6 +132,26 @@ test("enhanced LRC retains word timing and applies the declared offset", () => {
   assert.equal(lines[0].words[0].start, 1.1);
   assert.equal(lines[0].words[0].end, 2.1);
   assert.equal(lines[0].words[1].end, 3.1);
+});
+
+test("lyrics candidates outside the public HTTPS policy never reach fetch", async () => {
+  const unsafe = ["http://example.test/words", "https://localhost./words", "https://[fd00::1]/words",
+    "https://name@example.test/words", "file:///words", "bad URL"];
+  for (const url of unsafe) {
+    const downloads = [];
+    const service = loadLyricsService(async input => {
+      const address = String(input);
+      if (address.startsWith("https://lyrics-api.binimum.org/")) return { ok: true, json: async () => ({
+        results: [url, "https://example.test/safe"].map(lyricsUrl => ({
+          track_name: "Song A", artist_name: "Artist One", duration: 210, timing_type: "word", lyricsUrl,
+        })),
+      }) };
+      if (!address.includes("lrclib.net") && !address.includes("lyricsplus.binimum.org")) downloads.push(address);
+      return { ok: false };
+    });
+    await service.getSongLyrics({ title: "Song A", artist: "Artist One", duration: 210 });
+    assert.deepEqual(downloads, ["https://example.test/safe"]);
+  }
 });
 
 test("a real word-timed result wins over an available line-synced match", async () => {

@@ -223,12 +223,18 @@ function useRootLayoutNavigation(launchComplete: boolean) {
     const signupDate = creationTime
       ? new Date(creationTime).toISOString().slice(0, 10)
       : undefined;
+    const userType = user?.isAdmin
+      ? "admin"
+      : isGuest || !isAuthenticated
+        ? "guest"
+        : "registered";
     setUserProperties({
       app_version: getInstalledAppVersion(),
+      user_type: userType,
       ...(signupDate ? { signup_date: signupDate } : {}),
       total_playlists: totalPlaylists,
     });
-  }, [firebaseUser?.metadata?.creationTime, firebaseUser?.uid, totalPlaylists]);
+  }, [firebaseUser?.metadata?.creationTime, firebaseUser?.uid, isAuthenticated, isGuest, totalPlaylists, user?.isAdmin]);
 
   useEffect(() => {
     if (!launchComplete) return;

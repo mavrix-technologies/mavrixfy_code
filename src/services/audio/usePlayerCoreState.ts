@@ -188,7 +188,7 @@ export function usePlayerCoreState({
       signal?: AbortSignal
     ): Promise<string | null> => {
       if (!song?.id) return null;
-      if (signal?.aborted) throw new Error("YouTube request cancelled");
+      if (signal?.aborted) throw new Error("Mavrixfy request cancelled");
       if (isYouTubeSong(song)) {
         const { url, qualityState } = await resolvePlaybackUrlWithDetails(song, forcedQuality, signal);
         if (song.id === currentSongRef.current?.id) setPlaybackQuality(qualityState);

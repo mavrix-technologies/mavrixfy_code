@@ -342,8 +342,11 @@ export async function removeAllDownloads(): Promise<void> {
  * licenses have expired or been revoked server-side.
  */
 export async function syncLicenses(uid: string): Promise<void> {
+  const scope = getAccountScope();
+  if (scope.accountId !== uid) return;
   try {
     const revokedIds = await refreshLicenses(uid);
+    if (!isCurrentAccount(scope)) return;
 
     await Promise.all(
       [...revokedIds].map((songId) =>

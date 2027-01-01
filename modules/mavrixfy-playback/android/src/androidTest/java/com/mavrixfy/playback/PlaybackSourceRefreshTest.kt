@@ -8,6 +8,7 @@ import android.media.session.MediaController
 import android.os.SystemClock
 import android.util.Log
 import androidx.media3.common.Player
+import androidx.lifecycle.Lifecycle
 import androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -78,7 +79,7 @@ class PlaybackSourceRefreshTest {
     main {
       engine = PlaybackEngine.get(context)
       engine.emit = { _, _ -> }
-      context.startService(Intent(context, PlaybackService::class.java))
+      engine.requestPlaybackService()
     }
   }
   @After fun tearDown() {
@@ -111,6 +112,216 @@ class PlaybackSourceRefreshTest {
     await("Resolved successor did not play") { snapshot()["state"] == "playing" }
     assertEquals(1, snapshot()["index"])
     assertNull(snapshot()["sourceRequest"])
+  }
+
+  @Test fun repeatOneDoesNotRequestAnUnresolvedSuccessor() {
+    val first = localTrack("loop")
+    val requests = CopyOnWriteArrayList<Map<String, Any?>>()
+    main {
+      engine.emit = { name, data -> if (name == "playback-source-required") requests.add(data) }
+      engine.command("setQueue", mapOf("tracks" to listOf(first, mapOf("id" to "pending", "url" to ""))))
+      engine.command("repeat", mapOf("mode" to "track"))
+      engine.command("play", emptyMap())
+    }
+    await("First source did not start") { snapshot()["state"] == "playing" }
+    main { engine.command("seek", mapOf("position" to 29.9)) }
+    await("Track did not repeat") {
+      val state = snapshot()
+      state["state"] == "playing" && (state["position"] as Number).toDouble() < 5.0
+    }
+    assertEquals(0, snapshot()["index"])
+    assertTrue(requests.isEmpty())
+  }
+
+  @Test fun resettingPlayingQueueCannotAutoplayTheNextSession() {
+    val first = localTrack("before-reset")
+    val second = localTrack("after-reset")
+    main {
+      engine.command("setQueue", mapOf("tracks" to listOf(first)))
+      engine.command("play", emptyMap())
+    }
+    await("First session did not start") { snapshot()["state"] == "playing" }
+    main {
+      engine.command("reset", emptyMap())
+      assertFalse(engine.player.playWhenReady)
+      engine.command("setQueue", mapOf("tracks" to listOf(second)))
+      assertFalse(engine.player.playWhenReady)
+      assertEquals("after-reset", engine.player.currentMediaItem?.mediaId)
+    }
+  }
+
+  @Test fun backwardSeekThenHttpFailureRequestsTheNewPosition() {
+    // Keep the seek target outside both the startup cache and the late range.
+    // A quick rewind near zero can already be cached on fast devices.
+    val latePosition = 180.0
+    val rewindPosition = 90.0
+    server = HeaderAudioServer(tone(210))
+    val events = CopyOnWriteArrayList<Map<String, Any?>>()
+    main {
+      engine.emit = { name, data -> if (name == "playback-source-required") events.add(data) }
+      engine.command("setQueue", mapOf("tracks" to listOf(remoteTrack("rewind", "old")), "position" to latePosition))
+      engine.command("play", emptyMap())
+    }
+    await("Initial range was not played") { snapshot()["state"] == "playing" }
+    assertTrue((snapshot()["position"] as Number).toDouble() >= latePosition - 0.5)
+    // The beginning is outside the back buffer. Reject its new HTTP request.
+    server!!.requiredToken = "new"
+    main { engine.command("seek", mapOf("position" to rewindPosition)) }
+    await("Seek did not trigger an HTTP rejection") { server!!.requests.any { it.status == 403 } }
+    await("Expected source refresh after rejected range", 35000) { snapshot()["sourceRequest"] != null }
+    val pending = snapshot()["sourceRequest"] as Map<*, *>
+    assertTrue(server!!.requests.any { it.status == 403 })
+    assertEquals("rewind", pending["trackId"])
+    assertEquals(true, pending["refresh"])
+    val details = (snapshot()["audioDiagnostics"] as Map<*, *>)["lastRecovery"] as Map<*, *>
+    assertEquals(403, details["httpStatus"])
+    assertEquals(rewindPosition, (details["position"] as Number).toDouble(), 0.5)
+    assertEquals(setOf("reason", "attempt", "position", "httpStatus"), details.keys)
+    assertEquals(listOf(pending), events.toList())
+    assertEquals(rewindPosition, (pending["position"] as Number).toDouble(), 0.5)
+    main {
+      engine.command("update", mapOf("index" to 0, "expectedTrackId" to "rewind",
+        "onlyCurrent" to true, "metadata" to remoteTrack("rewind", "new")))
+    }
+    await("Refreshed source did not play") { snapshot()["state"] == "playing" }
+    assertTrue(server!!.requests.any { it.token == "new" && it.status in listOf(200, 206) })
+    assertEquals(rewindPosition, (snapshot()["position"] as Number).toDouble(), 1.0)
+    assertNull(snapshot()["sourceRequest"])
+  }
+
+  @Test fun cacheIdentityHidesSignedValuesAndSeparatesAmbiguousHeaders() {
+    val url = "https://media.invalid/track.m4a?signature=fixture"
+    val variants = listOf(
+      mapOf("A" to "one&B=two"), mapOf("A" to "one", "B" to "two"),
+      mapOf("B" to "two", "A" to "one"), emptyMap()
+    )
+    main {
+      val queue = variants.mapIndexed { index, headers ->
+        mapOf("id" to "private-$index", "url" to url, "headers" to headers)
+      }
+      // Keep the current file local so this check never needs a network request.
+      engine.command("setQueue", mapOf("tracks" to listOf(localTrack("first")) + queue))
+      val keys = variants.indices.map { index ->
+        requireNotNull(engine.player.getMediaItemAt(index + 1).localConfiguration?.customCacheKey)
+      }
+      assertTrue(keys.all { it.startsWith("mavrixfy-v2:") && !it.contains("fixture") && !it.contains("one&B") })
+      assertNotEquals(keys[0], keys[1])
+      assertEquals(keys[1], keys[2])
+      assertNotEquals(keys[1], keys[3])
+    }
+  }
+
+  @Test fun shortRemoteTimelineAtQueueEndRequestsTheRemainingAudio() =
+    verifyShortTimelineRecovery(null)
+
+  @Test fun shortRemoteTimelineCannotAdvanceToAPreparedSuccessor() =
+    verifyShortTimelineRecovery(localTrack("next"))
+
+  @Test fun shortRemoteTimelineCannotAdvanceToAPendingSuccessor() =
+    verifyShortTimelineRecovery(mapOf("id" to "next", "url" to ""))
+
+  @Test fun shortRemoteTimelineDoesNotLoopBackToZeroOnRepeatOne() =
+    verifyShortTimelineRecovery(null, repeatOne = true)
+
+  @Test fun backgroundShortResponseRefreshesAt65AndFinishesAt95() =
+    verifyShortTimelineRecovery(null, fullPlayback = true)
+
+  @Test fun catalogLengthAloneDoesNotTurnRealCompletionIntoARefresh() {
+    server = HeaderAudioServer(tone(20))
+    val track = remoteTrack("short-version", "old") + mapOf("duration" to 100.0)
+    val events = CopyOnWriteArrayList<String>()
+    main {
+      engine.emit = { name, _ -> events.add(name) }
+      engine.command("setQueue", mapOf("tracks" to listOf(track), "position" to 18.0))
+      engine.command("play", emptyMap())
+    }
+    await("Expected the shorter recording to end normally") { events.contains("playback-queue-ended") }
+    assertFalse(events.contains("playback-source-required"))
+    assertEquals(1, events.count { it == "playback-queue-ended" })
+  }
+
+  private fun verifyShortTimelineRecovery(
+    successor: Map<String, Any?>?, repeatOne: Boolean = false, fullPlayback: Boolean = false
+  ) {
+    // The selected rendition is 95 seconds long. Its first HTTP response is a
+    // decodable 65-second file, so no socket or decoder error signals the cut.
+    server = HeaderAudioServer(tone(65))
+    val first = remoteTrack("partial", "old") + mapOf("playbackDurationSeconds" to 95.0)
+    val events = CopyOnWriteArrayList<Pair<String, Map<String, Any?>>>()
+    main {
+      engine.emit = { name, data -> events.add(name to data) }
+      engine.command("setQueue", mapOf("tracks" to listOfNotNull(first, successor),
+        "position" to if (fullPlayback) 0.0 else 63.0))
+      if (repeatOne) engine.command("repeat", mapOf("mode" to "track"))
+      engine.command("play", emptyMap())
+    }
+    await("Short response did not play") { snapshot()["state"] == "playing" }
+    if (fullPlayback) scenario.moveToState(Lifecycle.State.CREATED)
+    await("No transport decision at 65 seconds", if (fullPlayback) 90000 else 10000) {
+      val state = snapshot()
+      state["sourceRequest"] != null || state["index"] != 0 || state["state"] == "ended" ||
+        (repeatOne && (state["position"] as Number).toDouble() < 1.0)
+    }
+    val pending = snapshot()["sourceRequest"] as? Map<*, *>
+    assertEquals("Expected a refresh of the interrupted song", "partial", pending?.get("trackId"))
+    assertEquals(true, pending?.get("refresh"))
+    assertEquals(65.0, (pending?.get("position") as Number).toDouble(), 0.6)
+    val diagnostic = (snapshot()["audioDiagnostics"] as Map<*, *>)["lastRecovery"] as Map<*, *>
+    assertEquals("EARLY_END", diagnostic["reason"])
+    assertEquals(1, diagnostic["attempt"])
+    assertEquals(1, events.count { it.first == "playback-source-required" })
+    assertFalse(events.any { it.first == "playback-queue-ended" || it.first == "playback-error" ||
+      (it.first == "playback-active-track" && it.second["index"] == 1) })
+    server!!.close()
+    server = HeaderAudioServer(tone(95))
+    main {
+      engine.command("update", mapOf("index" to 0, "expectedTrackId" to "partial",
+        "onlyCurrent" to true, "metadata" to remoteTrack("partial", "old")))
+    }
+    await("Full response failed to resume") { snapshot()["state"] == "playing" }
+    assertEquals(0, snapshot()["index"])
+    assertEquals(65.0, (snapshot()["position"] as Number).toDouble(), 1.0)
+    assertNull(snapshot()["sourceRequest"])
+    if (fullPlayback) {
+      await("Replacement did not cross 75 seconds", 20000) {
+        val state = snapshot()
+        state["state"] == "playing" && (state["position"] as Number).toDouble() > 75.0
+      }
+      await("No final completion", 30000) { events.any { it.first == "playback-queue-ended" } }
+      val end = events.single { it.first == "playback-queue-ended" }.second
+      assertEquals("partial", end["trackId"])
+      assertEquals(95.0, (end["position"] as Number).toDouble(), 0.5)
+      assertEquals(1, events.count { it.first == "playback-source-required" })
+      assertFalse(events.any { it.first == "playback-error" })
+    }
+  }
+
+  @Test fun backgroundHttpAudioCrossesSeventyFiveSecondsAndEndsOnce() {
+    val ends = CopyOnWriteArrayList<Map<String, Any?>>()
+    val failures = CopyOnWriteArrayList<String>()
+    server = HeaderAudioServer(tone(85))
+    main {
+      engine.emit = { name, data ->
+        if (name == "playback-queue-ended") ends.add(data)
+        if (name == "playback-error" || name == "playback-source-required") failures.add(name)
+      }
+      engine.command("setQueue", mapOf("tracks" to listOf(remoteTrack("long", "old"))))
+      engine.command("play", emptyMap())
+    }
+    await("HTTP playback did not start") { snapshot()["state"] == "playing" }
+    val diagnostics = snapshot()["audioDiagnostics"] as Map<*, *>
+    assertEquals(true, diagnostics["serviceAttached"])
+    assertEquals(false, diagnostics["serviceStartFailed"])
+    scenario.moveToState(Lifecycle.State.CREATED)
+    await("Clock failed to cross 75 seconds", 105000) {
+      val state = snapshot()
+      state["state"] == "playing" && (state["position"] as Number).toDouble() > 75
+    }
+    await("Missing completion", 20000) { ends.isNotEmpty() }
+    assertTrue(failures.isEmpty())
+    assertEquals("long", ends.single()["trackId"])
+    assertEquals(0, ends.single()["index"])
+    assertEquals(85.0, (ends.single()["position"] as Number).toDouble(), 0.5)
   }
 
   @Test fun autoQualityNetworkPolicyAndHttpTrackChanges() {
@@ -324,7 +535,8 @@ class PlaybackSourceRefreshTest {
     @Volatile private var closed = false
     @Volatile var requiredToken = "old"
     val requests = CopyOnWriteArrayList<Request>()
-    val url get() = "http://127.0.0.1:${socket.localPort}/same-audio.wav"
+    // Reusing a loopback port across runs must not hit an earlier audio cache.
+    val url = "http://127.0.0.1:${socket.localPort}/${System.nanoTime()}/same-audio.wav"
     private val thread = Thread({
       while (!closed) {
         try {

@@ -39,12 +39,14 @@ function loadHeader() {
     "@/lib/colorMath": require("../src/lib/colorMath.ts"),
     "@/contexts/AuthContext": { useAuth: () => ({ user: null, isAuthenticated: false }) },
     "@/lib/colorExtractor": { colorWithAlpha: value => value },
+    "@/services/festivalPresets": require("../src/services/festivalPresets.ts"),
     "@/lib/haptics": {},
     "expo-haptics": {},
     "expo-linear-gradient": { LinearGradient: "Gradient" },
     "expo-router": { useRouter: () => ({ push() { } }) },
     "../constants/homeNavConstants": { MAVRIXFY_MUSIC_CATEGORIES: [{ id: "All", label: "All" }], UNIFIED_HEADER_MENU_HEIGHT: 50, UNIFIED_HEADER_TOP_BAR_HEIGHT: 48 },
     "./CategoryTabItem": { CategoryTabItem: "CategoryTabItem", HomeAiMenuPill: "HomeAiMenuPill" },
+    "./FestivalDecorationOverlay": { FestivalDecorationOverlay: "FestivalDecorationOverlay" },
     "./HomeTopBarRow": { HomeTopBarRow: "HomeTopBarRow" },
   };
   const module = { exports: {} };
@@ -105,7 +107,7 @@ test("hideTopBar pins the category rail directly under SharedTabHeader and colla
     [0, 122, 0], [36, 86, -36], [72, 50, -72], [200, 50, -72],
   ]) {
     const tree = Header({
-      topInset: 47, scrollY: { value: y }, selectedCategory: "All", onSelectCategory() {},
+      topInset: 47, scrollY: { value: y }, selectedCategory: "All", onSelectCategory() { },
       announcement: { type: "Notice", props: {} }, announcementHeight: 72, hideTopBar: true,
     });
     assert.equal(tree.props.style[1].top, 95);
@@ -265,7 +267,7 @@ function homeFixture(topInset, platform = "ios") {
     },
     "react-native-reanimated": {
       __esModule: true, default: { FlatList: "Feed", ScrollView: "AnimatedScrollView", View: "AnimatedView" },
-      useAnimatedStyle: fn => fn(), useAnimatedScrollHandler: fn => fn, useAnimatedReaction: () => {},
+      useAnimatedStyle: fn => fn(), useAnimatedScrollHandler: fn => fn, useAnimatedReaction: () => { },
       useSharedValue: initial => react.useRef({
         value: initial,
         get() { return this.value; },
@@ -312,9 +314,10 @@ function homeFixture(topInset, platform = "ios") {
       useSyncSharedTabHeader: () => false,
     },
     "@/lib/colorMath": require("../src/lib/colorMath.ts"),
+    "@/services/festivalPresets": require("../src/services/festivalPresets.ts"),
     "react-native-worklets": { scheduleOnRN: fn => fn() },
-    "@/components/AppShowcaseModal": {}, "@/components/AdMobNativeVideo": { AdMobNativeVideo: "AdMobNativeVideo" }, "@/services/youtube/YouTubeMusic": { clearYouTubeHomeCache: () => { mode.events.push("clear"); }, clearYouTubeSearchCache: () => {} },
-    "@/lib/performance": { startPerfTrace: async () => ({ stop: async () => {} }) },
+    "@/components/AppShowcaseModal": {}, "@/components/AdMobNativeVideo": { AdMobNativeVideo: "AdMobNativeVideo" }, "@/services/youtube/YouTubeMusic": { clearYouTubeHomeCache: () => { mode.events.push("clear"); }, clearYouTubeSearchCache: () => { } },
+    "@/lib/performance": { startPerfTrace: async () => ({ stop: async () => { } }) },
   };
   // These children do not participate in header measurement in this fixture.
   for (const name of ["FestivalHeaderBanner", "HomeAmbientBackdrop", "HomeArtistsSection", "HomeHorizontalSection", "homeDisplayText", "HomeQuickPicks", "HomeRecentlyPlayed", "HomeSkeletons", "HomeYouTubeContent"])

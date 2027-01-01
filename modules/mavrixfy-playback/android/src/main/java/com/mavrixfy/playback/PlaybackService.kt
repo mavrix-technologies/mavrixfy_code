@@ -132,7 +132,14 @@ class PlaybackService : MediaLibraryService() {
       override fun play() { engine.event("remote-play"); engine.command("play", emptyMap()) }
       override fun pause() { engine.event("remote-pause"); engine.command("pause", emptyMap()) }
       override fun setPlayWhenReady(ready: Boolean) { if (ready) play() else pause() }
-      override fun stop() { engine.cancelCarResolution?.invoke(); engine.cancelSourceRequest(); engine.internalChange = false; engine.event("remote-stop"); engine.player.stop() }
+      override fun stop() {
+        engine.cancelCarResolution?.invoke()
+        engine.cancelSourceRequest()
+        engine.cancelUpcomingPreload()
+        engine.internalChange = false
+        engine.event("remote-stop")
+        engine.player.stop()
+      }
       private fun select(action: () -> Unit) {
         engine.cancelCarResolution?.invoke()
         val resume = engine.internalChange
@@ -168,6 +175,10 @@ class PlaybackService : MediaLibraryService() {
     }
     session = MediaLibrarySession.Builder(this, remotePlayer, object : MediaLibrarySession.Callback {
       override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
+        // Browsers can read personal shelves and change playback, including on a cold start.
+        if (controller.uid != applicationInfo.uid && !controller.isTrusted && !isCarController(session, controller)) {
+          return MediaSession.ConnectionResult.reject()
+        }
         val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
         for (action in listOf("shuffle", "repeat") + if (engine.carClientReady) listOf("like") else emptyList()) commands.add(SessionCommand(action, Bundle.EMPTY))
         val playerCommands = MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS.buildUpon()

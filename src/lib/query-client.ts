@@ -18,11 +18,12 @@ const getQueryFn: <T>(options: {
   on401: UnauthorizedBehavior;
 }) => QueryFunction<T> =
   ({ on401: unauthorizedBehavior }) =>
-    async ({ queryKey }) => {
+    async ({ queryKey, signal }) => {
       const baseUrl = getApiUrl();
       const url = new URL(queryKey.join("/") as string, baseUrl);
 
       const res = await fetch(url.toString(), {
+        signal,
         credentials: "include",
       });
 

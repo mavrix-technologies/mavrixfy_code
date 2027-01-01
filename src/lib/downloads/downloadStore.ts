@@ -1,4 +1,4 @@
-import { accountStorageKey,getAccountScope } from "@/lib/accountScope";
+import { accountStorageKey,getAccountScope,isCurrentAccount } from "@/lib/accountScope";
 /**
  * Download Store — Durable local persistence for the download queue.
  *
@@ -188,8 +188,9 @@ export async function patchDownload(
   songId: string,
   patch: Partial<DownloadItem>
 ): Promise<void> {
+  const scope = getAccountScope();
   const existing = await loadDownload(songId);
-  if (!existing) return;
+  if (!existing || !isCurrentAccount(scope)) return;
   return saveDownload({ ...existing, ...patch });
 }
 

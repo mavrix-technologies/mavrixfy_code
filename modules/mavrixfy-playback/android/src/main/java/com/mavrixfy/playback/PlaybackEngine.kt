@@ -1,6 +1,7 @@
 package com.mavrixfy.playback
 
 import android.content.Context
+import android.content.Intent
 import android.media.AudioTrack
 import android.media.audiofx.DynamicsProcessing
 import android.media.audiofx.Equalizer
@@ -8,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.util.Base64
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -16,12 +18,14 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.FileDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.cache.CacheDataSink
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.CacheWriter
@@ -31,6 +35,8 @@ import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.LoadControl
+import androidx.media3.exoplayer.analytics.PlayerId
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioTrackBufferSizeProvider
@@ -42,8 +48,10 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.WrappingMediaSource
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.DefaultAllocator
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import java.io.File
+import java.security.MessageDigest
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -93,14 +101,22 @@ class PlaybackEngine private constructor(private val context: Context) {
     return (track?.get("headers") as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value.toString() } ?: emptyMap()
   }
   private fun cacheKeyFor(url: String, headers: Map<String, String>): String {
-    if (headers.isEmpty()) return url
-    val sorted = headers.entries.sortedBy { it.key }.joinToString("&") { "${it.key}=${it.value}" }
-    return "$url|$sorted"
+    // The Media3 index is persistent. Keep signed URLs and header values out
+    // of its keys, including inputs that contain '&', '|' or '=' characters.
+    val identity = buildString {
+      append(url.length).append(':').append(url)
+      for ((name, value) in headers.entries.sortedBy { it.key }) {
+        append(name.length).append(':').append(name)
+        append(value.length).append(':').append(value)
+      }
+    }
+    val digest = MessageDigest.getInstance("SHA-256").digest(identity.toByteArray())
+    return "mavrixfy-v2:" + Base64.encodeToString(digest, Base64.NO_WRAP or Base64.URL_SAFE or Base64.NO_PADDING)
   }
   private fun buildCacheDataSourceFactory(headers: Map<String, String>): CacheDataSource.Factory {
     val http = DefaultHttpDataSource.Factory()
       .setDefaultRequestProperties(headers)
-      .setAllowCrossProtocolRedirects(true)
+      .setAllowCrossProtocolRedirects(false)
       .setConnectTimeoutMs(8000)
       .setReadTimeoutMs(12000)
     return CacheDataSource.Factory()
@@ -117,7 +133,7 @@ class PlaybackEngine private constructor(private val context: Context) {
     if (lower.contains(".m3u8") || lower.contains(".mpd")) return false
     return true
   }
-  private fun cancelUpcomingPreload() {
+  fun cancelUpcomingPreload() {
     preloadGeneration.incrementAndGet()
     preloadCancelFlag?.set(true)
     preloadCancelFlag = null
@@ -155,8 +171,8 @@ class PlaybackEngine private constructor(private val context: Context) {
       cancelUpcomingPreload()
       return
     }
-    val gen = preloadGeneration.incrementAndGet()
-    preloadCancelFlag?.set(true)
+    cancelUpcomingPreload()
+    val gen = preloadGeneration.get()
     val cancelFlag = AtomicBoolean(false)
     preloadCancelFlag = cancelFlag
     preloadExecutor.execute {
@@ -180,7 +196,8 @@ class PlaybackEngine private constructor(private val context: Context) {
           val writer = CacheWriter(ds, spec, null, null)
           activeCacheWriter = writer
           try {
-            writer.cache()
+            // A replacement may arrive between building the request and publishing the writer.
+            if (!cancelFlag.get() && preloadGeneration.get() == gen) writer.cache()
           } finally {
             if (activeCacheWriter === writer) activeCacheWriter = null
           }
@@ -272,10 +289,25 @@ class PlaybackEngine private constructor(private val context: Context) {
       return builder.build()
     }
   }
-  private val loadControl = DefaultLoadControl.Builder()
-    .setBufferDurationsMs(15_000, 50_000, 350, 900)
-    .setBackBuffer(15_000, true)
-    .build()
+  private val loadControl = object : DefaultLoadControl(
+    DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE),
+    // Streaming and local values match the existing generic builder settings.
+    15_000, 15_000, 50_000, 50_000, 350, 350, 900, 900,
+    DEFAULT_TARGET_BUFFER_BYTES, DEFAULT_PRIORITIZE_TIME_OVER_SIZE_THRESHOLDS,
+    DEFAULT_PRIORITIZE_TIME_OVER_SIZE_THRESHOLDS, 15_000, true,
+    mapOf(PlayerId.PRELOAD.name to DEFAULT_TARGET_BUFFER_BYTES_FOR_PRELOAD)
+  ) {
+    private val period = Timeline.Period()
+    override fun shouldStartPlayback(parameters: LoadControl.Parameters): Boolean {
+      if (super.shouldStartPlayback(parameters)) return true
+      // A fully buffered tail can be shorter than the startup threshold.
+      // Waiting for more audio would deadlock with an unresolved successor.
+      val index = parameters.timeline.getIndexOfPeriod(parameters.mediaPeriodId.periodUid)
+      if (index == C.INDEX_UNSET || parameters.bufferedDurationUs <= 0) return false
+      val endUs = parameters.timeline.getPeriod(index, period).durationUs
+      return endUs != C.TIME_UNSET && parameters.playbackPositionUs + parameters.bufferedDurationUs >= endUs
+    }
+  }
   val player = ExoPlayer.Builder(context, buildRenderersFactory())
     .setLoadControl(loadControl)
     .setMediaSourceFactory(mediaFactory())
@@ -286,7 +318,19 @@ class PlaybackEngine private constructor(private val context: Context) {
     }
   var emit: ((String, Map<String, Any?>) -> Unit)? = null
   private var serviceAttached = false
-  fun attachService() { serviceAttached = true }
+  private var serviceStartFailed = false
+  fun requestPlaybackService() {
+    // A background start can be refused. Keep foreground audio available and
+    // distinguish the refused request from a service that is still starting.
+    serviceStartFailed = try {
+      context.startService(Intent(context, PlaybackService::class.java)) == null
+    } catch (_: IllegalStateException) {
+      true
+    } catch (_: SecurityException) {
+      true
+    }
+  }
+  fun attachService() { serviceAttached = true; serviceStartFailed = false }
   fun detachService() { serviceAttached = false; releaseIfUnowned() }
   fun detachBridge() { emit = null; carClientReady = false; releaseIfUnowned() }
   private fun releaseIfUnowned() {
@@ -317,13 +361,27 @@ class PlaybackEngine private constructor(private val context: Context) {
   private var activeLastDurMs = 0L
   private var recoveryTrackId: String? = null
   private var recoveryAttempts = 0
+  private var lastRecovery: Map<String, Any?>? = null
+  private var lastPlayWhenReadyReason: Int? = null
   private var refreshingCurrentSource = false
   private fun isLocalTrack(track: Map<String, Any?>?): Boolean {
     val url = track?.get("url") as? String ?: return false
-    return url.startsWith("file://", ignoreCase = true) ||
-      url.startsWith("content://", ignoreCase = true) ||
+    return url.startsWith("file:", ignoreCase = true) ||
+      url.startsWith("content:", ignoreCase = true) ||
       url.startsWith("/")
   }
+  private fun recoveryDurationMs(track: Map<String, Any?>?, decoderMs: Long): Long {
+    // A partial response may have a valid, shorter decoder timeline. Only
+    // compare with the selected rendition, never the catalog song length.
+    val resolved = (track?.get("playbackDurationSeconds") as? Number)?.toDouble()
+    return if (resolved != null && resolved.isFinite() && resolved > 0 && !isLocalTrack(track)) {
+      max(decoderMs, (resolved * 1000).toLong())
+    } else decoderMs
+  }
+  private fun endedEarly(track: Map<String, Any?>?, positionMs: Long, durationMs: Long): Boolean =
+    !internalChange && !remoteSelection && track != null && !isLocalTrack(track) &&
+      durationMs > 15_000L && positionMs > 2_000L && durationMs - positionMs > 4_000L
+
   private fun updateTrackedProgress() {
     val index = player.currentMediaItemIndex
     val trackId = tracks.getOrNull(index)?.get("id")?.toString() ?: return
@@ -356,10 +414,20 @@ class PlaybackEngine private constructor(private val context: Context) {
     PlaybackException.ERROR_CODE_TIMEOUT -> true
     else -> false
   }
-  private fun requestSourceRefresh(index: Int, trackId: String, positionMs: Long): Boolean {
+  private fun requestSourceRefresh(index: Int, trackId: String, positionMs: Long, error: PlaybackException? = null): Boolean {
     if (index !in tracks.indices || tracks[index]["id"]?.toString() != trackId) return false
     if (!canRecoverTrack(trackId)) return false
     recoveryAttempts++
+    // Only numeric transport information and Media3 constants cross the bridge.
+    // Exception messages and HTTP headers may include private credentials.
+    val response = generateSequence<Throwable>(error) { it.cause }.take(8)
+      .filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()
+    lastRecovery = mapOf(
+      "reason" to (error?.errorCodeName ?: "EARLY_END"),
+      "attempt" to recoveryAttempts,
+      "position" to positionMs / 1000.0,
+      "httpStatus" to response?.responseCode
+    )
     val oldUrl = tracks[index]["url"] as? String
     if (!oldUrl.isNullOrBlank()) {
       val oldHeaders = (tracks[index]["headers"] as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value.toString() } ?: emptyMap()
@@ -433,6 +501,31 @@ class PlaybackEngine private constructor(private val context: Context) {
   init {
     preloadExecutor.execute { runCatching { audioCache } }
     player.addListener(object : Player.Listener {
+      override fun onEvents(player: Player, events: Player.Events) {
+        if (!events.containsAny(Player.EVENT_TIMELINE_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION,
+            Player.EVENT_REPEAT_MODE_CHANGED, Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED)) return
+        // An unresolved successor intentionally never publishes a timeline.
+        // Finish rendering this item before selecting that pending source.
+        val next = player.nextMediaItemIndex
+        val pending = player.repeatMode != Player.REPEAT_MODE_ONE && next != C.INDEX_UNSET &&
+          next != player.currentMediaItemIndex && player.getMediaItemAt(next).localConfiguration?.uri?.scheme == "mavrixfy"
+        this@PlaybackEngine.player.setPauseAtEndOfMediaItems(pending)
+      }
+
+      override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+        if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION &&
+          oldPosition.mediaItemIndex == activeTrackedIndex && oldPosition.mediaItem?.mediaId == activeTrackedId &&
+          oldPosition.positionMs > 0) {
+          // Use the boundary clock, even when background progress ticks were delayed.
+          activeLastPosMs = oldPosition.positionMs
+        }
+        if (reason != Player.DISCONTINUITY_REASON_SEEK && reason != Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT) return
+        // A seek starts a new clock. An I/O error must not jump forward to the pre-seek maximum.
+        if (newPosition.mediaItemIndex == activeTrackedIndex && newPosition.mediaItem?.mediaId == activeTrackedId) {
+          activeLastPosMs = newPosition.positionMs.coerceAtLeast(0L)
+        }
+      }
+
       override fun onPlaybackStateChanged(state: Int) {
         updateTrackedProgress()
         event("playback-state", mapOf("state" to status()))
@@ -440,10 +533,9 @@ class PlaybackEngine private constructor(private val context: Context) {
           val index = player.currentMediaItemIndex
           val activeTrack = tracks.getOrNull(index)
           val activeId = activeTrack?.get("id")?.toString()
-          val durMs = if (player.duration != C.TIME_UNSET && player.duration > 0L) player.duration else activeLastDurMs
+          val durMs = recoveryDurationMs(activeTrack, activeLastDurMs)
           val posMs = max(player.currentPosition.coerceAtLeast(0L), activeLastPosMs)
-          val premature = !internalChange && !remoteSelection && activeTrack != null && !isLocalTrack(activeTrack) &&
-            durMs > 15_000L && posMs > 2_000L && (durMs - posMs) > 4_000L
+          val premature = player.playWhenReady && endedEarly(activeTrack, posMs, durMs)
           if (premature && activeId != null) {
             if (requestSourceRefresh(index, activeId, posMs)) return
             event("playback-queue-ended", mapOf(
@@ -455,7 +547,9 @@ class PlaybackEngine private constructor(private val context: Context) {
             ))
             return
           }
-          event("playback-queue-ended")
+          if (activeId != null) event("playback-queue-ended", mapOf(
+            "trackId" to activeId, "index" to index, "position" to posMs / 1000.0
+          ))
         }
       }
       override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -465,6 +559,25 @@ class PlaybackEngine private constructor(private val context: Context) {
         event("playback-state", mapOf("state" to status()))
       }
       override fun onPlayWhenReadyChanged(ready: Boolean, reason: Int) {
+        lastPlayWhenReadyReason = reason
+        if (!ready && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM &&
+          player.hasNextMediaItem() && !internalChange) {
+          val index = player.currentMediaItemIndex
+          val track = tracks.getOrNull(index)
+          val id = track?.get("id")?.toString()
+          val position = player.currentPosition.coerceAtLeast(0L)
+          val duration = recoveryDurationMs(track, activeLastDurMs)
+          if (id != null && endedEarly(track, position, duration)) {
+            if (!requestSourceRefresh(index, id, position)) {
+              event("playback-queue-ended", mapOf("premature" to true, "trackId" to id, "index" to index,
+                "position" to position / 1000.0, "duration" to duration / 1000.0))
+            }
+            return
+          }
+          player.seekToNextMediaItem()
+          player.play()
+          return
+        }
         if (!ready && !internalChange) cancelSourceRequest()
         if (!ready && (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS || reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY)) event("remote-pause")
         event("playback-play-when-ready", mapOf("playWhenReady" to ready, "reason" to if (internalChange) "source-change" else "pause"))
@@ -479,21 +592,26 @@ class PlaybackEngine private constructor(private val context: Context) {
         val prevIndex = activeTrackedIndex
         val prevId = activeTrackedId
         val prevPosMs = activeLastPosMs
-        val prevDurMs = activeLastDurMs
         val prevTrack = tracks.getOrNull(prevIndex)
-        val prematureAutoAdvance = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO &&
-          !internalChange && !remoteSelection &&
-          prevId != null && prevIndex in tracks.indices && prevIndex != index &&
-          prevTrack != null && !isLocalTrack(prevTrack) &&
-          prevDurMs > 15_000L && prevPosMs > 2_000L && (prevDurMs - prevPosMs) > 4_000L
-        if (prematureAutoAdvance && prevId != null && requestSourceRefresh(prevIndex, prevId, prevPosMs)) {
+        val prevDurMs = recoveryDurationMs(prevTrack, activeLastDurMs)
+        val automatic = (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && prevIndex != index) ||
+          reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
+        val prematureAutoAdvance = player.playWhenReady && automatic && prevId != null &&
+          endedEarly(prevTrack, prevPosMs, prevDurMs)
+        if (prematureAutoAdvance && requestSourceRefresh(prevIndex, prevId, prevPosMs)) {
           return
         }
-        cancelSourceRequest()
+        // Media3 may deliver the replacement transition after onPlayerError
+        // has returned. Preserve the refresh token for that same occurrence.
+        val pending = pendingSourceRequest
+        val continuingRefresh = refreshingCurrentSource ||
+          (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED && pending?.get("refresh") == true &&
+            pending["index"] == index && pending["trackId"] == item?.mediaId)
+        if (!continuingRefresh) cancelSourceRequest()
         sourceResolutionFailure = null
         activeTrackedId = item?.mediaId ?: tracks.getOrNull(index)?.get("id")?.toString()
         activeTrackedIndex = index
-        if (!refreshingCurrentSource) {
+        if (!continuingRefresh) {
           activeLastPosMs = 0L
           activeLastDurMs = 0L
         }
@@ -503,7 +621,7 @@ class PlaybackEngine private constructor(private val context: Context) {
         }
         event("playback-active-track", mapOf("index" to index, "track" to tracks.getOrNull(index), "externalSelection" to remoteSelection))
         remoteSelection = false
-        if (!refreshingCurrentSource) {
+        if (!continuingRefresh) {
           requestCurrentSource()
           if (player.playWhenReady) scheduleUpcomingPreload()
         }
@@ -514,7 +632,7 @@ class PlaybackEngine private constructor(private val context: Context) {
         val trackId = activeTrack?.get("id")?.toString()
         val resumeMs = max(player.currentPosition.coerceAtLeast(0L), activeLastPosMs)
         if (!internalChange && player.playWhenReady && activeTrack != null && !isLocalTrack(activeTrack) &&
-          isRecoverableStreamError(error) && trackId != null && requestSourceRefresh(index, trackId, resumeMs)) {
+          isRecoverableStreamError(error) && trackId != null && requestSourceRefresh(index, trackId, resumeMs, error)) {
           return
         }
         internalChange = false
@@ -551,6 +669,10 @@ class PlaybackEngine private constructor(private val context: Context) {
     "state" to status(), "position" to player.currentPosition / 1000.0, "duration" to duration(), "buffered" to player.bufferedPosition.coerceAtLeast(0) / 1000.0, "playWhenReady" to player.playWhenReady,
     "equalizerAvailable" to (dynamicsProcessing != null || equalizer != null), "sourceRequest" to pendingSourceRequest, "supportsSourceRequests" to true,
     "audioDiagnostics" to mapOf(
+      "serviceAttached" to serviceAttached,
+      "serviceStartFailed" to serviceStartFailed,
+      "lastPlayWhenReadyReason" to lastPlayWhenReadyReason,
+      "lastRecovery" to lastRecovery.takeIf { recoveryTrackId == player.currentMediaItem?.mediaId },
       "trackId" to player.currentMediaItem?.mediaId,
       "codec" to player.audioFormat?.sampleMimeType,
       "bitrate" to player.audioFormat?.bitrate,
@@ -576,6 +698,27 @@ class PlaybackEngine private constructor(private val context: Context) {
   private fun publishQueue() {
     carLibrary.rememberQueue(tracks)
     catalogChanged?.invoke()
+  }
+  private fun clearPlaybackQueue() {
+    cancelSourceRequest()
+    cancelUpcomingPreload()
+    sourceResolutionFailure = null
+    internalChange = false
+    remoteSelection = false
+    // Media3 stop() moves to IDLE but preserves playWhenReady. Never carry a
+    // previous session's intent into a replacement queue or another account.
+    player.pause()
+    player.stop()
+    tracks.clear()
+    player.clearMediaItems()
+    activeTrackedId = null
+    activeTrackedIndex = -1
+    activeLastPosMs = 0L
+    activeLastDurMs = 0L
+    recoveryTrackId = null
+    recoveryAttempts = 0
+    lastRecovery = null
+    lastPlayWhenReadyReason = null
   }
   private fun releaseAudioEffects() {
     runCatching { dynamicsProcessing?.release() }
@@ -703,7 +846,7 @@ class PlaybackEngine private constructor(private val context: Context) {
         if (carLibrary.updateCatalog(args["json"] as? String ?: "{}")) {
           cancelCarResolution?.invoke()
           if (tracks.any { (it["accountId"] ?: "guest") != carLibrary.owner }) {
-            tracks.clear(); player.stop(); player.clearMediaItems()
+            clearPlaybackQueue()
           }
         }
         catalogChanged?.invoke()
@@ -735,6 +878,7 @@ class PlaybackEngine private constructor(private val context: Context) {
           activeLastDurMs = 0L
           recoveryTrackId = null
           recoveryAttempts = 0
+          lastRecovery = null
           player.setMediaSources(next.map(::source), index.coerceIn(0, next.lastIndex), (position * 1000).toLong()); player.prepare(); player.playWhenReady = playing
         }
         publishQueue()
@@ -744,7 +888,14 @@ class PlaybackEngine private constructor(private val context: Context) {
         if (args["expectedTrackId"] != null && args["expectedTrackId"] != tracks[index]["id"]) return snapshot()
         if (args["onlyCurrent"] == true && index != player.currentMediaItemIndex) return snapshot()
         if (args["onlyUpcoming"] == true && index <= player.currentMediaItemIndex) return snapshot()
-        val old = tracks[index]; val next = old + (args["metadata"] as? Map<String, Any?> ?: emptyMap()); tracks[index] = next
+        val old = tracks[index]
+        val metadata = args["metadata"] as? Map<String, Any?> ?: emptyMap()
+        // A new rendition can lack duration metadata. Do not carry the old
+        // duration into its EOF check when replacing a source.
+        val next = if ("url" in metadata && metadata["url"] != old["url"]) {
+          (old - "playbackDurationSeconds") + metadata
+        } else old + metadata
+        tracks[index] = next
         if (index == player.currentMediaItemIndex) { cancelSourceRequest(); sourceResolutionFailure = null }
         carLibrary.rememberSources(listOf(next))
         if (old["url"] != next["url"] || old["headers"] != next["headers"]) {
@@ -785,7 +936,13 @@ class PlaybackEngine private constructor(private val context: Context) {
       "pause" -> { cancelCarResolution?.invoke(); cancelSourceRequest(); cancelUpcomingPreload(); internalChange = false; player.pause() }
       "stop" -> { cancelCarResolution?.invoke(); cancelSourceRequest(); cancelUpcomingPreload(); internalChange = false; player.pause(); player.seekTo(0) }
       "seek" -> seekTo((position * 1000).toLong())
-      "reset" -> { cancelCarResolution?.invoke(); cancelSourceRequest(); cancelUpcomingPreload(); sourceResolutionFailure = null; internalChange = false; activeTrackedId = null; activeTrackedIndex = -1; activeLastPosMs = 0L; activeLastDurMs = 0L; recoveryTrackId = null; recoveryAttempts = 0; player.stop(); player.clearMediaItems(); tracks.clear(); dynamicsProcessing?.enabled = false; equalizer?.enabled = false; publishQueue() }
+      "reset" -> {
+        cancelCarResolution?.invoke()
+        clearPlaybackQueue()
+        dynamicsProcessing?.enabled = false
+        equalizer?.enabled = false
+        publishQueue()
+      }
       "repeat" -> { player.repeatMode = when(args["mode"]) { "track" -> Player.REPEAT_MODE_ONE; "queue" -> Player.REPEAT_MODE_ALL; else -> Player.REPEAT_MODE_OFF }; if (player.playWhenReady) scheduleUpcomingPreload() }
       "volume" -> player.volume = ((args["volume"] as? Number)?.toFloat() ?: 1f).coerceIn(0f, 1f)
       "equalizer" -> {

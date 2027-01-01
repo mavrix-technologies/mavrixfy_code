@@ -24,7 +24,7 @@ export function isRetryableResolutionError(song: Song, error: unknown): boolean 
 
 /** True when a failure is purely cancellation/superseding and must never auto-skip. */
 export function isCancelledOrSupersededError(detail: string): boolean {
-  return /YouTube request cancelled|Audio stream request superseded|AbortError/i.test(detail);
+  return /Mavrixfy request cancelled|Audio stream request superseded|AbortError/i.test(detail);
 }
 
 /** True when playback startup failure should advance to the next song in a multi-track queue. */
